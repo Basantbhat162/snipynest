@@ -1,0 +1,110 @@
+# SnipyNest architecture map
+
+A navigation guide to the source as of 1.7.0. Source code and docs/VERIFICATION.md remain authoritative; ADRs in docs/adr/ explain why each part works the way it does. Update this map when modules, windows, commands or data paths change.
+
+## Processes and windows
+
+One Rust process (`omnicopy.exe`, legacy name kept on purpose) owns everything. The same executable also runs as the optional browser Native Messaging helper; `browser_bridge::is_host()` is checked before any app startup, so the helper never opens storage or windows.
+
+| WebView label | Created | React root (`src/main.tsx`) | Purpose |
+| --- | --- | --- | --- |
+| `main` | `tauri.conf.json`, hidden | `MainWorkspace` → `App` or `QuickClipboard` | Sidebar history, settings, Annotator (inline/window/fullscreen), and the compact Quick Clipboard view. One WebView; Quick Clipboard temporarily resizes and repositions it and restores bounds on dismiss. |
+| `capture-overlay` | `tauri.conf.json`, hidden | `RegionCapture` → `AnnotatorModal` (`regionCapture`) | Screen snip over the whole virtual desktop. |
+| `capture-pad` | `window::ensure_pad`, lazily | `CapturePad` | Latest image/PDF thumbnail, unread badge, Quick edit, history, dismiss. Excluded from capture via display affinity. |
+
+The window label, not the URL, selects the React surface. Utility windows are tool windows (no taskbar button), always on top, with DWM transitions disabled (`window/motion.rs`).
+
+## Startup (`src-tauri/src/lib.rs::run`)
+
+1. Native host check → single-instance mutex `Local\com.omnicopy.app` (`lifecycle.rs`).
+2. Data directory: `ProjectDirs("com","omnicopy","OmniCopy").data_dir()` (debug builds may override with `OMNICOPY_DATA_DIR`). Contains `clips.db`, `blobs/`, `drops/`, `pad-position.json`, `browser-control/`.
+3. Open SQLite, load and validate Preferences (fallback to defaults without pruning Trash), prune old Trash, clean old drop sessions.
+4. Start the ingestion worker thread, the clipboard listener, the single-key service and the Quick Clipboard key service.
+5. Build Tauri: plugin opener, managed state (`AppState`, `region_capture::RegionState`, `quick_clipboard::State`), tray menu, window events, IPC handlers.
+
+## Threads and their ownership
+
+| Thread | Owner module | Work |
+| --- | --- | --- |
+| Tauri UI thread | Tauri | All native window operations (`run_on_main_thread`), OLE drag loop, folder picker, move loop. |
+| Clipboard listener | `clipboard/listener.rs` | Message-only window: `WM_CLIPBOARDUPDATE`, 500 ms recovery timer, power/display recovery, global hotkeys IDs 1–4. |
+| Clipboard reader | `clipboard/listener.rs` | One-slot channel; `SequenceGate` (`clipboard/arrival.rs`) coalesces and bounds retries; reads a snapshot via `clipboard/win32.rs`. |
+| Ingestion worker | `lib.rs` | Bounded queue (8 items, 64 MiB pending): classify, insert into SQLite/blobs, emit `new-clip`, trigger Pad arrival and sound. |
+| Single-key service | `keyboard.rs` | `RegisterHotKey` for bare spare keys (IDs 100+), token-scoped recording suspension. |
+| Quick keys service | `quick_keys.rs` + `win_v.rs` | Quick Clipboard hotkey (ID 801) and the opt-in low-level Win+V chord hook. |
+| Pad timer | `window/pad_timer.rs` | Blocking timer for Pad auto-hide and deferred arrivals; generation counters drop stale callbacks. |
+| Browser bridge window | `browser_bridge.rs` | Message-only window receiving `WM_COPYDATA` polls from the helper process. |
+| Region archive worker | `region_capture.rs` | Bounded (2 jobs, 64 MiB) history save after a Screen snip copy. |
+| Tokio blocking pool | `commands.rs` etc. | DB queries, clipboard writes, image decode/encode, staging. |
+
+## Global shortcuts
+
+| Source | ID / key | Default | Action |
+| --- | --- | --- | --- |
+| Listener | 1 | Ctrl+Shift+S | Screen snip (`region_capture::start`) |
+| Listener | 2 | Ctrl+Shift+V | Toggle Sidebar |
+| Listener | 3 | Alt+Shift+V | Fallback Sidebar toggle (only if not reassigned) |
+| Listener | 4 | Ctrl+Alt+S | Quick monitor capture (`screen_capture::capture_monitor`) |
+| Quick keys | 801 | Ctrl+Alt+V | Toggle Quick Clipboard |
+| Quick keys | hook | Win+V (opt-in) | Toggle Quick Clipboard |
+| Single keys | 100+ | none | Snip, snapshot, history, browser visible/full/PDF |
+| Companion | browser commands | Alt+Shift+S / L / P | Visible PNG / full PNG / full PDF+PNG |
+
+Shortcut syntax is `Ctrl|Alt|Shift + one letter or digit` and must include Ctrl or Alt (`listener::parse_shortcut`). Preferences validation keeps the four app shortcuts distinct.
+
+## Rust modules (`src-tauri/src`)
+
+| Module | Responsibility |
+| --- | --- |
+| `lib.rs` | Startup wiring, ingestion worker, text classification (link/code/text), tray, window-event policy (Peek Mode blur hide, close handling), IPC registration. |
+| `commands.rs` | Most IPC commands: history queries, pin/Trash/restore/delete, copy, batch Trash/Undo, editor save/PDF, native drag, export, preferences update with rollback, Sidebar show/hide/pin. |
+| `clipboard/` | `listener` (window, hotkeys, recovery), `win32` (read priority: Companion PDF → PNG → DIB → Unicode text; writers for text, PNG+DIBV5+DIB, CF_HDROP; exclusion markers; own-write marker), `arrival` (sequence gate, restored-image feedback suppression), `dib` (packed DIB decode), `pdf` (Chromium custom-format bridge validation). |
+| `storage/` | `db` (schema, inserts with dedup and image aliases, queries, Trash, stats, preferences), `blob` (content-addressed normalized RGBA PNG, PDFs, 768px previews, decode limits), `batch` (snapshot Trash/Undo tokens), `selection` (full text for Copy text), `quick` (Quick Clipboard metadata query and thumbnails), `model` (Clip, ClipFilter, StorageStats). |
+| `drag_drop/` | `stager` (independent copies under `drops/<session>`, export to folder), `native` (hand-written OLE `IDataObject`/`IDropSource`, folder picker). |
+| `window/` | `surfaces` (Pad lifecycle, drag presentation, editor modes, history-close Pad, resume recovery), `position` (monitor work area, DPI, Pad placement), `movement` (native move loop guard), `pad_timer`, `motion` (DWM transitions off). |
+| `perf.rs` | Opt-in latency marks written only when `SNIPYNEST_PERF_LOG` is set; see docs/PERFORMANCE.md. |
+| `region_capture.rs` | Screen snip session: virtual-desktop frame, binary BMP transport to the overlay, native crop copy, archive queue, 15 s orphan timeout. |
+| `screen_capture.rs` | GDI capture, 32 MP bound, virtual desktop/monitor geometry, taskbar trimming, quick monitor capture, global `CaptureGuard`. |
+| `quick_clipboard.rs` | Quick Clipboard session (destination window, placement, restore), paste flow with focus/clipboard guards. |
+| `paste.rs` | `Destination` identity and the single guarded Ctrl+V dispatch (`dispatch_once`). |
+| `win_v.rs`, `quick_keys.rs` | Win+V chord state machine and hook; Quick Clipboard hotkey thread. |
+| `keyboard.rs` | Spare-key bindings, validation, registration, recording. |
+| `browser_bridge.rs` | Native Messaging host mode, per-user host registration (Chrome/Brave/Edge registry namespaces), nonce, session selection, action requests. |
+| `preferences.rs` | Preferences schema/defaults/legacy migration/validation; per-user Run key. |
+| `image_pdf.rs` | Lossless A4 PDF from a PNG (Flate RGB strips). |
+| `sound.rs` | Bundled WAV playback with volume scaling. |
+| `lifecycle.rs` | Single-instance mutex and second-launch activation. |
+
+## Frontend (`src`)
+
+- `main.tsx` chooses the surface by window label. `extension/theme.js` is shared by desktop and Companion.
+- `components/MainWorkspace.tsx` switches between `App` (Sidebar) and `QuickClipboard` on `quick-clipboard-changed`; App is kept mounted but suspended.
+- `App.tsx` owns history state (`lib/history.ts` controller, 100 per page, newest request wins), selection (`lib/selection.ts`), reveal-in-history, notices, dialogs, batch Trash, drag, export, settings (`HousekeepingModal`, `KeyboardSettings`, `ThemeChoice`).
+- `AnnotatorModal.tsx` is the single editor implementation: existing images, Pad Quick edit (`quickCrop`) and Screen snip (`regionCapture`, compact `RegionToolbar`). Model in `annotation/document.ts` (baseline + bounded undo), crop math in `annotation/crop.ts`, geometry, drafts (IndexedDB, 64 MiB, 7 days) and region toolbar layout.
+- `lib/quickClipboard.ts` serializes Quick Clipboard queries (40 per page, 200 cap); `lib/dragGesture.ts` and `useNativeDrag.ts` separate click from native drag; `useClipPreview.ts` loads 768px previews.
+
+## Companion (`extension`)
+
+MV3 service worker `background.js` wires commands and messages to `capture-core.mjs` (cancellable capture controller and limits). `offscreen.js` stitches frames (`stitch-plan.mjs`), encodes PNG and JPEG-page PDFs (`screenshot-pdf.mjs`) and retains one result. `clipboard-delivery.mjs` copies from the focused captured page; `result.html/js` is the focused delivery window. `desktop-control.mjs` is the optional Native Messaging control channel. `popup.*` and `options.*` are the UI. PNG plus the custom `web application/x-snipynest-capture-pdf` format travel through the system clipboard to the desktop listener.
+
+## Key flows
+
+- **Clipboard ingestion**: listener signal → reader snapshot (exclusion markers, `CanIncludeInClipboardHistory`, sequence check) → bounded queue → `insert_pdf`/`insert_text`/`insert_image` (dedup bumps `created_at`) → `new-clip` → Pad arrival and sound for image/file only, unless the arrival cache marks it as a restore. Own writes carry `Clipboard Viewer Ignore` and are not re-ingested.
+- **Screen snip**: hotkey → `region_capture::start` hides surfaces, waits 40 ms, GDI-captures the virtual desktop → `region-start` → overlay fetches BMP bytes → decode → `show_region_capture`. Copy: unannotated selections crop natively; annotated ones send a PNG. Clipboard success closes the overlay, then history archiving runs on its worker. Escape, close, focus loss and right-click Cancel call `cancel`.
+- **Quick Clipboard**: hotkey → record foreground `Destination` → resize `main`, emit session → UI calls `show_quick_clipboard` → choose a Clip → `paste_quick_clip` copies only while the popup is active and foreground, waits for keys to be released, dismisses, restores focus, then sends one Ctrl+V if destination, foreground, modifiers and clipboard sequence still match. Any failure leaves the Clip copied and reopens a copy-only session with the message.
+- **Native drag**: `start_native_drag` stages independent files or full text, runs `DoDragDrop` on the UI thread inside `DragPresentation` (fade/hide surfaces), and emits `native-drag-end`.
+- **Editor save**: `save_annotated_image` always creates a new Clip; `save_image_pdf` creates a PDF file Clip. Originals are never rewritten.
+
+## IPC events (Rust → WebView)
+
+`new-clip`, `capture-error`, `preferences-changed`, `pad-updated`, `pad-read`, `quick-crop-request`, `quick-clipboard-changed`, `quick-paste-fallback`, `reveal-clip`, `editor-close-request`, `native-drag-end`, and overlay-only `region-start` / `region-cleared`.
+
+## Tests
+
+- `pnpm test` runs `tests/*.test.mjs` (production React components and libs with simulated IPC) and `extension/tests/*.test.mjs` (production Companion adapters with simulated Chrome APIs). `tests/ui-harness.html` is a synthetic layout fixture for the dev server.
+- `cargo test --locked --manifest-path src-tauri/Cargo.toml` runs Rust unit tests in each module. Three live-clipboard tests and one benchmark are `#[ignore]`. Some tests use real Windows hotkey registration and virtual-screen geometry.
+- CI (`.github/workflows/ci.yml`, Windows, read-only permissions) runs the public-file scan, check, tests, build and cargo tests. It does not build the installer.
+
+## Compatibility identifiers to preserve
+
+Cargo package `omnicopy` / lib `omnicopy_lib`, Tauri identifier `com.omnicopy.app`, mutex `Local\com.omnicopy.app`, data path `omnicopy/OmniCopy`, listener class `OmniCopyClipboardListenerClass`, legacy installer registry keys in `src-tauri/installer/installer.nsi`, Companion command ID `capture-full-page`, manifest public key and extension ID in `src-tauri/src/companion_id.txt`, Native Messaging host `com.snipynest.companion`. Changing any of these needs an explicit, tested migration (see AGENTS.md).
