@@ -1,3 +1,16 @@
+# Verification — SnipyNest 2.0 schema versioning (Foundation B), December 7, 2026
+
+- `clips.db` now carries a schema version, and changes apply as ordered migration steps (ADR 0018). Rust tests cover:
+  - a fresh database reaching the latest version, and re-running being a no-op;
+  - an unversioned 1.x database being adopted with its rows unchanged;
+  - the pre-upgrade `VACUUM INTO` copy holding the old version and its data;
+  - a failing step rolling back as a whole while earlier steps stay committed;
+  - a newer database being refused without changes;
+  - step numbering.
+- Rust passed 83 tests (4 ignored, as before). Startup database failures now show a native error dialog instead of aborting silently. That dialog was not opened on a real desktop.
+
+## Earlier verification
+
 # Verification — SnipyNest 2.0 media protocol (Foundation A), December 7, 2026
 
 - Clip images now load through the `snipy:` protocol (ADR 0017). Rust tests cover:

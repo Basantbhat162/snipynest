@@ -83,8 +83,14 @@ pub fn run() {
     let db_path = data_dir.join("clips.db");
     let blob_dir = data_dir.join("blobs");
 
-    let db =
-        Arc::new(Database::new(&db_path, &blob_dir).expect("Failed to initialize SQLite database"));
+    let db = match Database::new(&db_path, &blob_dir) {
+        Ok(db) => Arc::new(db),
+        Err(error) => fatal_startup_error(&format!(
+            "SnipyNest could not open its clipboard history.
+
+{error}"
+        )),
+    };
     let mut preferences = match db.load_preferences() {
         Ok(preferences) => {
             let _ = db.prune_old_trash(i64::from(preferences.trash_retention_days));
@@ -626,4 +632,22 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+/// Startup failures happen before any window exists, and release builds abort on panic
+/// without output. Tell the person what happened, then exit without touching their data.
+fn fatal_startup_error(message: &str) -> ! {
+    eprintln!("{message}");
+    let text: Vec<u16> = message.encode_utf16().chain(std::iter::once(0)).collect();
+    let title: Vec<u16> = "SnipyNest".encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(
+            std::ptr::null_mut(),
+            text.as_ptr(),
+            title.as_ptr(),
+            windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONERROR
+                | windows_sys::Win32::UI::WindowsAndMessaging::MB_OK,
+        );
+    }
+    std::process::exit(1)
 }

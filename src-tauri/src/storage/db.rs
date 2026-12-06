@@ -18,7 +18,7 @@ impl Database {
         let blob_store = BlobStore::new(blob_dir)
             .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
 
-        let conn = Connection::open(db_path)?;
+        let mut conn = Connection::open(db_path.as_ref())?;
 
         // Performance PRAGMAs
         conn.execute_batch(
@@ -29,44 +29,8 @@ impl Database {
              PRAGMA cache_size = -8192;",
         )?;
 
-        // Schema initialization
-        conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS clips (
-                id TEXT PRIMARY KEY,
-                hash TEXT NOT NULL,
-                clip_type TEXT NOT NULL,
-                text_content TEXT,
-                char_count INTEGER NOT NULL DEFAULT 0,
-                byte_size INTEGER NOT NULL DEFAULT 0,
-                dimensions TEXT,
-                source_app TEXT,
-                source_title TEXT,
-                created_at TEXT NOT NULL,
-                is_pinned INTEGER NOT NULL DEFAULT 0,
-                is_deleted INTEGER NOT NULL DEFAULT 0,
-                deleted_at TEXT,
-                thumbnail TEXT
-            );
-
-            CREATE INDEX IF NOT EXISTS idx_clips_hash ON clips(hash);
-            CREATE INDEX IF NOT EXISTS idx_clips_created ON clips(created_at DESC);
-            CREATE INDEX IF NOT EXISTS idx_clips_type ON clips(clip_type);
-            CREATE INDEX IF NOT EXISTS idx_clips_pinned ON clips(is_pinned);
-            CREATE INDEX IF NOT EXISTS idx_clips_deleted ON clips(is_deleted);
-            CREATE INDEX IF NOT EXISTS idx_clips_history_order ON clips(is_deleted, is_pinned DESC, created_at DESC, id DESC);
-            CREATE INDEX IF NOT EXISTS idx_clips_capture_order ON clips(is_deleted, created_at DESC, id DESC);
-             CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-             CREATE TABLE IF NOT EXISTS image_aliases (original_hash TEXT PRIMARY KEY, normalized_hash TEXT NOT NULL);
-             CREATE INDEX IF NOT EXISTS idx_image_aliases_normalized ON image_aliases(normalized_hash);
-
-            -- Full Text Search table for text clips
-            CREATE VIRTUAL TABLE IF NOT EXISTS clips_fts USING fts5(
-                id UNINDEXED,
-                text_content,
-                source_app,
-                source_title
-            );",
-        )?;
+        // Versioned schema: see storage/migrations.rs for the rules.
+        super::migrations::migrate(&mut conn, super::migrations::MIGRATIONS, db_path.as_ref().parent())?;
 
         let db = Self {
             conn: Arc::new(Mutex::new(conn)),
