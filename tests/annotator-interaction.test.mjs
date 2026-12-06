@@ -6,11 +6,17 @@ import * as cropGeometry from "../src/annotation/crop.ts";
 import * as geometry from "../src/annotation/geometry.ts";
 import * as regionLayout from "../src/annotation/region-layout.ts";
 
-// Run the production component and its handlers. Canvas drawing and native IPC
-// are adapters; document pixel correctness has its own production-document tests.
-const compiled = ts.transpileModule(readFileSync(new URL("../src/components/AnnotatorModal.tsx", import.meta.url), "utf8"), {
+// Run the production component, its production child components and its handlers.
+// Canvas drawing and native IPC are adapters; document pixel correctness has its own
+// production-document tests.
+const transpile = file => ts.transpileModule(readFileSync(new URL(file, import.meta.url), "utf8"), {
   compilerOptions: {module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022},
 }).outputText;
+const compiled = transpile("../src/components/AnnotatorModal.tsx");
+// The editor's presentational parts live in src/components/annotator/ and hold no hooks,
+// so they render inline here exactly as React would call them.
+const childSources = Object.fromEntries(["model", "AnnotatorHeader", "ToolOptions", "CropOverlay", "CropActions", "EditorFooter", "Dialogs"]
+  .map(name => [name, transpile(`../src/components/annotator/${name}.${name === "model" ? "ts" : "tsx"}`)]));
 
 function editorHarness(quickCrop = false, regionCapture) {
   const slots = [];
@@ -36,7 +42,7 @@ function editorHarness(quickCrop = false, regionCapture) {
     },
     useLayoutEffect() {},
   };
-  const jsx = (type, props) => ({type, props});
+  const jsx = (type, props) => typeof type === "function" && type.inline ? type(props) : ({type, props});
   class TestDocument {
     canvas = {width: 100, height: 80};
     canUndo = false;
@@ -60,11 +66,28 @@ function editorHarness(quickCrop = false, regionCapture) {
     "lucide-react": new Proxy({}, {get: (_target, name) => name}),
     "./Annotator.css": {},
   };
-  const exports = {};
-  new Function("require", "exports", compiled)(name => {
-    assert.ok(name in modules, `Unexpected module ${name}`);
-    return modules[name];
-  }, exports);
+  const children = {};
+  const load = (source, local) => {
+    const exports = {};
+    new Function("require", "exports", source)(name => {
+      if (name.startsWith("./annotator/")) return child(name.slice("./annotator/".length));
+      // Child modules import from one level deeper; they resolve to the same adapters.
+      const key = local && name.startsWith("../../") ? name.slice(3) : local && name.startsWith("./") ? `./annotator/${name.slice(2)}` : name;
+      if (key.startsWith("./annotator/")) return child(key.slice("./annotator/".length));
+      assert.ok(key in modules, `Unexpected module ${name}`);
+      return modules[key];
+    }, exports);
+    return exports;
+  };
+  function child(name) {
+    if (!children[name]) {
+      assert.ok(name in childSources, `Unexpected module ./annotator/${name}`);
+      children[name] = load(childSources[name], true);
+      for (const value of Object.values(children[name])) if (typeof value === "function") value.inline = true;
+    }
+    return children[name];
+  }
+  const exports = load(compiled, false);
   const render = () => {
     cursor = 0;
     listeners = [];

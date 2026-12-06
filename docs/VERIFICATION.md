@@ -1,3 +1,14 @@
+# Verification — SnipyNest 2.0 editor split (Foundation C), December 7, 2026
+
+- `AnnotatorModal.tsx` went from 975 to 747 lines.
+  - **Moved out:** tools, palette, stroke presets, edge labels and hints are now in `components/annotator/model.ts`. The header, tool options, crop overlay, crop actions, footer, feedback, close prompt and region context menu are now hook-free child components.
+  - **Behaviour:** the markup and the disabled rules are unchanged.
+  - **Stayed put:** state, gestures, keyboard handling and export remain in the parent.
+- The editor interaction harness now renders the production child components inline, instead of stopping at the parent, and resolves their imports to the same adapters. All 16 editor interaction tests passed unchanged. The suite passed 145 tests, and the TypeScript check and production build passed.
+- No visual comparison was made on a real desktop.
+
+## Earlier verification
+
 # Verification — SnipyNest 2.0 schema versioning (Foundation B), December 7, 2026
 
 - `clips.db` now carries a schema version, and changes apply as ordered migration steps (ADR 0018). Rust tests cover:
