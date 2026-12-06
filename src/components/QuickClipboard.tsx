@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState,useSyncExternalStore} from "react";
 import {invoke} from "@tauri-apps/api/core";
 import {listen} from "@tauri-apps/api/event";
+import {perfMark} from "../lib/perf";
 import {useVirtualizer} from "@tanstack/react-virtual";
 import {ArrowUpRight,Check,Code2,Copy,FileImage,FileText,Link,Pin,Search,Trash2,X} from "lucide-react";
 import {QuickClipboardController,type QuickKind} from "../lib/quickClipboard";
@@ -48,6 +49,7 @@ export function QuickClipboard({session,controller}:{session:QuickSession;contro
   useEffect(()=>{
     if(!opened.current){
       opened.current=true;
+      perfMark("quick","show_requested");
       void invoke("show_quick_clipboard",{id:session.id}).then(()=>search.current?.focus()).catch(e=>setError(String(e)));
       return()=>{opened.current=false;};
     }

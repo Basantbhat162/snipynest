@@ -17,6 +17,7 @@ async function harness(native=async()=>({pasted:true})){
     react:hooks,"react/jsx-runtime":{jsx,jsxs:jsx},
     "@tauri-apps/api/core":{invoke:async(name,args)=>{calls.push({name,args});return native(name,args);}},
     "@tauri-apps/api/event":{listen:async()=>()=>{}},
+    "../lib/perf":{perfMark:()=>{}},
     "@tanstack/react-virtual":{useVirtualizer:options=>({getTotalSize:()=>options.count*72,getVirtualItems:()=>Array.from({length:options.count},(_,index)=>({index,size:72,start:index*72})),scrollToIndex(){}})},
     "lucide-react":new Proxy({},{get:(_target,name)=>name}),"../lib/quickClipboard":{QuickClipboardController},"./QuickClipboard.css":{}
   };

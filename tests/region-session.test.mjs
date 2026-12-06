@@ -20,6 +20,7 @@ test("old capture completion, clear and decode callbacks cannot dismiss or revok
    if(name==="copy_region_capture")return new Promise(resolve=>{finishCopy=resolve;});
   }},
   "@tauri-apps/api/event":{listen:async(name,fn)=>{events.set(name,fn);return()=>events.delete(name);}},
+  "../lib/perf":{perfMark:()=>{}},
   "./AnnotatorModal":{AnnotatorModal:"annotator"},"../App.css":{}
  };
  const exports={};new Function("require","exports",compiled)(name=>{assert.ok(name in modules,name);return modules[name];},exports);

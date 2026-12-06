@@ -28,6 +28,7 @@ pub fn from_tray(app:&tauri::AppHandle)->Result<(),String>{
     open(app,Some("Choose a Clip to copy. Use the Quick Clipboard shortcut to paste directly into an app.".into()))
 }
 fn open(app:&tauri::AppHandle,message:Option<String>)->Result<(),String> {
+    crate::perf::mark("quick","start");
     let state=app.state::<AppState>();
     if crate::screen_capture::in_progress() || state.interaction_active.load(Ordering::Relaxed) || state.native_drag_active.load(Ordering::Relaxed) || state.window_move_active.load(Ordering::Relaxed) || state.editor_expanded.load(Ordering::Relaxed) {
         return Err("Finish the current edit or drag before opening Quick Clipboard".into());
@@ -52,7 +53,9 @@ fn open(app:&tauri::AppHandle,message:Option<String>)->Result<(),String> {
     if let Err(error)=result { let _=restore(&window,&session);return Err(error); }
     let public=session.public.clone();
     *app.state::<State>().0.lock()=Some(session);
+    crate::perf::mark("quick","positioned");
     if let Err(error)=window.emit("quick-clipboard-changed",Some(&public)) { let _=dismiss(app,None);return Err(error.to_string()); }
+    crate::perf::mark("quick","event_sent");
     Ok(())
 }
 pub fn placement(area:crate::window::MonitorBounds,pointer:(i32,i32))->(i32,i32,u32,u32){
@@ -96,7 +99,10 @@ pub fn show_quick_clipboard(window:tauri::WebviewWindow,state:tauri::State<'_,St
         let session=current.as_mut().filter(|s|s.public.id==id).ok_or("Quick Clipboard has closed")?;
         session.presented=true;
     }
-    window.show().map_err(|e|e.to_string())?;window.set_focus().map_err(|e|e.to_string())
+    window.show().map_err(|e|e.to_string())?;
+    let focused=window.set_focus().map_err(|e|e.to_string());
+    crate::perf::mark("quick","shown");
+    focused
 }
 #[tauri::command]
 pub fn dismiss_quick_clipboard(app:tauri::AppHandle,window:tauri::WebviewWindow,id:String)->Result<(),String>{

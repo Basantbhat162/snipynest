@@ -31,6 +31,7 @@ import type { CropEdge } from "../annotation/crop";
 import { boundedRectangle, imagePoint } from "../annotation/geometry";
 import type { Rectangle } from "../annotation/geometry";
 import "./Annotator.css";
+import {perfMark} from "../lib/perf";
 import {RegionToolbar} from "./RegionToolbar";
 import {captureScreen} from "../annotation/region-layout";
 
@@ -230,7 +231,9 @@ export function AnnotatorModal({
           loadedImage.src = "";
           return;
         }
+        if (regionCapture) perfMark("snip", "image_decoded");
         documentRef.current = new AnnotationDocument(loadedImage, !!regionCapture);
+        if (regionCapture) perfMark("snip", "document_ready");
         setCrop(regionCapture ? null : initialCrop(loadedImage.width, loadedImage.height));
         loadedImage.src = "";
         regionCapture?.sourceDecoded?.();
@@ -254,6 +257,7 @@ export function AnnotatorModal({
       shownRef.current=true;
       // The layout effects have already sized and painted the canvas. Hidden WebViews
       // can throttle rAF; waiting for another frame here delays the hotkey unnecessarily.
+      perfMark("snip", "show_requested");
       void invoke("show_region_capture", {id: regionCapture.id}).catch(error => setError(messageOf(error)));
     }
   }, [regionCapture?.id, loading, viewport.width, viewport.height]);

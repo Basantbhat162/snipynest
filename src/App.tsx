@@ -7,6 +7,7 @@ import {
 } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { perfMark } from "./lib/perf";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   Clipboard,
@@ -32,8 +33,15 @@ import { selectionAfterDrop, selectRange } from "./lib/selection";
 import { readDraft } from "./annotation/drafts";
 import { Dialog } from "./components/Dialog";
 import { HistoryController, PAGE_SIZE } from "./lib/history";
-import type { Clip, StorageStats, Preferences } from "./types/clip";
+import type { Clip, ClipFilter, StorageStats, Preferences } from "./types/clip";
 import "./App.css";
+
+async function timedHistoryQuery(filter: ClipFilter) {
+  perfMark("history", "start");
+  const clips = await invoke<Clip[]>("get_clips", { filter });
+  perfMark("history", "received", `rows=${clips.length}`);
+  return clips;
+}
 
 type Notice = { message: string; error?: boolean; undoIds?: string[]; undoBatch?: string };
 const labels: Record<Category, string> = {
@@ -53,7 +61,7 @@ export function App({suspended=false}:{suspended?:boolean} = {}) {
   const [history] = useState(
     () =>
       new HistoryController((filter) =>
-        invoke<Clip[]>("get_clips", { filter }),
+        timedHistoryQuery(filter),
       ),
   );
   const { clips, loading, error, hasNext, view } = useSyncExternalStore(
@@ -324,6 +332,7 @@ export function App({suspended=false}:{suspended?:boolean} = {}) {
   }
   function startDrag(ids: string[]) {
     if (busy || !ids.length) return;
+    perfMark("drag", "start", `clips=${ids.length}`);
     setBusy(true);
     dragPending.current = true;
     const selectionAtStart = selectedIds;

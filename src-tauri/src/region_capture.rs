@@ -57,14 +57,18 @@ pub async fn start(app: tauri::AppHandle) -> Result<(), String> {
         let _ = send.send(result);
     }).map_err(|e| e.to_string())?;
     let (rect,screens) = tauri::async_runtime::spawn_blocking(move || receive.recv()).await.map_err(|e| e.to_string())?.map_err(|_| "Area capture preparation stopped")??;
+    crate::perf::mark("snip", "prepared");
     let frame = tauri::async_runtime::spawn_blocking(move || {
         // Allow the compositor to remove our surfaces before freezing the desktop.
         std::thread::sleep(std::time::Duration::from_millis(40));
+        crate::perf::mark("snip", "settled");
         capture_frame(rect)
     }).await.map_err(|e| e.to_string())??;
+    crate::perf::mark_with("snip", "captured", || format!("px={}x{}", rect.width, rect.height));
     let id = uuid::Uuid::new_v4().to_string();
     *app.state::<RegionState>().0.lock() = Some(Session { id: id.clone(), frame: Arc::new(frame), screens, active:Arc::new(std::sync::atomic::AtomicBool::new(true)), copying:Arc::new(std::sync::atomic::AtomicBool::new(false)), _guard: guard });
     if let Err(error) = app.emit_to("capture-overlay", "region-start", &id) { cancel(&app); return Err(error.to_string()); }
+    crate::perf::mark("snip", "event_sent");
     // A failed WebView load cannot retain the screenshot/capture reservation forever.
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(15));
@@ -92,7 +96,9 @@ pub fn get_region_capture_snapshot(window: tauri::WebviewWindow, state: tauri::S
 pub async fn get_region_capture_frame(window: tauri::WebviewWindow, state: tauri::State<'_, RegionState>, id: String) -> Result<tauri::ipc::Response, String> {
     require_overlay(&window)?;
     let frame = state.0.lock().as_ref().filter(|s| s.id == id).map(|s| s.frame.clone()).ok_or("This area capture has ended")?;
-    Ok(tauri::ipc::Response::new(frame.bmp().to_vec()))
+    let bytes = frame.bmp().to_vec();
+    crate::perf::mark_with("snip", "frame_served", || format!("bytes={}", bytes.len()));
+    Ok(tauri::ipc::Response::new(bytes))
 }
 
 #[tauri::command]
@@ -100,7 +106,9 @@ pub fn show_region_capture(window: tauri::WebviewWindow, state: tauri::State<'_,
     require_overlay(&window)?;
     if !state.0.lock().as_ref().is_some_and(|session| session.id == id) { return Err("This area capture has ended".into()); }
     window.show().map_err(|e| e.to_string())?;
-    window.set_focus().map_err(|e| e.to_string())
+    let focused = window.set_focus().map_err(|e| e.to_string());
+    crate::perf::mark("snip", "shown");
+    focused
 }
 
 #[tauri::command]
@@ -132,6 +140,7 @@ pub async fn copy_region_capture(app: tauri::AppHandle, window: tauri::WebviewWi
         (session.active.clone(),session.copying.clone())
     };
     if copying.swap(true,std::sync::atomic::Ordering::SeqCst){return Err("Copy is already running".into());}
+    crate::perf::mark_with("snip_copy", "start", || (if selection.is_some() {"kind=selection"} else {"kind=annotated"}).to_string());
     let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         struct Attempt(Arc<std::sync::atomic::AtomicBool>);
@@ -145,9 +154,11 @@ pub async fn copy_region_capture(app: tauri::AppHandle, window: tauri::WebviewWi
             if data.len() > crate::storage::blob::MAX_ENCODED_IMAGE_BYTES * 4 / 3 + 128 { return Err("Image exceeds the 64 MiB limit".into()); }
             base64::engine::general_purpose::STANDARD.decode(data.split_once("base64,").map_or(data.as_str(), |(_, value)| value)).map_err(|e| e.to_string())?
         };
+        crate::perf::mark_with("snip_copy", "png_ready", || format!("bytes={}", png.len()));
         let state = handle.state::<AppState>();
         // Do not write after the user dismissed or replaced the selection.
         if !crate::clipboard::win32::set_clipboard_image_if(&png, || active.load(std::sync::atomic::Ordering::SeqCst)) { return Err("Copy was cancelled or the clipboard is busy. Try Copy again.".into()); }
+        crate::perf::mark("snip_copy", "clipboard_written");
         let monitor = crate::window::active_monitor_work_area();
         let close_handle = handle.clone();
         let (sent, hidden) = std::sync::mpsc::channel();
@@ -156,6 +167,7 @@ pub async fn copy_region_capture(app: tauri::AppHandle, window: tauri::WebviewWi
             let _ = sent.send(());
         }).map_err(|e| e.to_string())?;
         hidden.recv_timeout(std::time::Duration::from_secs(2)).map_err(|_| "Image copied; capture window did not close in time")?;
+        crate::perf::mark("snip_copy", "overlay_hidden");
         if !state.capture_paused.load(std::sync::atomic::Ordering::Relaxed) {
             archive(handle.clone(), png, monitor);
         }

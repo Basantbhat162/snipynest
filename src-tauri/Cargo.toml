@@ -50,3 +50,16 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+# Image decode/encode and compression dominate snip, drag and thumbnail timings.
+# Optimise them in dev builds too, so `tauri dev` does not exaggerate those costs.
+[profile.dev.package.image]
+opt-level = 3
+[profile.dev.package.png]
+opt-level = 3
+[profile.dev.package.fdeflate]
+opt-level = 3
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+[profile.dev.package.zune-jpeg]
+opt-level = 3

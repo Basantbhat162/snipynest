@@ -5,6 +5,7 @@ import {AnnotatorModal} from "./AnnotatorModal";
 import type {Clip} from "../types/clip";
 import type {Rectangle} from "../annotation/geometry";
 import "../App.css";
+import {perfMark} from "../lib/perf";
 
 type Snapshot = {id: string; image: string; screens?: Rectangle[]; sourceDecoded?:()=>void};
 export function RegionCapture() {
@@ -24,6 +25,7 @@ export function RegionCapture() {
         if (!next) { requestedId=null; release(); setSnapshot(null); return; }
         requestedId=next.id;
         const pixels = await invoke<ArrayBuffer>("get_region_capture_frame", {id: next.id});
+        perfMark("snip", "frame_received", `bytes=${pixels.byteLength}`);
         if (!active || revision !== generation.current) return;
         release();
         imageUrl = URL.createObjectURL(new Blob([pixels], {type: "image/bmp"}));
@@ -31,7 +33,7 @@ export function RegionCapture() {
         setSnapshot({...next, image: source, sourceDecoded:()=>{URL.revokeObjectURL(source);if(imageUrl===source)imageUrl=null;}}); setError("");
       } catch (error) { if (active && revision===generation.current) setError(String(error)); }
     };
-    const started = listen<string>("region-start", event => {requestedId=event.payload;void refresh();});
+    const started = listen<string>("region-start", event => {perfMark("snip", "event_received");requestedId=event.payload;void refresh();});
     const cleared = listen<string>("region-cleared", event => {
       if(requestedId!==event.payload)return;
       ++generation.current;requestedId=null;release();

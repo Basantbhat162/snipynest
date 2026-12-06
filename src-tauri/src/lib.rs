@@ -10,6 +10,7 @@ pub mod quick_keys;
 pub mod win_v;
 pub mod quick_clipboard;
 pub mod paste;
+pub mod perf;
 pub mod region_capture;
 pub mod screen_capture;
 pub mod sound;
@@ -556,6 +557,8 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            perf::perf_enabled,
+            perf::perf_mark,
             quick_clipboard::get_quick_session,
             quick_clipboard::show_quick_clipboard,
             quick_clipboard::dismiss_quick_clipboard,

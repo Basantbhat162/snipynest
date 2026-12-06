@@ -57,7 +57,17 @@ pub async fn undo_clip_batch(state: State<'_, AppState>, token: String) -> Resul
 #[tauri::command]
 pub async fn get_clips(state: State<'_, AppState>, filter: ClipFilter) -> Result<Vec<Clip>, String> {
     let db = state.db.clone();
-    tauri::async_runtime::spawn_blocking(move || db.query_clips(&filter).map_err(|e| e.to_string())).await.map_err(|e|e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        let started = crate::perf::now_ms();
+        let clips = db.query_clips(&filter).map_err(|e| e.to_string())?;
+        crate::perf::mark_with("history", "query_done", || format!(
+            "rows={},thumb_bytes={},query_ms={:.1}",
+            clips.len(),
+            clips.iter().filter_map(|clip| clip.thumbnail.as_ref()).map(String::len).sum::<usize>(),
+            crate::perf::now_ms() - started,
+        ));
+        Ok(clips)
+    }).await.map_err(|e|e.to_string())?
 }
 
 #[tauri::command]
@@ -348,12 +358,14 @@ pub async fn start_native_drag(
     if state.native_drag_active.swap(true, Ordering::SeqCst) {
         return Err("A native interaction is already active".into());
     }
+    crate::perf::mark_with("drag", "command_received", || format!("clips={}", clip_ids.len()));
     let busy = state.native_drag_active.clone();
     let db = state.db.clone();
     let stager = state.stager.clone();
     let stager_for_drag = stager.clone();
     let prepared = tauri::async_runtime::spawn_blocking(move || {
         let (paths, text) = stager.prepare_native_selection(&db, &clip_ids)?;
+        crate::perf::mark("drag", "staged");
         let payload = match crate::drag_drop::native::prepare_payload(&paths, text) {
             Ok(payload) => payload,
             Err(error) => {
@@ -381,8 +393,11 @@ pub async fn start_native_drag(
             .state::<AppState>()
             .pad_unread
             .load(Ordering::Relaxed);
+        crate::perf::mark("drag", "payload_ready");
         let presentation = crate::window::DragPresentation::begin(&app_for_drag);
+        crate::perf::mark("drag", "drag_loop_begin");
         let result = crate::drag_drop::native::start_drag(payload);
+        crate::perf::mark_with("drag", "drag_loop_end", || format!("dropped={}", matches!(result, Ok(true))));
         drop(presentation);
         if !matches!(result, Ok(true)) {
             stager_for_drag.discard_session(&paths);
@@ -476,6 +491,7 @@ pub fn set_interaction_active(state: State<'_, AppState>, active: bool) {
 
 #[tauri::command]
 pub async fn capture_screen(app: AppHandle) -> Result<(), String> {
+    crate::perf::mark("snip", "start");
     crate::region_capture::start(app).await
 }
 

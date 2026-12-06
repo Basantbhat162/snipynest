@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.0 — in development
+
+- Added opt-in latency marks (`SNIPYNEST_PERF_LOG`) and a report script, so speed work can be measured. See docs/PERFORMANCE.md.
+
 ## 1.7.0 — unreleased
 
 - Added Quick Clipboard: a compact, keyboard-accessible view with search, five type filters, pins, copy-only, Clear/Undo and Open full workspace. It reuses the main WebView and queries bounded metadata.

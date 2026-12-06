@@ -1,3 +1,12 @@
+# Verification — SnipyNest 2.0 Phase 0 latency instrumentation, November 27, 2026
+
+- Added opt-in timing marks (`SNIPYNEST_PERF_LOG`) for Screen snip, Screen snip Copy, native drag, Quick Clipboard and history loading, plus `scripts/perf-report.mjs`. The method is in docs/PERFORMANCE.md. Without the variable no file is opened and no marks are written.
+- Rust passed 71 tests, including a new log-line test that strips tabs, newlines and path characters coming from the WebView. Four tests remain ignored, as before. The frontend/Companion suite passed 143 tests, including 4 new report-summary tests. The TypeScript check and the production frontend build passed.
+- Debug builds now optimise the `image`, `png`, `fdeflate`, `miniz_oxide` and `zune-jpeg` crates. Release settings are unchanged.
+- No baseline timings have been recorded yet. A real desktop run is needed for the end-to-end Screen snip, drag and Quick Clipboard numbers. No installer was built and the installed executable was not changed.
+
+## Earlier verification
+
 # Verification — SnipyNest 1.7.0 Quick Clipboard and snip startup, November 6, 2026
 
 - A production exclusion-marker regression failed with the canonical Windows marker before correction and passed afterward. A production RegionCapture regression reproduced an old decode callback revoking the replacement frame; it now verifies late decode, clear and Copy completion cannot dismiss or revoke a new capture.
