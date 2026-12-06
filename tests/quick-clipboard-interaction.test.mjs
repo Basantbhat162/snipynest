@@ -19,7 +19,7 @@ async function harness(native=async()=>({pasted:true})){
     "@tauri-apps/api/event":{listen:async()=>()=>{}},
     "../lib/perf":{perfMark:()=>{}},
     "@tanstack/react-virtual":{useVirtualizer:options=>({getTotalSize:()=>options.count*72,getVirtualItems:()=>Array.from({length:options.count},(_,index)=>({index,size:72,start:index*72})),scrollToIndex(){}})},
-    "lucide-react":new Proxy({},{get:(_target,name)=>name}),"../lib/quickClipboard":{QuickClipboardController},"./QuickClipboard.css":{}
+    "lucide-react":new Proxy({},{get:(_target,name)=>name}),"../lib/quickClipboard":{QuickClipboardController},"./QuickClipboard.css":{},"./ClipThumb":{ClipThumb:"img"}
   };
   const exports={};new Function("require","exports",source)(name=>{assert.ok(name in modules,name);return modules[name];},exports);
   const controller=new QuickClipboardController(async()=>[{id:"fixture",clip_type:"text",text_content:"Synthetic clip",source_app:"Fixture",created_at:"2026-11-06T00:00:00Z",is_pinned:false}]);

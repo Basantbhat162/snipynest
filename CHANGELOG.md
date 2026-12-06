@@ -2,6 +2,7 @@
 
 ## 2.0.0 — in development
 
+- Clip images now load straight from disk through a scoped `snipy:` protocol instead of base64 text over IPC. History pages carry only metadata, previews load in parallel and are cached, Quick Clipboard uses 160 px previews, and the editor opens originals without an image-sized string.
 - Added opt-in latency marks (`SNIPYNEST_PERF_LOG`) and a report script, so speed work can be measured. See docs/PERFORMANCE.md.
 
 ## 1.7.0 — unreleased

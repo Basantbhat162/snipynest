@@ -7,22 +7,13 @@ import {ArrowUpRight,Check,Code2,Copy,FileImage,FileText,Link,Pin,Search,Trash2,
 import {QuickClipboardController,type QuickKind} from "../lib/quickClipboard";
 import type {Clip} from "../types/clip";
 import "./QuickClipboard.css";
+import {ClipThumb} from "./ClipThumb";
 export type QuickSession={id:string;can_paste:boolean;message?:string};
 const categories:[QuickKind,string][]=[["all","All"],["image","Images"],["text","Text"],["code","Code"],["link","Links"]];
 const icons={image:FileImage,text:FileText,code:Code2,link:Link,file:FileText};
-const previews=new Map<string,string|null>();
 function Preview({clip}:{clip:Clip}){
-  const [preview,setPreview]=useState<string|null>(previews.get(clip.id)??null);
-  useEffect(()=>{
-    let active=true;
-    if(!previews.has(clip.id))void invoke<string|null>("get_quick_preview",{id:clip.id}).then(value=>{
-      if(previews.size>=40)previews.delete(previews.keys().next().value!);
-      previews.set(clip.id,value);if(active)setPreview(value);
-    }).catch(()=>{});
-    return()=>{active=false;};
-  },[clip.id]);
   const Icon=icons[clip.clip_type];
-  return preview?<img src={preview} alt="Captured image" draggable={false}/>:<Icon size={22}/>;
+  return <ClipThumb clip={clip} size="sm" alt={clip.clip_type==="file"?"PDF capture":"Captured image"} fallback={<Icon size={22}/>}/>;
 }
 export function QuickClipboard({session,controller}:{session:QuickSession;controller:QuickClipboardController}){
   const state=useSyncExternalStore(controller.subscribe,controller.getSnapshot);

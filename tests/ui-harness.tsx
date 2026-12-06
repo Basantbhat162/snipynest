@@ -68,13 +68,16 @@ let preferences = {
   padPrivacy: false,
 };
 mockWindows(isPad ? "capture-pad" : "main");
+// The media protocol is native; serve the fixture image instead. The fragment keeps the
+// URL's query (`?s=…&v=…`) out of the data URL's payload.
+(window as any).__TAURI_INTERNALS__ ??= {};
+(window as any).__TAURI_INTERNALS__.convertFileSrc = () => `${image}#`;
 mockIPC(
   async (command, payload: any) => {
     switch (command) {
       case "show_quick_clipboard": document.body.dataset.quickShown="true";return;
       case "dismiss_quick_clipboard": document.body.dataset.closed="true";return;
       case "open_quick_workspace": document.body.dataset.workspace=payload.clipId??"all";return;
-      case "get_quick_preview": return clips.find(c=>c.id===payload.id)?.clip_type==="image"?image:null;
       case "get_quick_clips": {
         const result=clips.filter(c=>!c.is_deleted&&(!payload.pinned||c.is_pinned)&&(!payload.kind||c.clip_type===payload.kind)&&(!payload.search||(c.text_content||"").toLowerCase().includes(payload.search.toLowerCase())));
         return result.slice(payload.offset,payload.offset+40).map(c=>({...c,thumbnail:undefined,file_path:undefined}));
@@ -136,8 +139,6 @@ mockIPC(
       case "set_sidebar_pinned":
         pinned = payload.pinned;
         return;
-      case "get_clip_full_image":
-        return image;
       case "copy_clip_to_clipboard":
         return new URLSearchParams(location.search).get("copyFail") !== "1";
       case "copy_selected_text": document.body.dataset.copiedSelection=JSON.stringify(payload.ids);return true;

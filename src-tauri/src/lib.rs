@@ -5,6 +5,7 @@ pub mod drag_drop;
 pub mod keyboard;
 pub mod image_pdf;
 pub mod lifecycle;
+pub mod media;
 pub mod preferences;
 pub mod quick_keys;
 pub mod win_v;
@@ -317,6 +318,7 @@ pub fn run() {
         *quick_keys.error.lock()=Some(error.clone());
         eprintln!("Quick Clipboard shortcut: {error}");
     }
+    let media_db = db.clone();
     let state = AppState {
         quick_keys,
         single_keys,
@@ -335,7 +337,7 @@ pub fn run() {
         _listener: listener_holder,
     };
 
-    tauri::Builder::default()
+    media::register(tauri::Builder::default(), media_db)
         .plugin(tauri_plugin_opener::init())
         .manage(state)
         .manage(region_capture::RegionState::default())
@@ -564,7 +566,6 @@ pub fn run() {
             quick_clipboard::dismiss_quick_clipboard,
             quick_clipboard::open_quick_workspace,
             quick_clipboard::get_quick_clips,
-            quick_clipboard::get_quick_preview,
             quick_clipboard::paste_quick_clip,
             region_capture::get_region_capture_snapshot,
             region_capture::get_region_capture_frame,
@@ -595,9 +596,7 @@ pub fn run() {
             commands::get_interaction_status,
             commands::get_clips,
             commands::locate_clip_in_history,
-            commands::get_clip_preview,
             commands::get_clip_by_id,
-            commands::get_clip_full_image,
             commands::get_clip_file_path,
             commands::open_clip_file,
             commands::toggle_clip_pin,

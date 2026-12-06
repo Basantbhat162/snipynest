@@ -59,9 +59,10 @@ Shortcut syntax is `Ctrl|Alt|Shift + one letter or digit` and must include Ctrl 
 | `lib.rs` | Startup wiring, ingestion worker, text classification (link/code/text), tray, window-event policy (Peek Mode blur hide, close handling), IPC registration. |
 | `commands.rs` | Most IPC commands: history queries, pin/Trash/restore/delete, copy, batch Trash/Undo, editor save/PDF, native drag, export, preferences update with rollback, Sidebar show/hide/pin. |
 | `clipboard/` | `listener` (window, hotkeys, recovery), `win32` (read priority: Companion PDF → PNG → DIB → Unicode text; writers for text, PNG+DIBV5+DIB, CF_HDROP; exclusion markers; own-write marker), `arrival` (sequence gate, restored-image feedback suppression), `dib` (packed DIB decode), `pdf` (Chromium custom-format bridge validation). |
-| `storage/` | `db` (schema, inserts with dedup and image aliases, queries, Trash, stats, preferences), `blob` (content-addressed normalized RGBA PNG, PDFs, 768px previews, decode limits), `batch` (snapshot Trash/Undo tokens), `selection` (full text for Copy text), `quick` (Quick Clipboard metadata query and thumbnails), `model` (Clip, ClipFilter, StorageStats). |
+| `storage/` | `db` (schema, inserts with dedup and image aliases, queries, Trash, stats, preferences), `blob` (content-addressed normalized RGBA PNG, PDFs, cached 160/768px previews, decode limits), `batch` (snapshot Trash/Undo tokens), `selection` (full text for Copy text), `quick` (Quick Clipboard metadata query), `model` (Clip, ClipFilter, StorageStats). |
 | `drag_drop/` | `stager` (independent copies under `drops/<session>`, export to folder), `native` (hand-written OLE `IDataObject`/`IDropSource`, folder picker). |
 | `window/` | `surfaces` (Pad lifecycle, drag presentation, editor modes, history-close Pad, resume recovery), `position` (monitor work area, DPI, Pad placement), `movement` (native move loop guard), `pad_timer`, `motion` (DWM transitions off). |
+| `media.rs` | `snipy:` protocol serving Clip previews (`thumb/<id>`) and originals (`full/<id>`) to SnipyNest windows by Clip ID only (ADR 0017). |
 | `perf.rs` | Opt-in latency marks written only when `SNIPYNEST_PERF_LOG` is set; see docs/PERFORMANCE.md. |
 | `region_capture.rs` | Screen snip session: virtual-desktop frame, binary BMP transport to the overlay, native crop copy, archive queue, 15 s orphan timeout. |
 | `screen_capture.rs` | GDI capture, 32 MP bound, virtual desktop/monitor geometry, taskbar trimming, quick monitor capture, global `CaptureGuard`. |
@@ -81,7 +82,7 @@ Shortcut syntax is `Ctrl|Alt|Shift + one letter or digit` and must include Ctrl 
 - `components/MainWorkspace.tsx` switches between `App` (Sidebar) and `QuickClipboard` on `quick-clipboard-changed`; App is kept mounted but suspended.
 - `App.tsx` owns history state (`lib/history.ts` controller, 100 per page, newest request wins), selection (`lib/selection.ts`), reveal-in-history, notices, dialogs, batch Trash, drag, export, settings (`HousekeepingModal`, `KeyboardSettings`, `ThemeChoice`).
 - `AnnotatorModal.tsx` is the single editor implementation: existing images, Pad Quick edit (`quickCrop`) and Screen snip (`regionCapture`, compact `RegionToolbar`). Model in `annotation/document.ts` (baseline + bounded undo), crop math in `annotation/crop.ts`, geometry, drafts (IndexedDB, 64 MiB, 7 days) and region toolbar layout.
-- `lib/quickClipboard.ts` serializes Quick Clipboard queries (40 per page, 200 cap); `lib/dragGesture.ts` and `useNativeDrag.ts` separate click from native drag; `useClipPreview.ts` loads 768px previews.
+- `lib/quickClipboard.ts` serializes Quick Clipboard queries (40 per page, 200 cap); `lib/dragGesture.ts` and `useNativeDrag.ts` separate click from native drag; `media.ts` builds `snipy:` image URLs, rendered by `components/ClipThumb.tsx`.
 
 ## Companion (`extension`)
 

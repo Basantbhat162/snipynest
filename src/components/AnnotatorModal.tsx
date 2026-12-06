@@ -32,6 +32,7 @@ import { boundedRectangle, imagePoint } from "../annotation/geometry";
 import type { Rectangle } from "../annotation/geometry";
 import "./Annotator.css";
 import {perfMark} from "../lib/perf";
+import {clipImageUrl} from "../lib/media";
 import {RegionToolbar} from "./RegionToolbar";
 import {captureScreen} from "../annotation/region-layout";
 
@@ -208,21 +209,17 @@ export function AnnotatorModal({
           documentRef.current = restored; setCrop(draft.crop); setTool(draft.tool as AnnotationTool); setColor(draft.color); setWidth(draft.width); setText(draft.text);
           setStatus("Recovered your unfinished edit."); setRevision(2); return;
         }
-        const source = regionCapture?.image ?? await invoke<string | null>("get_clip_full_image", {
-          id: clip.id,
-        });
-        if (!active) return;
-        if (!source)
-          throw new Error(
-            "The original image is missing. Restore its blob or copy the image again.",
-          );
+        // Stored originals stream from the media protocol instead of a base64 IPC string.
+        const source = regionCapture?.image ?? clipImageUrl(clip);
         const loadedImage = new Image();
+        // Keeps the canvas readable for Copy, Save and PDF export (media.rs allows this origin).
+        loadedImage.crossOrigin = "anonymous";
         await new Promise<void>((resolve, reject) => {
           loadedImage.onload = () => resolve();
           loadedImage.onerror = () =>
             reject(
               new Error(
-                "The original image could not be decoded. Copy the image again.",
+                "The original image is missing or could not be decoded. Copy the image again.",
               ),
             );
           loadedImage.src = source;

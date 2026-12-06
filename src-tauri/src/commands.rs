@@ -66,7 +66,9 @@ pub async fn get_clips(state: State<'_, AppState>, filter: ClipFilter) -> Result
             clips.iter().filter_map(|clip| clip.thumbnail.as_ref()).map(String::len).sum::<usize>(),
             crate::perf::now_ms() - started,
         ));
-        Ok(clips)
+        // Images load through the `snipy:` protocol; the WebView needs neither inline
+        // base64 previews nor on-disk paths.
+        Ok(clips.into_iter().map(|clip| Clip { thumbnail: None, file_path: None, ..clip }).collect())
     }).await.map_err(|e|e.to_string())?
 }
 
@@ -77,52 +79,8 @@ pub async fn locate_clip_in_history(state: State<'_, AppState>, id: String, tras
 }
 
 #[tauri::command]
-pub async fn get_clip_preview(
-    state: State<'_, AppState>,
-    id: String,
-) -> Result<Option<String>, String> {
-    let db = state.db.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let clip = db.get_clip(&id).map_err(|e| e.to_string())?;
-        match clip.filter(|clip| clip.clip_type == ClipType::Image) {
-            Some(clip) => db
-                .get_blob_store()
-                .preview(&clip.hash)
-                .map(Some)
-                .map_err(|e| e.to_string()),
-            None => Ok(None),
-        }
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
-#[tauri::command]
 pub fn get_clip_by_id(state: State<'_, AppState>, id: String) -> Result<Option<Clip>, String> {
     state.db.get_clip(&id).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub async fn get_clip_full_image(
-    state: State<'_, AppState>,
-    id: String,
-) -> Result<Option<String>, String> {
-    let db = state.db.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        if let Some(clip) = db.get_clip(&id).map_err(|e| e.to_string())? {
-            if clip.clip_type == ClipType::Image {
-                let path = db.get_blob_store().get_blob_path(&clip.hash);
-                if path.exists() {
-                    let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
-                    let b64 = BASE64.encode(&bytes);
-                    return Ok(Some(format!("data:image/png;base64,{}", b64)));
-                }
-            }
-        }
-        Ok(None)
-    })
-    .await
-    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

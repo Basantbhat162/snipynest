@@ -20,10 +20,6 @@ impl Database {
         }))?;
         rows.collect()
     }
-    pub fn quick_preview(&self, id: &str) -> Result<Option<String>> {
-        use rusqlite::OptionalExtension;
-        self.conn.lock().query_row("SELECT thumbnail FROM clips WHERE id=?1 AND is_deleted=0", [id], |r| r.get(0)).optional().map(Option::flatten)
-    }
 }
 #[cfg(test)]
 mod tests {

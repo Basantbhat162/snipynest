@@ -123,11 +123,6 @@ pub async fn get_quick_clips(app:tauri::AppHandle,search:String,kind:Option<Stri
     let db=app.state::<AppState>().db.clone();
     tauri::async_runtime::spawn_blocking(move||db.quick_clips(&search,kind.as_deref(),pinned,offset).map_err(|e|e.to_string())).await.map_err(|e|e.to_string())?
 }
-#[tauri::command]
-pub async fn get_quick_preview(app:tauri::AppHandle,id:String)->Result<Option<String>,String>{
-    let db=app.state::<AppState>().db.clone();
-    tauri::async_runtime::spawn_blocking(move||db.quick_preview(&id).map_err(|e|e.to_string())).await.map_err(|e|e.to_string())?
-}
 #[derive(serde::Serialize)]
 pub struct PasteResult { pub pasted:bool, pub message:Option<String> }
 #[tauri::command]

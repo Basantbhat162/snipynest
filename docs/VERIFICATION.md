@@ -1,3 +1,24 @@
+# Verification — SnipyNest 2.0 media protocol (Foundation A), December 7, 2026
+
+- Clip images now load through the `snipy:` protocol (ADR 0017). Rust tests cover:
+  - route parsing, including escaped slashes;
+  - refusal of traversal, separators, invalid UTF-8, over-long IDs, unknown routes and sizes;
+  - CORS limited to SnipyNest origins and non-GET refusal;
+  - serving image originals, both preview sizes and PDF capture previews by Clip ID;
+  - refusal of text Clips and PDF bytes;
+  - Trash previews, and the stored-preview fallback when an original is missing;
+  - atomic cache seeding at save time;
+  - originals served unchanged when already small;
+  - removal of every cached size with the blob.
+- Rust passed 78 tests (4 ignored, as before), and the build has no warnings. The frontend/Companion suite passed 145 tests, including URL-shape tests for `src/lib/media.ts`. The TypeScript check and the production build passed.
+- `get_clips` no longer returns base64 previews or absolute paths. `get_clip_preview`, `get_quick_preview` and `get_clip_full_image` were removed.
+- Not verified on a real desktop yet:
+  - the WebView loading `http://snipy.localhost` under the shipped CSP;
+  - the editor canvas staying exportable with the CORS response;
+  - the browser UI harness, whose images are mapped to its fixture.
+
+## Earlier verification
+
 # Verification — SnipyNest 2.0 Phase 0 latency instrumentation, November 27, 2026
 
 - Added opt-in timing marks (`SNIPYNEST_PERF_LOG`) for Screen snip, Screen snip Copy, native drag, Quick Clipboard and history loading, plus `scripts/perf-report.mjs`. The method is in docs/PERFORMANCE.md. Without the variable no file is opened and no marks are written.

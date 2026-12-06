@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Clipboard, X, History, Crop } from "lucide-react";
 import { useNativeDrag } from "../lib/useNativeDrag";
-import { useClipPreview } from "../lib/useClipPreview";
+import { ClipThumb } from "./ClipThumb";
 import type { Clip, Preferences } from "../types/clip";
 import "../App.css";
 import "./CapturePad.css";
@@ -14,8 +14,8 @@ export function CapturePad() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [pulse, setPulse] = useState(false);
-  const preview = useClipPreview(preferences?.padPrivacy ? null : clip);
   const suppressClickUntil = useRef(0);
+  const placeholder = <span className="pad-placeholder"><Clipboard size={24}/><span>{preferences?.padPrivacy ? "Capture saved" : "Your captures"}</span></span>;
   const hovered = useRef(false);
   const focused = useRef(false);
   const busyRef = useRef(false);
@@ -68,7 +68,9 @@ export function CapturePad() {
       const request = clip?.clip_type === "file" ? invoke("open_clip_file",{id:clip.id}) : invoke("open_from_pad", clip ? {quickCropId:clip.id} : {});
       void request.catch(e => setError(String(e)));
     }}>
-      {preview && !preferences?.padPrivacy ? <img src={preview} draggable={false} alt={clip?.clip_type === "file" ? "Latest PDF capture" : "Latest captured image"}/> : <span className="pad-placeholder"><Clipboard size={24}/><span>{preferences?.padPrivacy ? "Capture saved" : "Your captures"}</span></span>}
+      {clip && !preferences?.padPrivacy
+        ? <ClipThumb clip={clip} alt={clip.clip_type === "file" ? "Latest PDF capture" : "Latest captured image"} fallback={placeholder}/>
+        : placeholder}
       {clip?.clip_type === "file" && !preferences?.padPrivacy && <span className="pad-file-label">PDF</span>}
       {(busy || preferences?.capturePaused || count > 0) && <span className="pad-badge" role="status" aria-label={busy ? "Sharing image" : preferences?.capturePaused ? "Capture paused" : `${count} new captures`}>{busy ? "Sharing…" : preferences?.capturePaused ? "Paused" : count > 99 ? "99+" : count}</span>}
     </button>

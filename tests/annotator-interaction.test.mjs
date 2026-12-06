@@ -49,6 +49,7 @@ function editorHarness(quickCrop = false, regionCapture) {
     "react/jsx-runtime": {jsx, jsxs: jsx, Fragment: "fragment"},
     "@tauri-apps/api/event": {listen: async () => () => {}},
     "../lib/perf": {perfMark: () => {}},
+    "../lib/media": {clipImageUrl: clip => `http://snipy.localhost/full/${clip.id}`},
     "@tauri-apps/api/core": {invoke: async (name, args) => { nativeCalls.push({name, args}); return "data:fixture"; }},
     "../annotation/drafts": {readDraft: async () => null, saveDraft: async () => {}, discardDraft: async () => {}},
     "../annotation/document": {AnnotationDocument: TestDocument},

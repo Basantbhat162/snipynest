@@ -14,7 +14,7 @@ import {
 import type { Clip } from "../types/clip";
 import { formatBytes, clipDate } from "../lib/format";
 import { useNativeDrag } from "../lib/useNativeDrag";
-import { useClipPreview } from "../lib/useClipPreview";
+import { ClipThumb } from "./ClipThumb";
 import { useRef } from "react";
 interface Props {
   clip: Clip;
@@ -52,7 +52,6 @@ export function ClipCard({
   onNativeDrag,
   isTrashView = false,
 }: Props) {
-  const preview = useClipPreview(clip);
   const dragged = useRef(false);
   const drag = useNativeDrag(() => {
     if (!busy && !isTrashView) { dragged.current = true; onNativeDrag(clip.id); }
@@ -118,15 +117,11 @@ export function ClipCard({
           disabled={busy || isTrashView} aria-label={clip.clip_type === "file" ? "Open PDF capture" : "Open captured image"}
           title={clip.clip_type === "file" ? "Open PDF · drag to share" : "Open image · drag to share"}
           onClick={() => { if (dragged.current) { dragged.current=false; return; } if (!busy && !isTrashView) onOpenPreview(clip); }}>
-          {preview ? (
-            <img
-              src={preview}
-              alt={clip.source_title || (clip.clip_type === "file" ? "PDF capture preview" : "Clipboard image")}
-              draggable={false}
-            />
-          ) : (
-            <span className="muted">{clip.clip_type === "file" ? "PDF capture · drag to share" : "Image preview unavailable"}</span>
-          )}
+          <ClipThumb
+            clip={clip}
+            alt={clip.source_title || (clip.clip_type === "file" ? "PDF capture preview" : "Clipboard image")}
+            fallback={<span className="muted">{clip.clip_type === "file" ? "PDF capture · drag to share" : "Image preview unavailable"}</span>}
+          />
           {clip.clip_type === "file" && <span className="image-dimensions">PDF</span>}
           {clip.dimensions && (
             <span className="image-dimensions">{clip.dimensions}</span>

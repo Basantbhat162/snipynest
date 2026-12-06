@@ -444,6 +444,25 @@ impl Database {
         ).optional()
     }
 
+    /// Type and hash only, for the media protocol: no text, paths or previews.
+    pub fn media_source(&self, id: &str) -> Result<Option<(ClipType, String)>> {
+        self.conn
+            .lock()
+            .query_row("SELECT clip_type, hash FROM clips WHERE id = ?1", params![id], |row| {
+                Ok((ClipType::from_str(&row.get::<_, String>(0)?), row.get(1)?))
+            })
+            .optional()
+    }
+
+    /// The preview stored when the Clip was captured (a PNG data URL), including in Trash.
+    pub fn stored_thumbnail(&self, id: &str) -> Result<Option<String>> {
+        self.conn
+            .lock()
+            .query_row("SELECT thumbnail FROM clips WHERE id = ?1", params![id], |row| row.get(0))
+            .optional()
+            .map(Option::flatten)
+    }
+
     /// Retrieve a single clip by ID
     pub fn get_clip(&self, id: &str) -> Result<Option<Clip>> {
         let conn = self.conn.lock();
