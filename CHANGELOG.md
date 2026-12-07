@@ -17,6 +17,7 @@
   - One-letter tool shortcuts, shown in tooltips.
   - A custom colour picker beside the presets. The last colour and stroke are remembered.
   - Text can sit on a filled label, and step numbering can restart at 1.
+  - Large images no longer freeze the editor while saving, copying or autosaving. PNG encoding runs off the main thread, and the draft image is encoded only when it changes.
   - New Select tool: move, nudge, recolour, resize the stroke of, or delete anything you drew, with undo.
 - Quick Clipboard: press 1–9 to paste a row, or Alt+1–9 while searching.
 - Screen snip shows a pixel magnifier with the colour under the pointer while you select.

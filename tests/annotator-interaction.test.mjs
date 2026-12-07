@@ -51,6 +51,8 @@ function editorHarness(quickCrop = false, regionCapture) {
     canUndo = false;
     canRedo = false;
     exportPng(crop) { exportedCrop = crop; return "synthetic-png"; }
+    async exportPngAsync(crop) { return this.exportPng(crop); }
+    async snapshotAsync() { return {version: 1, baseline: "", actions: [], undone: [], baselineStep: 1, trimmed: 0}; }
     dispose() {}
   }
   const modules = {

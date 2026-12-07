@@ -417,7 +417,7 @@ export function AnnotatorModal({
   const keepDraft = async () => {
     if (!clip || !documentRef.current) return;
     try {
-      await saveDraft({ clip, savedAt: Date.now(), document: documentRef.current.snapshot(), crop, tool, color, width, text });
+      await saveDraft({ clip, savedAt: Date.now(), document: await documentRef.current.snapshotAsync(), crop, tool, color, width, text });
       await finishClose();
     } catch(e) { setError("Draft could not be kept: " + messageOf(e)); }
   };
@@ -427,7 +427,7 @@ export function AnnotatorModal({
   useEffect(() => { const subscription = listen("editor-close-request", () => closeRef.current()); return () => { void subscription.then(f=>f()); }; }, []);
   useEffect(() => {
     if (quickCrop || loading || (revision <= 1 && !cropChanged && !text) || !clip || !documentRef.current) return;
-    const timer = setTimeout(() => { if (!closingRef.current && !gestureRef.current && !cropDrag.current && !busyRef.current && documentRef.current) void saveDraft({clip, savedAt:Date.now(),document:documentRef.current.snapshot(),crop,tool,color,width,text}).catch(e=>setError("Draft recovery unavailable: "+messageOf(e))); }, 900);
+    const timer = setTimeout(() => { if (!closingRef.current && !gestureRef.current && !cropDrag.current && !busyRef.current && documentRef.current) void documentRef.current.snapshotAsync().then(document=>saveDraft({clip, savedAt:Date.now(),document,crop,tool,color,width,text})).catch(e=>setError("Draft recovery unavailable: "+messageOf(e))); }, 900);
     return () => clearTimeout(timer);
   }, [revision, crop, tool, color, width, text, loading]);
   useEffect(() => { if(closePrompt) promptRef.current?.querySelector<HTMLButtonElement>("button")?.focus(); }, [closePrompt]);
@@ -698,7 +698,7 @@ export function AnnotatorModal({
       await new Promise<void>((resolve) =>
         requestAnimationFrame(() => setTimeout(resolve, 0)),
       );
-      const png = documentRef.current.exportPng(quickCrop || action === "pdf" ? crop : null);
+      const png = await documentRef.current.exportPngAsync(quickCrop || action === "pdf" ? crop : null);
       if (action === "copy") {
         await onCopyResult(png);
         setStatus("Image copied.");

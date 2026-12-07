@@ -255,3 +255,19 @@ test("annotations before a crop cannot be selected, and dragging hides only the 
   editor.previewWithout(null);
   assert.equal(JSON.parse(editor.exportPng()).pixels[8], "#111111");
 });
+
+test("drafts encode the baseline once until it changes, and async export matches the sync export", async () => {
+  const editor = new AnnotationDocument(image());
+  let encodes = 0;
+  const original = PixelCanvas.prototype.toDataURL;
+  PixelCanvas.prototype.toDataURL = function (...args) { encodes++; return original.apply(this, args); };
+  try {
+    editor.commit(redact);
+    const first = await editor.snapshotAsync();
+    const second = await editor.snapshotAsync();
+    assert.equal(encodes, 1, "an unchanged baseline is not encoded again");
+    assert.equal(second.baseline, first.baseline);
+    assert.notEqual(second.actions, first.actions, "each snapshot owns its action list");
+    assert.equal(await editor.exportPngAsync(crop.crop), editor.exportPng(crop.crop));
+  } finally { PixelCanvas.prototype.toDataURL = original; }
+});

@@ -45,6 +45,23 @@ export interface AnnotationAction {
   edit?: AnnotationEdit;
 }
 export const MAX_IMAGE_PIXELS = 40_000_000;
+
+/**
+ * Encodes a canvas as a PNG data URL. `toBlob` encodes off the main thread in Chromium, so a
+ * large image does not freeze the editor; `toDataURL` is the fallback.
+ */
+export function canvasToPngUrl(canvas: HTMLCanvasElement): Promise<string> {
+  if (typeof canvas.toBlob !== "function") return Promise.resolve(canvas.toDataURL("image/png"));
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(blob => {
+      if (!blob) { reject(new Error("The image could not be encoded.")); return; }
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error ?? new Error("The image could not be read."));
+      reader.readAsDataURL(blob);
+    }, "image/png");
+  });
+}
 const UNDO_BYTES = 4 * 1024 * 1024;
 const UNDO_ACTIONS = 256;
 
@@ -256,9 +273,29 @@ export class AnnotationDocument {
   private trimmed = 0;
   /** An annotation left out of the canvas while the Select tool drags its copy. */
   private hiddenIndex: number | null = null;
+  /** The encoded baseline for drafts; cleared whenever the baseline pixels change. */
+  private baselineUrl: string | null = null;
   hasEdits = false;
   get canRedo() { return this.undone.length > 0; }
-  snapshot() { this.ensureBaseline(); return { version: 1, baseline: this.baseline.toDataURL("image/png"), actions: this.actions, undone: this.undone, baselineStep: this.baselineStep, trimmed: this.trimmed }; }
+  snapshot() {
+    this.ensureBaseline();
+    this.baselineUrl ??= this.baseline.toDataURL("image/png");
+    return this.snapshotWith(this.baselineUrl);
+  }
+  /** Like `snapshot`, but encodes the baseline off the main thread and only when it changed. */
+  async snapshotAsync() {
+    this.ensureBaseline();
+    if (!this.baselineUrl) {
+      const canvas = this.baseline, url = await canvasToPngUrl(canvas);
+      // A merge during encoding replaced the pixels; that newer state is encoded next time.
+      if (!this.baselineUrl && canvas === this.baseline) this.baselineUrl = url;
+      return this.snapshotWith(url);
+    }
+    return this.snapshotWith(this.baselineUrl);
+  }
+  private snapshotWith(baseline: string) {
+    return { version: 1, baseline, actions: [...this.actions], undone: [...this.undone], baselineStep: this.baselineStep, trimmed: this.trimmed };
+  }
   static async restore(snapshot: ReturnType<AnnotationDocument["snapshot"]>) {
     if (snapshot.version !== 1 || snapshot.actions.length + snapshot.undone.length > 256) throw new Error("Draft format is unsupported");
     const image = new Image();
@@ -300,6 +337,7 @@ export class AnnotationDocument {
       (item) => 256 + item.points.length * 64 + (item.text?.length ?? 0) * 2,
       (item) => {
         this.trimmed++;
+        this.baselineUrl = null;
         applyAction(this.baseline, item);
         if (item.tool === "step")
           this.baselineStep = (item.number ?? this.baselineStep) + 1;
@@ -361,18 +399,26 @@ export class AnnotationDocument {
     const shifted = index - (this.trimmed - trimmed);
     return after && shifted >= 0 ? shifted : null;
   }
+  /** The image (or a crop of it) as a PNG data URL, encoded off the main thread. */
+  async exportPngAsync(crop?: Rectangle | null) {
+    if (!crop) return canvasToPngUrl(this.canvas);
+    const output = this.cropCanvas(crop);
+    try { return await canvasToPngUrl(output); } finally { output.width = output.height = 0; }
+  }
   exportPng(crop?: Rectangle | null) {
     if (!crop) return this.canvas.toDataURL("image/png");
+    const output = this.cropCanvas(crop);
+    try { return output.toDataURL("image/png"); } finally { output.width = output.height = 0; }
+  }
+  private cropCanvas(crop: Rectangle) {
     const {x, y, width, height} = crop;
     if (![x,y,width,height].every(Number.isInteger) || x < 0 || y < 0 || width < 1 || height < 1 || x + width > this.canvas.width || y + height > this.canvas.height)
       throw new Error("The crop is outside the image.");
     const output = document.createElement("canvas");
-    try {
-      output.width = width; output.height = height;
-      const pixels = this.canvas.getContext("2d")!.getImageData(x, y, width, height);
-      output.getContext("2d")!.putImageData(pixels, 0, 0);
-      return output.toDataURL("image/png");
-    } finally { output.width = output.height = 0; }
+    output.width = width; output.height = height;
+    const pixels = this.canvas.getContext("2d")!.getImageData(x, y, width, height);
+    output.getContext("2d")!.putImageData(pixels, 0, 0);
+    return output;
   }
   dispose() {
     this.canvas.width =
@@ -408,6 +454,7 @@ export class AnnotationDocument {
     if (this.baselineReady) return;
     this.baseline.width = this.canvas.width;
     this.baseline.height = this.canvas.height;
+    this.baselineUrl = null;
     const ctx = this.baseline.getContext("2d");
     if (!ctx) throw new Error("Image editing is unavailable in this window.");
     ctx.drawImage(this.canvas, 0, 0);

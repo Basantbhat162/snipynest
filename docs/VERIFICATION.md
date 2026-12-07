@@ -1,3 +1,19 @@
+# Verification — SnipyNest 2.0 off-main-thread export and draft encoding, December 7, 2026
+
+- **Before:**
+  - Every export ran a synchronous `toDataURL` on the full canvas.
+  - Every autosave, 900 ms after a change, re-encoded the full baseline as PNG on the UI thread, then copied the whole draft through `JSON.stringify` and `JSON.parse`. On large images this could pause the editor.
+- **Now:**
+  - `canvasToPngUrl` encodes with `canvas.toBlob`, which runs off the main thread in Chromium/WebView2, with `toDataURL` as the fallback. Export uses `exportPngAsync`.
+  - `snapshotAsync` caches the encoded baseline until the baseline changes (first use, or an undo-limit merge), so autosaves usually encode nothing.
+  - Snapshots copy the action lists.
+  - `saveDraft` deep-copies only the small parts. The image string is immutable, so it is passed through, and it still counts toward the 64 MB limit.
+- **Why not OffscreenCanvas in a worker:** the document canvas would have to be transferred or copied for each export. `toBlob` already encodes off-thread without a pixel copy.
+- **Tests:** new tests cover one encode for repeated snapshots, a separate action list per snapshot, async and sync export matching, and the draft image being kept and counted toward the limit. The frontend suite passed 181 tests; the type check and build passed.
+- **Not measured:** the frame time on a real 40-megapixel image in WebView2.
+
+## Earlier verification
+
 # Verification — SnipyNest 2.0 editor Select tool, December 7, 2026
 
 - **Model (`src/annotation/document.ts`, `hit-test.ts`):**
@@ -18,8 +34,6 @@
   - The frontend suite passed 179 tests, and the type check and build passed.
 - **Visual check:** in headless Edge, a box was drawn in the Quick edit fixture, then selected, dragged and recoloured with synthetic pointer events. The box moved, the outline showed in light and dark, and the colour changed.
 - **Not verified:** pen and touch input on a real device, and very long histories near the 256-action limit.
-
-## Earlier verification
 
 # Verification — SnipyNest 2.0 accessibility and display-scale pass, December 7, 2026
 
