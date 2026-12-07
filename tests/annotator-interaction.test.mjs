@@ -15,7 +15,7 @@ const transpile = file => ts.transpileModule(readFileSync(new URL(file, import.m
 const compiled = transpile("../src/components/AnnotatorModal.tsx");
 // The editor's presentational parts live in src/components/annotator/ and hold no hooks,
 // so they render inline here exactly as React would call them.
-const childSources = Object.fromEntries(["model", "AnnotatorHeader", "ToolOptions", "CropOverlay", "CropActions", "EditorFooter", "Dialogs"]
+const childSources = Object.fromEntries(["model", "AnnotatorHeader", "ToolOptions", "CropOverlay", "CropActions", "EditorFooter", "Dialogs", "SelectionDim"]
   .map(name => [name, transpile(`../src/components/annotator/${name}.${name === "model" ? "ts" : "tsx"}`)]));
 
 function editorHarness(quickCrop = false, regionCapture) {

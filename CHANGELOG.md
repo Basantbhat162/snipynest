@@ -2,6 +2,7 @@
 
 ## 2.0.0 — in development
 
+- Dragging a selection no longer repaints the whole screen each frame.
 - Screen snip is faster.
   - It starts capturing at once unless a SnipyNest window was showing, and then waits only for the compositor instead of a fixed 40 ms.
   - Copy closes the overlay first, then publishes PNG/DIB formats built straight from the captured pixels.

@@ -19,6 +19,7 @@ import {messageOf, toolHint, tools, type CropMode, type EditorMode, type ExportA
 import {AnnotatorHeader} from "./annotator/AnnotatorHeader";
 import {ToolOptions} from "./annotator/ToolOptions";
 import {CropOverlay} from "./annotator/CropOverlay";
+import {SelectionDim} from "./annotator/SelectionDim";
 import {CropActions} from "./annotator/CropActions";
 import {EditorFeedback, EditorFooter} from "./annotator/EditorFooter";
 import {ClosePrompt, RegionContextMenu} from "./annotator/Dialogs";
@@ -382,7 +383,10 @@ export function AnnotatorModal({
       await finishClose();
     } catch(e) { setError("Draft could not be kept: " + messageOf(e)); }
   };
-  useEffect(() => { const subscription = listen("editor-close-request", close); return () => { void subscription.then(f=>f()); }; });
+  // Subscribe once; an IPC listen/unlisten pair on every render used to run per pointer move.
+  const closeRef = useRef(close);
+  closeRef.current = close;
+  useEffect(() => { const subscription = listen("editor-close-request", () => closeRef.current()); return () => { void subscription.then(f=>f()); }; }, []);
   useEffect(() => {
     if (quickCrop || loading || (revision <= 1 && !cropChanged && !text) || !clip || !documentRef.current) return;
     const timer = setTimeout(() => { if (!closingRef.current && !gestureRef.current && !cropDrag.current && !busyRef.current && documentRef.current) void saveDraft({clip, savedAt:Date.now(),document:documentRef.current.snapshot(),crop,tool,color,width,text}).catch(e=>setError("Draft recovery unavailable: "+messageOf(e))); }, 900);
@@ -720,6 +724,9 @@ export function AnnotatorModal({
               }
             }}
           />
+          {image && (regionCapture || (tool === "crop" && crop)) && (
+            <SelectionDim crop={crop} scale={scale} width={displayWidth} height={displayHeight}/>
+          )}
           {(tool === "crop" || regionCapture) && crop && image && (
             <CropOverlay crop={crop} scale={scale} active={tool === "crop"} busy={!!busy} overlayRef={cropRef}
               onPointerDown={startCropGesture} onPointerMove={updateCropGesture}

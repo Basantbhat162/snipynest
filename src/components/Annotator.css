@@ -109,7 +109,8 @@
 .annotator-canvas-container canvas { position: sticky; top: 0; left: 0; display: block; touch-action: none; cursor: crosshair; background: #fff; box-shadow: 0 2px 12px #172b3a14; }
 .annotator-stage.is-pan canvas { cursor: grab; }
 .annotator-stage.is-pan canvas:active { cursor: grabbing; }
-.annotator-crop { position: absolute; border: 1px solid white; outline: 1px solid var(--edit-accent); box-shadow: 0 0 0 100000px #172b3a66; pointer-events: auto; cursor: move; touch-action: none; user-select: none; }
+.selection-dim { position: absolute; background: #172b3a66; pointer-events: none; }
+.annotator-crop { position: absolute; border: 1px solid white; outline: 1px solid var(--edit-accent); pointer-events: auto; cursor: move; touch-action: none; user-select: none; }
 .annotator-crop:focus-visible { outline: 2px solid var(--edit-accent); outline-offset: 3px; }
 .annotator-crop > span { position: absolute; left: 0; top: 0; transform: translateY(-100%); background: #172b3a; color: #fff; padding: 2px 6px; border-radius: 3px 3px 0 0; font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
 .annotator-loading, .annotator-load-error { margin: auto; color: var(--edit-muted); padding: 25px 8px; text-align: center; }
@@ -176,7 +177,6 @@
 .is-region .annotator-stage { position: absolute; inset: 0; padding: 0; background: #111; }
 .is-region .annotator-canvas-container { margin: auto; }
 .is-region .annotator-stage canvas { box-shadow: none; }
-.is-region:not(.has-selection) .annotator-stage canvas { filter: brightness(.65); }
 /* Area capture has only selection-attached icon strips. */
 .region-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .region-tool-strip, .region-action-strip, .region-tool-popover, .region-prompt { position: fixed; z-index: 3; padding: 2px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 4px; box-shadow: 0 2px 7px #0003; }

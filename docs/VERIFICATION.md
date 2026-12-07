@@ -1,3 +1,12 @@
+# Verification — SnipyNest 2.0 selection dimming, December 7, 2026
+
+- **Dimming:** the area outside the selection is now dimmed by up to four solid panels (`components/annotator/SelectionDim.tsx`). They replace the desktop-sized `box-shadow` on the crop box and the `filter: brightness` on the snip canvas, which repainted the whole frame on every pointer move.
+- **Close listener:** the editor now subscribes to `editor-close-request` once instead of on every render. Before, each pointer move added and removed an IPC listener.
+- **Tests:** new tests in `tests/selection-dim.test.mjs` check that the panels cover exactly the area outside the selection at any scale, with no negative sizes. All 148 frontend tests passed, and the type check and build passed.
+- **Not verified:** frame timing on a real 4K or dual-monitor desktop. The dim colour without a selection is now the crop tint, not a 65% brightness filter.
+
+## Earlier verification
+
 # Verification — SnipyNest 2.0 Screen snip speed, December 7, 2026
 
 - **Copy order:** Copy now closes the overlay before encoding and publishing. Ending the session decides a race with Escape, so a cancelled Copy writes nothing.
