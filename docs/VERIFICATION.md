@@ -2,6 +2,7 @@
 
 - **What changed:** ADR 0025. Quick Clipboard picks paste keys by destination and clip, can paste a stored file's path into terminals, refuses to send keys to apps running as administrator and says so, and waits for focus with one `AttachThreadInput` retry. Settings › Shortcuts › Paste has "Images in terminals" and per-app keys.
 - **Checks:** `cargo test --locked` passed 122 tests (5 ignored). New tests: window classification, the key table for every destination and clip kind, path mode, per-app overrides and their validation, the guard order (an elevated app, like a closed app, lost focus, held keys or a changed clipboard, receives no input), settings serialisation, and the integrity check on the test process itself. `pnpm check` and `pnpm test` (192) passed.
+- **Installer:** `scripts/build-public.py` built `SnipyNest_2.0.0_x64-setup.exe` (2,966,280 bytes, unsigned; SHA-256 `a25dbe3425d6844bd6e741b5aa26a6c965517842996b706a6f21ac8565020135`) from this branch, which includes Phase 2, and passed the local-path check. Local only, not installed.
 - **Not checked (owner's hands-on matrix):** Notepad, Word, Chrome; Windows Terminal with PowerShell and Claude Code (text, and image showing `[Image #1]`); the legacy console; Git Bash; VS Code's terminal; an administrator PowerShell window (expect the message, no keys).
 
 ## Earlier verification
