@@ -1,0 +1,24 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "capture-overlay",
+  "description": "The Screen snip overlay: reads its frame, marks it up, copies or saves the selection. It cannot read history or change settings.",
+  "windows": [
+    "capture-overlay"
+  ],
+  "permissions": [
+    "core:default",
+    "allow-cancel-region-capture",
+    "allow-copy-region-capture",
+    "allow-finish-region-capture",
+    "allow-get-region-capture-frame",
+    "allow-get-region-capture-snapshot",
+    "allow-perf-enabled",
+    "allow-perf-mark",
+    "allow-save-annotated-image",
+    "allow-save-image-pdf",
+    "allow-set-editor-mode",
+    "allow-set-window-appearance",
+    "allow-show-region-capture",
+    "allow-system-accent-color"
+  ]
+}

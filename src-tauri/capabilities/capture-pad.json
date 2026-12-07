@@ -1,0 +1,24 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "capture-pad",
+  "description": "The Capture Pad: shows the latest image, opens or drags it, and dismisses itself. It cannot delete clips or change settings.",
+  "windows": [
+    "capture-pad"
+  ],
+  "permissions": [
+    "core:default",
+    "allow-dismiss-capture-pad",
+    "allow-get-clips",
+    "allow-get-pad-unread",
+    "allow-get-preferences",
+    "allow-move-utility-window",
+    "allow-open-clip-file",
+    "allow-open-from-pad",
+    "allow-perf-enabled",
+    "allow-perf-mark",
+    "allow-set-pad-interacting",
+    "allow-set-window-appearance",
+    "allow-start-native-drag",
+    "allow-system-accent-color"
+  ]
+}

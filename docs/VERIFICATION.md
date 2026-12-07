@@ -1,3 +1,11 @@
+# Verification: redesign Phase 2, step 4: per-window permissions and release CSP, December 8, 2026
+
+- **What changed:** ADR 0024. An app command manifest in `build.rs`; separate capabilities for the main window, the Capture Pad and the snip overlay, each granting only the commands its interface calls; `opener:default` removed; the release CSP no longer allows `localhost:1420` (kept in `devCsp`).
+- **Checks:** `cargo test --locked` built with the new manifest and capabilities (tauri-build validates every permission name) and passed 117 tests (5 ignored). The new `tests/capabilities.test.mjs` (7 tests) passed: it derives each window's commands from its imports and requires exact grants. A first run caught a missed command hidden behind a nested generic type; the test was fixed and the grant was already present.
+- **Not checked:** the installed app. Every surface must be exercised once (history, Quick Clipboard, editor, Settings including key recording and browser connection, Pad, snip overlay) to confirm no command is refused at run time.
+
+## Earlier verification
+
 # Verification: redesign Phase 2, step 3: Erase all data, December 8, 2026
 
 - **What changed:** Settings › Privacy › Erase all data (hold 1.5 s by pointer, Space or Enter) deletes every clip and stored file, rebuilds the database file, shreds dragged files and upgrade backups, clears the WebView's cache and storage (drafts, theme), hides the Pad and keeps settings. The uninstaller's checkbox now reads "Also delete my clipboard history and settings" and also removes the legacy data folder where history lives (it previously removed only the bundle folders, so history stayed).
