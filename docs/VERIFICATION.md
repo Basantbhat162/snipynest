@@ -1,3 +1,24 @@
+# Verification — SnipyNest 2.0 Screen snip speed, December 7, 2026
+
+- **Copy order:** Copy now closes the overlay before encoding and publishing. Ending the session decides a race with Escape, so a cancelled Copy writes nothing.
+- **No re-decode:** for an unannotated selection, the clipboard formats are built from the frame's pixels without decoding the PNG again.
+  - CF_DIBV5 and CF_DIB now share one row-flipped pixel buffer, copied a row at a time. The BMP encoder and the per-pixel loop are gone.
+  - The clipboard PNG uses fast lossless compression. History re-encodes its own normalised original.
+- **Busy clipboard:** a busy clipboard now leaves the capture in history (unless capture is paused) and reports this, instead of leaving the overlay open.
+- **Capture wait:**
+  - The fixed 40 ms wait is gone. Capture starts at once when no SnipyNest window was showing.
+  - When one was showing, capture waits for two DWM compositions, falling back to 40 ms if composition is unavailable.
+  - The overlay is moved or resized only when the desktop layout changed.
+  - The frame is captured straight into its BMP buffer, which removes one full-frame copy.
+- **Tests:** Rust passed 85 tests (4 ignored, as before), including a test of the DIB header and row flip decoded as a BMP, and a test that fast PNG output is pixel-identical. The frontend suite passed 145 tests.
+- **Not verified on a real desktop:**
+  - paste of the new CF_DIB/CF_DIBV5 into Paint, Word or Teams;
+  - DwmFlush timing with a visible Sidebar;
+  - the new latency figures.
+- Capture errors still appear only in the main window, so they are not seen while it is hidden.
+
+## Earlier verification
+
 # Verification — SnipyNest 2.0 editor split (Foundation C), December 7, 2026
 
 - `AnnotatorModal.tsx` went from 975 to 747 lines.

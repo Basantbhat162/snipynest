@@ -2,6 +2,10 @@
 
 ## 2.0.0 — in development
 
+- Screen snip is faster.
+  - It starts capturing at once unless a SnipyNest window was showing, and then waits only for the compositor instead of a fixed 40 ms.
+  - Copy closes the overlay first, then publishes PNG/DIB formats built straight from the captured pixels.
+  - A busy clipboard no longer loses the capture.
 - The history database now has a schema version and ordered, transactional upgrades. It makes a backup copy before upgrading, refuses databases from newer versions without changing them, and shows a clear error dialog if history cannot be opened, instead of failing silently.
 - Clip images now load straight from disk through a scoped `snipy:` protocol instead of base64 text over IPC. History pages carry only metadata, previews load in parallel and are cached, Quick Clipboard uses 160 px previews, and the editor opens originals without an image-sized string.
 - Added opt-in latency marks (`SNIPYNEST_PERF_LOG`) and a report script, so speed work can be measured. See docs/PERFORMANCE.md.

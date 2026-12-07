@@ -1,4 +1,3 @@
-use std::io::Cursor;
 use std::sync::atomic::{AtomicBool, Ordering};
 use windows_sys::Win32::Foundation::POINT;
 use windows_sys::Win32::Graphics::Gdi::*;
@@ -238,24 +237,35 @@ pub struct CaptureFrame {
     bmp: Vec<u8>,
 }
 impl CaptureFrame {
-    pub fn from_bgra(width: i32, height: i32, mut pixels: Vec<u8>) -> Result<Self, String> {
-        if pixels.len() != pixel_length(width, height)? { return Err("Invalid frame length".into()); }
-        for pixel in pixels.chunks_exact_mut(4) { pixel[3] = 255; }
-        let mut bmp = vec![0u8; 54];
+    pub fn from_bgra(width: i32, height: i32, pixels: Vec<u8>) -> Result<Self, String> {
+        let mut bmp = Vec::with_capacity(54 + pixels.len());
+        bmp.resize(54, 0);
+        bmp.extend_from_slice(&pixels);
+        Self::from_bmp_buffer(width, height, bmp)
+    }
+    /// `bmp` is 54 reserved header bytes followed by top-down BGRA pixels. Capturing straight
+    /// into this buffer avoids copying a whole desktop frame to prepend the header.
+    fn from_bmp_buffer(width: i32, height: i32, mut bmp: Vec<u8>) -> Result<Self, String> {
+        let length = pixel_length(width, height)?;
+        if bmp.len() != 54 + length { return Err("Invalid frame length".into()); }
+        for pixel in bmp[54..].chunks_exact_mut(4) { pixel[3] = 255; }
         bmp[..2].copy_from_slice(b"BM");
-        bmp[2..6].copy_from_slice(&((54 + pixels.len()) as u32).to_le_bytes());
+        bmp[2..6].copy_from_slice(&((54 + length) as u32).to_le_bytes());
+        bmp[6..10].fill(0);
         bmp[10..14].copy_from_slice(&54u32.to_le_bytes());
         bmp[14..18].copy_from_slice(&40u32.to_le_bytes());
         bmp[18..22].copy_from_slice(&width.to_le_bytes());
         bmp[22..26].copy_from_slice(&(-height).to_le_bytes());
         bmp[26..28].copy_from_slice(&1u16.to_le_bytes());
         bmp[28..30].copy_from_slice(&32u16.to_le_bytes());
-        bmp[34..38].copy_from_slice(&(pixels.len() as u32).to_le_bytes());
-        bmp.append(&mut pixels);
+        bmp[30..34].fill(0);
+        bmp[34..38].copy_from_slice(&(length as u32).to_le_bytes());
+        bmp[38..54].fill(0);
         Ok(Self { width, height, bmp })
     }
     pub fn bmp(&self) -> &[u8] { &self.bmp }
-    pub fn png(&self, selection: ScreenRect) -> Result<Vec<u8>, String> {
+    /// Top-down BGRA pixels of `selection`, copied row by row from the frame.
+    pub fn crop_bgra(&self, selection: ScreenRect) -> Result<Vec<u8>, String> {
         if selection.x < 0 || selection.y < 0 || selection.width < 1 || selection.height < 1
             || i64::from(selection.x) + i64::from(selection.width) > i64::from(self.width)
             || i64::from(selection.y) + i64::from(selection.height) > i64::from(self.height) {
@@ -266,14 +276,25 @@ impl CaptureFrame {
             let start = 54 + (y as usize * self.width as usize + selection.x as usize) * 4;
             pixels.extend_from_slice(&self.bmp[start..start + selection.width as usize * 4]);
         }
-        bgra_to_rgba(&mut pixels);
-        let image = image::RgbaImage::from_raw(selection.width as u32, selection.height as u32, pixels)
-            .ok_or("Invalid selection dimensions")?;
-        let mut bytes = Vec::new();
-        image.write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Png).map_err(|e| e.to_string())?;
-        if bytes.len() > crate::storage::blob::MAX_ENCODED_IMAGE_BYTES { return Err("Image exceeds the 64 MiB limit".into()); }
-        Ok(bytes)
+        Ok(pixels)
     }
+    pub fn png(&self, selection: ScreenRect) -> Result<Vec<u8>, String> {
+        png_from_bgra(selection.width as u32, selection.height as u32, &self.crop_bgra(selection)?, false)
+    }
+}
+/// Encodes opaque top-down BGRA as PNG. `fast` trades file size for speed; use it only for
+/// the clipboard copy, because history re-encodes its own normalised original.
+pub fn png_from_bgra(width: u32, height: u32, bgra: &[u8], fast: bool) -> Result<Vec<u8>, String> {
+    use image::ImageEncoder;
+    let mut rgba = bgra.to_vec();
+    bgra_to_rgba(&mut rgba);
+    let mut bytes = Vec::new();
+    let compression = if fast { image::codecs::png::CompressionType::Fast } else { image::codecs::png::CompressionType::Default };
+    image::codecs::png::PngEncoder::new_with_quality(&mut bytes, compression, image::codecs::png::FilterType::Adaptive)
+        .write_image(&rgba, width, height, image::ExtendedColorType::Rgba8)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() > crate::storage::blob::MAX_ENCODED_IMAGE_BYTES { return Err("Image exceeds the 64 MiB limit".into()); }
+    Ok(bytes)
 }
 pub fn capture_png(rect: ScreenRect) -> Result<Vec<u8>, String> {
     capture_frame(rect)?.png(ScreenRect { x: 0, y: 0, ..rect })
@@ -326,13 +347,13 @@ pub fn capture_frame(rect: ScreenRect) -> Result<CaptureFrame, String> {
         info.bmiHeader.biPlanes = 1;
         info.bmiHeader.biBitCount = 32;
         info.bmiHeader.biCompression = BI_RGB;
-        let mut pixels = vec![0; length];
+        let mut bmp = vec![0u8; 54 + length];
         if GetDIBits(
             capture.memory,
             capture.bitmap,
             0,
             rect.height as u32,
-            pixels.as_mut_ptr() as _,
+            bmp[54..].as_mut_ptr() as _,
             &mut info,
             DIB_RGB_COLORS,
         ) != rect.height
@@ -341,7 +362,7 @@ pub fn capture_frame(rect: ScreenRect) -> Result<CaptureFrame, String> {
         }
         // Pixel transfer is complete; release the native bitmap before PNG encoding.
         drop(capture);
-        CaptureFrame::from_bgra(rect.width, rect.height, pixels)
+        CaptureFrame::from_bmp_buffer(rect.width, rect.height, bmp)
     }
 }
 #[cfg(test)]
@@ -358,6 +379,10 @@ mod tests {
         assert_eq!(cropped.dimensions(),(2,2));
         for y in 0..2 {for x in 0..2 {assert_eq!(cropped.get_pixel(x,y),bmp.get_pixel(x+1,y));}}
         assert!(frame.png(ScreenRect{x:-1,y:0,width:2,height:2}).is_err());
+        // The fast clipboard encoding is lossless too: same pixels, only larger output.
+        let crop=ScreenRect{x:1,y:0,width:2,height:2};
+        let fast=image::load_from_memory(&png_from_bgra(2,2,&frame.crop_bgra(crop).unwrap(),true).unwrap()).unwrap().to_rgba8();
+        assert_eq!(fast,cropped);
         assert!(frame.png(ScreenRect{x:1,y:0,width:i32::MAX,height:2}).is_err());
         assert!(CaptureFrame::from_bgra(3,2,vec![0;4]).is_err());
     }

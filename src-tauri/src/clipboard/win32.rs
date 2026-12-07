@@ -1,10 +1,8 @@
-use std::io::Cursor;
 use std::thread::sleep;
 use std::time::Duration;
 
-use image::ImageFormat;
 use windows_sys::Win32::Foundation::{CloseHandle, GlobalFree, HANDLE, HGLOBAL, HWND};
-use windows_sys::Win32::Graphics::Gdi::{BITMAPV5HEADER, BI_BITFIELDS};
+use windows_sys::Win32::Graphics::Gdi::{BITMAPV4HEADER, BITMAPV5HEADER, BI_BITFIELDS};
 use windows_sys::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardOwner,
     IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
@@ -472,153 +470,153 @@ pub fn set_clipboard_image_if(bytes: &[u8], allowed: impl Fn() -> bool) -> bool 
     let Ok(decoded) = crate::storage::blob::decode_image(bytes) else {
         return false;
     };
+    let rgba = decoded.into_rgba8();
+    let (width, height) = rgba.dimensions();
+    let mut bgra = rgba.into_raw();
+    for pixel in bgra.chunks_exact_mut(4) {
+        pixel.swap(0, 2);
+    }
+    set_clipboard_pixels_if(bytes, width, height, &bgra, allowed)
+}
+
+/// The two DIB headers, followed by the same bottom-up BGRA rows.
+/// CF_DIB carries a BITMAPV4HEADER with alpha bit-fields, as the BMP encoder used to write.
+fn dib_headers(width: u32, height: u32) -> (BITMAPV5HEADER, BITMAPV4HEADER) {
+    let size = width as usize * height as usize * 4;
+    let mut v5: BITMAPV5HEADER = unsafe { std::mem::zeroed() };
+    v5.bV5Size = std::mem::size_of::<BITMAPV5HEADER>() as u32;
+    v5.bV5Width = width as i32;
+    v5.bV5Height = height as i32; // bottom-up
+    v5.bV5Planes = 1;
+    v5.bV5BitCount = 32;
+    v5.bV5Compression = BI_BITFIELDS;
+    v5.bV5SizeImage = size as u32;
+    v5.bV5RedMask = 0x00FF0000;
+    v5.bV5GreenMask = 0x0000FF00;
+    v5.bV5BlueMask = 0x000000FF;
+    v5.bV5AlphaMask = 0xFF000000;
+    v5.bV5CSType = 0x73524742; // 'sRGB'
+    let mut v4: BITMAPV4HEADER = unsafe { std::mem::zeroed() };
+    v4.bV4Size = std::mem::size_of::<BITMAPV4HEADER>() as u32;
+    v4.bV4Width = width as i32;
+    v4.bV4Height = height as i32;
+    v4.bV4Planes = 1;
+    v4.bV4BitCount = 32;
+    v4.bV4V4Compression = BI_BITFIELDS;
+    v4.bV4SizeImage = size as u32;
+    v4.bV4RedMask = 0x00FF0000;
+    v4.bV4GreenMask = 0x0000FF00;
+    v4.bV4BlueMask = 0x000000FF;
+    v4.bV4AlphaMask = 0xFF000000;
+    v4.bV4CSType = 0x73524742;
+    (v5, v4)
+}
+
+fn header_bytes<T>(header: &T) -> &[u8] {
+    unsafe { std::slice::from_raw_parts(header as *const T as *const u8, std::mem::size_of::<T>()) }
+}
+
+/// DIBs store rows bottom-up; this flips whole rows instead of touching each pixel.
+pub fn bottom_up_rows(width: u32, top_down: &[u8]) -> Vec<u8> {
+    let stride = width as usize * 4;
+    let mut rows = Vec::with_capacity(top_down.len());
+    for row in top_down.chunks_exact(stride).rev() {
+        rows.extend_from_slice(row);
+    }
+    rows
+}
+
+/// Copies `parts` into one movable global block and hands it to the clipboard.
+unsafe fn set_global(format: u32, parts: &[&[u8]]) -> bool {
+    let size: usize = parts.iter().map(|part| part.len()).sum();
+    let handle = GlobalAlloc(GMEM_MOVEABLE, size);
+    if handle.is_null() {
+        return false;
+    }
+    let ptr = GlobalLock(handle) as *mut u8;
+    if ptr.is_null() {
+        GlobalFree(handle);
+        return false;
+    }
+    let mut offset = 0;
+    for part in parts {
+        std::ptr::copy_nonoverlapping(part.as_ptr(), ptr.add(offset), part.len());
+        offset += part.len();
+    }
+    GlobalUnlock(handle);
+    if SetClipboardData(format, handle as HANDLE).is_null() {
+        GlobalFree(handle);
+        return false;
+    }
+    true
+}
+
+/// Publishes PNG, CF_DIBV5 and CF_DIB from pixels the caller already has, with no decode.
+/// `bgra` is top-down, 4 bytes per pixel. `allowed` is checked after the clipboard opens.
+pub fn set_clipboard_pixels_if(png: &[u8], width: u32, height: u32, bgra: &[u8], allowed: impl Fn() -> bool) -> bool {
+    if width == 0 || height == 0 || bgra.len() != width as usize * height as usize * 4 {
+        return false;
+    }
+    // Prepare everything before opening the clipboard, so other apps wait as little as possible.
+    let rows = bottom_up_rows(width, bgra);
+    let (v5, v4) = dib_headers(width, height);
     let owner = ClipboardOwner::new();
     if owner.0.is_null() || !open_clipboard_with_retry(owner.0, 5) {
         return false;
     }
-    if !allowed() { unsafe { CloseClipboard(); } return false; }
-
+    if !allowed() {
+        unsafe { CloseClipboard(); }
+        return false;
+    }
     let mut set_any = false;
-
     unsafe {
         EmptyClipboard();
-
-        // 1. Registered "PNG" format (preserves alpha channel and full PNG compression for modern apps)
-        let png_fmt_name: Vec<u16> = "PNG\0".encode_utf16().collect();
+        // Registered "PNG" keeps alpha and compression for modern apps.
+        let png_fmt_name: Vec<u16> = "PNG ".encode_utf16().collect();
         let cf_png = RegisterClipboardFormatW(png_fmt_name.as_ptr());
         if cf_png != 0 {
-            let h_png = GlobalAlloc(GMEM_MOVEABLE, bytes.len());
-            if !h_png.is_null() {
-                let ptr = GlobalLock(h_png);
-                if !ptr.is_null() {
-                    std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr as *mut u8, bytes.len());
-                    GlobalUnlock(h_png);
-                    if !SetClipboardData(cf_png, h_png as HANDLE).is_null() {
-                        set_any = true;
-                    } else {
-                        GlobalFree(h_png);
-                    }
-                } else {
-                    GlobalFree(h_png);
-                }
-            }
+            set_any |= set_global(cf_png, &[png]);
         }
-
-        // 2. CF_DIBV5 format (for 32-bit alpha support and native Windows pasting)
-        {
-            let img = decoded;
-            let rgba = img.to_rgba8();
-            let width = rgba.width();
-            let height = rgba.height();
-
-            let header_size = std::mem::size_of::<BITMAPV5HEADER>();
-            let pixel_bytes_len = (width as usize) * (height as usize) * 4;
-            let total_size = header_size + pixel_bytes_len;
-
-            let h_dibv5 = GlobalAlloc(GMEM_MOVEABLE, total_size);
-            if !h_dibv5.is_null() {
-                let ptr = GlobalLock(h_dibv5);
-                if !ptr.is_null() {
-                    let mut v5: BITMAPV5HEADER = std::mem::zeroed();
-                    v5.bV5Size = header_size as u32;
-                    v5.bV5Width = width as i32;
-                    v5.bV5Height = height as i32; // Bottom-up DIB
-                    v5.bV5Planes = 1;
-                    v5.bV5BitCount = 32;
-                    v5.bV5Compression = BI_BITFIELDS;
-                    v5.bV5SizeImage = pixel_bytes_len as u32;
-                    v5.bV5RedMask = 0x00FF0000;
-                    v5.bV5GreenMask = 0x0000FF00;
-                    v5.bV5BlueMask = 0x000000FF;
-                    v5.bV5AlphaMask = 0xFF000000;
-                    v5.bV5CSType = 0x73524742; // 'sRGB'
-
-                    std::ptr::copy_nonoverlapping(
-                        &v5 as *const _ as *const u8,
-                        ptr as *mut u8,
-                        header_size,
-                    );
-
-                    let dest_pixels = (ptr as *mut u8).add(header_size);
-                    let raw_rgba = rgba.as_raw();
-
-                    // Windows DIBs are bottom-up: rows ordered from height-1 down to 0
-                    for y in 0..height {
-                        let src_row = (height - 1 - y) as usize;
-                        let src_offset = src_row * (width as usize) * 4;
-                        let dest_offset = (y as usize) * (width as usize) * 4;
-
-                        for x in 0..(width as usize) {
-                            let src_px = src_offset + x * 4;
-                            let dest_px = dest_offset + x * 4;
-                            let r = raw_rgba[src_px];
-                            let g = raw_rgba[src_px + 1];
-                            let b = raw_rgba[src_px + 2];
-                            let a = raw_rgba[src_px + 3];
-
-                            // Store in BGRA order
-                            *dest_pixels.add(dest_px) = b;
-                            *dest_pixels.add(dest_px + 1) = g;
-                            *dest_pixels.add(dest_px + 2) = r;
-                            *dest_pixels.add(dest_px + 3) = a;
-                        }
-                    }
-
-                    GlobalUnlock(h_dibv5);
-                    if !SetClipboardData(CF_DIBV5, h_dibv5 as HANDLE).is_null() {
-                        set_any = true;
-                    } else {
-                        GlobalFree(h_dibv5);
-                    }
-                } else {
-                    GlobalFree(h_dibv5);
-                }
-            }
-
-            // Also provide standard CF_DIB as fallback using BMP encoding
-            let mut bmp_bytes = Vec::new();
-            if img
-                .write_to(&mut Cursor::new(&mut bmp_bytes), ImageFormat::Bmp)
-                .is_ok()
-                && bmp_bytes.len() > 14
-            {
-                let dib_slice = &bmp_bytes[14..];
-                let h_dib = GlobalAlloc(GMEM_MOVEABLE, dib_slice.len());
-                if !h_dib.is_null() {
-                    let ptr = GlobalLock(h_dib);
-                    if !ptr.is_null() {
-                        std::ptr::copy_nonoverlapping(
-                            dib_slice.as_ptr(),
-                            ptr as *mut u8,
-                            dib_slice.len(),
-                        );
-                        GlobalUnlock(h_dib);
-                        if !SetClipboardData(CF_DIB, h_dib as HANDLE).is_null() {
-                            set_any = true;
-                        } else {
-                            GlobalFree(h_dib);
-                        }
-                    } else {
-                        GlobalFree(h_dib);
-                    }
-                }
-            }
-        }
-
+        set_any |= set_global(CF_DIBV5, &[header_bytes(&v5), &rows]);
+        set_any |= set_global(CF_DIB, &[header_bytes(&v4), &rows]);
         if set_any {
             mark_own_clipboard();
         }
         CloseClipboard();
     }
-
     set_any
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use image::ImageFormat;
+    use std::io::Cursor;
 
     static CLIPBOARD_TEST_LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
+    #[test]
+    fn dib_rows_flip_bottom_up_and_headers_match_the_bmp_layout() {
+        // 2x2 top-down BGRA: row 0 = A,B; row 1 = C,D.
+        let top_down = [1,1,1,255, 2,2,2,255, 3,3,3,255, 4,4,4,255];
+        assert_eq!(bottom_up_rows(2, &top_down), [3,3,3,255, 4,4,4,255, 1,1,1,255, 2,2,2,255]);
+        let (v5, v4) = dib_headers(2, 2);
+        assert_eq!((v5.bV5Size, v4.bV4Size), (124, 108));
+        assert_eq!((v4.bV4Width, v4.bV4Height, v4.bV4BitCount, v4.bV4SizeImage), (2, 2, 32, 16));
+        // A BMP file is a 14-byte file header followed by this exact DIB, so the image
+        // crate decoding it proves CF_DIB is readable and correctly oriented.
+        let rows = bottom_up_rows(2, &top_down);
+        let mut bmp = Vec::new();
+        bmp.extend_from_slice(b"BM");
+        bmp.extend_from_slice(&((14 + 108 + rows.len()) as u32).to_le_bytes());
+        bmp.extend_from_slice(&[0; 4]);
+        bmp.extend_from_slice(&((14 + 108) as u32).to_le_bytes());
+        bmp.extend_from_slice(header_bytes(&v4));
+        bmp.extend_from_slice(&rows);
+        let decoded = image::load_from_memory_with_format(&bmp, image::ImageFormat::Bmp).unwrap().to_rgba8();
+        assert_eq!(decoded.get_pixel(0, 0).0, [1, 1, 1, 255]);
+        assert_eq!(decoded.get_pixel(1, 1).0, [4, 4, 4, 255]);
+    }
 
     #[test]
     #[ignore = "Mutates the live Windows clipboard; run explicitly in a disposable desktop session"]

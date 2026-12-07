@@ -47,21 +47,37 @@ pub async fn start(app: tauri::AppHandle) -> Result<(), String> {
             for screen in &mut screens {screen.x-=rect.x;screen.y-=rect.y;}
             let overlay = handle.get_webview_window("capture-overlay").ok_or("Area capture window is unavailable")?;
             crate::window::motion::disable_transitions(&overlay)?;
-            overlay.set_position(tauri::PhysicalPosition::new(rect.x, rect.y)).map_err(|e| e.to_string())?;
-            overlay.set_size(tauri::PhysicalSize::new(rect.width as u32, rect.height as u32)).map_err(|e| e.to_string())?;
+            // Moving or resizing a hidden window still costs a layout pass; skip it when the
+            // desktop layout is unchanged since the last snip.
+            let position = tauri::PhysicalPosition::new(rect.x, rect.y);
+            let size = tauri::PhysicalSize::new(rect.width as u32, rect.height as u32);
+            if overlay.outer_position().ok() != Some(position) { overlay.set_position(position).map_err(|e| e.to_string())?; }
+            if overlay.inner_size().ok() != Some(size) { overlay.set_size(size).map_err(|e| e.to_string())?; }
+            // Only a visible SnipyNest window needs the compositor to catch up before capture.
+            let covered = ["main", "capture-pad"].iter().any(|label| handle.get_webview_window(label).is_some_and(|window| window.is_visible().unwrap_or(false)));
             crate::quick_clipboard::dismiss(&handle, None)?;
             if let Some(main) = handle.get_webview_window("main") { crate::commands::hide_history_window(&main)?; }
             crate::window::hide_pad_native(&handle)?;
-            Ok::<_, String>((rect,screens))
+            Ok::<_, String>((rect,screens,covered))
         })();
         let _ = send.send(result);
     }).map_err(|e| e.to_string())?;
-    let (rect,screens) = tauri::async_runtime::spawn_blocking(move || receive.recv()).await.map_err(|e| e.to_string())?.map_err(|_| "Area capture preparation stopped")??;
+    let (rect,screens,covered) = tauri::async_runtime::spawn_blocking(move || receive.recv()).await.map_err(|e| e.to_string())?.map_err(|_| "Area capture preparation stopped")??;
     crate::perf::mark("snip", "prepared");
     let frame = tauri::async_runtime::spawn_blocking(move || {
-        // Allow the compositor to remove our surfaces before freezing the desktop.
-        std::thread::sleep(std::time::Duration::from_millis(40));
-        crate::perf::mark("snip", "settled");
+        // A just-hidden SnipyNest window must leave the composed desktop before it freezes.
+        // Waiting for two compositions replaces the old fixed 40 ms sleep, and nothing waits
+        // when no SnipyNest window was showing.
+        if covered {
+            for _ in 0..2 {
+                if unsafe { windows_sys::Win32::Graphics::Dwm::DwmFlush() } < 0 {
+                    // Composition unavailable (for example some remote sessions): fall back.
+                    std::thread::sleep(std::time::Duration::from_millis(40));
+                    break;
+                }
+            }
+        }
+        crate::perf::mark_with("snip", "settled", || format!("covered={covered}"));
         capture_frame(rect)
     }).await.map_err(|e| e.to_string())??;
     crate::perf::mark_with("snip", "captured", || format!("px={}x{}", rect.width, rect.height));
@@ -131,13 +147,19 @@ pub fn finish_region_capture(app: tauri::AppHandle, window: tauri::WebviewWindow
     Ok(())
 }
 
+/// What Copy publishes: the selected frame pixels (no decode needed), or the editor's PNG.
+enum CopySource {
+    Selection { width: u32, height: u32, bgra: Vec<u8> },
+    Encoded(Vec<u8>),
+}
+
 #[tauri::command]
 pub async fn copy_region_capture(app: tauri::AppHandle, window: tauri::WebviewWindow, id: String, data_base64: Option<String>, selection: Option<ScreenRect>) -> Result<(), String> {
     require_overlay(&window)?;
-    let (active, copying) = {
+    let (frame, copying) = {
         let state=app.state::<RegionState>();let current=state.0.lock();
         let session=current.as_ref().filter(|s|s.id==id).ok_or("This area capture has ended")?;
-        (session.active.clone(),session.copying.clone())
+        (session.frame.clone(),session.copying.clone())
     };
     if copying.swap(true,std::sync::atomic::Ordering::SeqCst){return Err("Copy is already running".into());}
     crate::perf::mark_with("snip_copy", "start", || (if selection.is_some() {"kind=selection"} else {"kind=annotated"}).to_string());
@@ -146,30 +168,57 @@ pub async fn copy_region_capture(app: tauri::AppHandle, window: tauri::WebviewWi
         struct Attempt(Arc<std::sync::atomic::AtomicBool>);
         impl Drop for Attempt{fn drop(&mut self){self.0.store(false,std::sync::atomic::Ordering::SeqCst);}}
         let _attempt=Attempt(copying);
-        let png = if let Some(selection) = selection {
-            let frame = handle.state::<RegionState>().0.lock().as_ref().filter(|s| s.id == id).map(|s| s.frame.clone()).ok_or("This area capture has ended")?;
-            frame.png(selection)?
+        // Cheap preparation happens while the overlay is still up, so a bad request keeps it open.
+        let source = if let Some(selection) = selection {
+            CopySource::Selection { width: selection.width as u32, height: selection.height as u32, bgra: frame.crop_bgra(selection)? }
         } else {
             let data = data_base64.ok_or("The capture has no image")?;
             if data.len() > crate::storage::blob::MAX_ENCODED_IMAGE_BYTES * 4 / 3 + 128 { return Err("Image exceeds the 64 MiB limit".into()); }
-            base64::engine::general_purpose::STANDARD.decode(data.split_once("base64,").map_or(data.as_str(), |(_, value)| value)).map_err(|e| e.to_string())?
+            CopySource::Encoded(base64::engine::general_purpose::STANDARD.decode(data.split_once("base64,").map_or(data.as_str(), |(_, value)| value)).map_err(|e| e.to_string())?)
         };
-        crate::perf::mark_with("snip_copy", "png_ready", || format!("bytes={}", png.len()));
-        let state = handle.state::<AppState>();
-        // Do not write after the user dismissed or replaced the selection.
-        if !crate::clipboard::win32::set_clipboard_image_if(&png, || active.load(std::sync::atomic::Ordering::SeqCst)) { return Err("Copy was cancelled or the clipboard is busy. Try Copy again.".into()); }
-        crate::perf::mark("snip_copy", "clipboard_written");
+        drop(frame);
+        // The selection is final: close the overlay first, then encode and publish. Ending the
+        // session here also decides a race with Escape: whichever ends it first wins.
         let monitor = crate::window::active_monitor_work_area();
         let close_handle = handle.clone();
-        let (sent, hidden) = std::sync::mpsc::channel();
+        let (sent, ended) = std::sync::mpsc::channel();
         handle.run_on_main_thread(move || {
-            if close_handle.state::<RegionState>().0.lock().as_ref().is_some_and(|s|s.id==id){cancel(&close_handle);}
-            let _ = sent.send(());
+            let current = close_handle.state::<RegionState>().0.lock().as_ref().is_some_and(|s|s.id==id);
+            if current { cancel(&close_handle); }
+            let _ = sent.send(current);
         }).map_err(|e| e.to_string())?;
-        hidden.recv_timeout(std::time::Duration::from_secs(2)).map_err(|_| "Image copied; capture window did not close in time")?;
+        if !ended.recv_timeout(std::time::Duration::from_secs(2)).map_err(|_| "The capture window did not respond. Try Copy again.")? {
+            return Err("Copy was cancelled.".into());
+        }
         crate::perf::mark("snip_copy", "overlay_hidden");
-        if !state.capture_paused.load(std::sync::atomic::Ordering::Relaxed) {
+        let report = |message: &str| { let _ = handle.emit("capture-error", serde_json::json!({"message": message})); };
+        let (png, copied) = match source {
+            CopySource::Selection { width, height, bgra } => {
+                let png = match crate::screen_capture::png_from_bgra(width, height, &bgra, true) {
+                    Ok(png) => png,
+                    Err(error) => { report(&format!("The area could not be copied: {error}")); return Ok(()); }
+                };
+                crate::perf::mark_with("snip_copy", "png_ready", || format!("bytes={}", png.len()));
+                let copied = crate::clipboard::win32::set_clipboard_pixels_if(&png, width, height, &bgra, || true);
+                (png, copied)
+            }
+            CopySource::Encoded(png) => {
+                let copied = crate::clipboard::win32::set_clipboard_image(&png);
+                (png, copied)
+            }
+        };
+        crate::perf::mark_with("snip_copy", "clipboard_written", || format!("copied={copied}"));
+        let paused = handle.state::<AppState>().capture_paused.load(std::sync::atomic::Ordering::Relaxed);
+        if !paused {
             archive(handle.clone(), png, monitor);
+        }
+        // History keeps the capture when the clipboard is busy, unless capture is paused.
+        if !copied {
+            report(if paused {
+                "The clipboard was busy, so the area was not copied. Take the Screen snip again."
+            } else {
+                "The clipboard was busy, so the area was not copied. It was saved to history; copy it from there."
+            });
         }
         Ok::<_, String>(())
     }).await.map_err(|e| e.to_string())?
