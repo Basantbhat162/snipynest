@@ -552,6 +552,8 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            window::appearance::system_accent_color,
+            window::appearance::set_window_appearance,
             perf::perf_enabled,
             perf::perf_mark,
             quick_clipboard::get_quick_session,

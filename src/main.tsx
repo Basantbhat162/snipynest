@@ -1,4 +1,5 @@
 import "../extension/theme.js";
+import { startAppearance } from "./lib/appearance";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import {MainWorkspace} from "./components/MainWorkspace";
@@ -13,6 +14,8 @@ const isPad = isTauri()
   ? getCurrentWindow().label === "capture-pad"
   : new URLSearchParams(window.location.search).get("surface") === "pad";
 const isRegion = isTauri() && getCurrentWindow().label === "capture-overlay";
+
+startAppearance();
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>

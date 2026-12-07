@@ -8,3 +8,4 @@ pub mod movement;
 pub use movement::*;
 pub mod pad_timer;
 pub mod motion;
+pub mod appearance;

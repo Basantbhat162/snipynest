@@ -1,16 +1,48 @@
-# SnipyNest capture workbench
+# SnipyNest design
 
-A small Windows utility should let the capture lead. This redesign replaces the dark stacked-card interface with a light, quiet workspace and a thumbnail-first Capture Pad.
+SnipyNest is a Windows utility. Captures and clips are the content. The interface should feel like it belongs on Windows 11, then get out of the way.
 
-## Direction and tokens
+## Direction: Windows 11 native
 
-Paper `#f6f8fb` is the workspace, white `#ffffff` is an active surface, ink `#172b3a` carries text, slate `#526575` carries secondary information, teal `#116b66` identifies actions and selection, and mist `#e3f2ee` identifies selected areas. Borders use `#dce5eb`. Red is reserved for destructive actions and failures.
+- **Material:** the History window uses Mica on Windows 11 when transparency effects are on. Panels stay mostly opaque over it so text keeps its contrast. Windows 10, transparency turned off and reduced transparency all get the solid colours. Other windows are solid. Menus and toolbars over a screenshot are never blurred, because a backdrop filter would repaint on every pointer move.
+- **Accent:** by default the accent is the Windows accent from Personalization. Settings can switch it back to SnipyNest teal (`#116b66`). Any accent is darkened (light theme) or lightened (dark theme) until accent text reaches 4.5:1 on a panel (`src/lib/appearance.ts`).
+- **Theme:** System (the default) follows Windows light or dark mode; Light and Dark are fixed. The native window theme follows the app theme, so Mica tints to match. The browser Companion uses the same choices.
+- **Type:** Segoe UI Variable, with Segoe UI as the fallback. No font downloads. Ramp: caption 12, body 14, subtitle 20, title 28. Sentence case, and `tabular-nums` for counts, sizes and times.
+- **Shape:** controls use a 4px radius, cards and windows 8px, dialogs 12px. Radii are concentric, so an inner radius equals the outer radius minus the padding.
+- **Colour roles:** all colours live in `src/styles/tokens.css`. The roles are surface, panel, raised, hover and press fills, border and strong border, text, muted and faint text, accent, on-accent, accent surface, danger, success and warning. Each view has one accent, and red is only for destructive actions and failures. No gradients or glows.
+- **Elevation:** shadows lift (`--shadow-1` to `--shadow-3`: buttons, toolbars, dialogs and menus) and 1px strokes separate. Never use both heavily on the same element.
 
-Segoe UI Variable is deliberate: this is a Windows utility that needs legible compact controls and immediate local font rendering. Use Segoe UI as fallback, no font downloads. Headings are 18–22px, body 13–14px, supporting information 11–12px. Sentence case, no decorative labels.
+## Motion
 
-## Layout
+- Animate only `transform` and `opacity`. Never use `transition: all`.
+- **Press feedback:** pressed buttons scale to 0.97 over 120 ms on pointer press. Quick Clipboard has none, because it is driven by keys.
+- **Hotkeys and keyboard:** anything opened by a hotkey or moved by keyboard navigation appears at once, with no animation. This covers Screen snip, Quick Clipboard and arrow keys.
+- **Entrances:** an element enters from `scale(0.96)` and opacity 0, never from `scale(0)`. Exits are faster than entrances or instant. Feedback stays under 200 ms and menus under 250 ms, with easing `cubic-bezier(0.23, 1, 0.32, 1)`.
+- **Reduced motion:** with reduced motion on, only fades remain, and press scaling is off.
 
-History is a left-aligned workbench: compact app controls, a strong History heading, search, two clearly separated groups of filters, a capture action, then a quiet list of reusable content. Bulk tools are disclosed on demand instead of taking two rows from every view. Image actions stay visible. The list remains virtualized.
+## Interaction and accessibility
+
+- Every control has a visible `:focus-visible` ring in the accent colour. Icon-only buttons have an `aria-label` and a tooltip.
+- Hit areas are at least 32px in dense rows, and 40px where there is space.
+- Disabled controls look disabled and say why nearby when it is not obvious.
+- An empty state offers one clear next step.
+- Everything must work at 320px wide, at 100%–200% display scale, in forced colours and with keyboard only.
+- Feedback is immediate. Use a notice or status line for results, and an inline message next to the control for errors.
+
+## Surfaces
+
+### History (Sidebar)
+
+History is a quiet list of reusable content:
+
+- compact window controls;
+- a title;
+- a search box with a Windows text-box underline when focused;
+- one row of filters;
+- the Screen snip action;
+- a virtualised list of cards.
+
+Cards are panels with a 1px stroke. Images sit on a neutral stage. Actions stay visible: drag, edit, trash and Copy.
 
 ```
 SnipyNest                       pin settings close
@@ -18,32 +50,61 @@ History
 [ Search clips                             Ctrl K ]
 All  Images  Text  Code  Links    |   Pinned  Trash
 [ Screen snip ]                       shortcut
-Recent clips                        Select  refresh
   source                               time
   image or text
   size                       drag edit trash Copy
 ```
 
-The Pad is a miniature capture shelf. Most of its width belongs to the capture; one narrow side rail holds Quick edit, history and dismiss controls. The image opens Quick edit on click; a PDF opens an independent copy in the default PDF app. Drag the thumbnail to another app or the top edge to move the Pad. A small count badge replaces repeated New images / Open history / brand labels. There is one outer frame, no nested window appearance. Errors remain readable and dismissible.
+### Quick Clipboard
 
-```
-[                         ][ edit    ]
-[   latest image     (2)   ][ history ]
-[                         ][ close   ]
-```
+Quick Clipboard is a compact, keyboard-first list:
 
-The editor uses a white tool surface around a slate canvas, distinct selected tools and a persistent action footer. Quick edit starts on Crop with all drawing tools available; its pending crop survives tool changes and exports directly. Settings group capture, Pad, sound and shortcuts into labelled sections. Companion uses the same palette in a 400px utility popup with three direct actions, actual shortcut badges and the loaded version. Its compact result sits beside an image thumbnail. Advanced options and help are disclosed separately. The default view with a result fits the browser's popup height; expanded states can scroll. A temporary focused delivery window finishes clipboard copying when background writes are blocked and closes after success.
+- The search field is focused when it opens.
+- Arrow keys move through the list, Enter pastes and 1–9 paste directly.
+- It has no motion.
+- Thumbnails come from the `snipy:` media protocol at Quick Clipboard size.
 
-## Critique and constraints
+### Screen snip
 
-A decorative glass card and floating gradients would compete with screenshots and obscure window bounds; omit them. Do not replace image pixels with colored decoration. The memorable element is the image-first Pad, not a decorative logo or animation. No hover lifts, looping shimmer, blur layers, external fonts or new UI dependency. Keep animation brief and respect reduced motion.
+Screen snip is the frozen desktop under a dim layer, with the selection cut out.
 
-Keyboard focus, accessible names and disabled states are required. Keep all controls reachable at 320px width, and keep crop guides out of exported pixels. Preserve clipboard, native dragging, draft recovery and capture lifecycle logic. Native APIs remain separate from presentation. Browser fixtures verify layout and command dispatch, not actual Windows dragging, DPI or hibernate behavior.
+- Solid panels outside the selection do the dimming, which stays cheap while dragging.
+- The selection has round accent handles and a size readout above it.
+- Its toolbars are solid panels with an 8px radius and `--shadow-2`.
+- Nothing is copied until Ctrl+C or Copy.
 
-Design guidance: Anthropic frontend-design skill, read October 16, 2026: https://github.com/anthropics/claude-code/tree/main/plugins/frontend-design
+### Editor
 
-## Light and Dark appearance
+The editor is a white tool surface around the canvas.
 
-Two explicit themes, saved immediately: Light preserves the paper palette; Dark uses #121b22 canvas, #1b2730 panels, #edf3f7 text, #b4c4cf secondary text and #83d7c6 teal actions with #102b29 foreground. Theme roles cover history, settings, Pad, editor and Companion without altering captured pixels. Desktop windows share the same stored theme; extension pages store their own choice.
+- Selected tools use the accent surface.
+- An action footer stays visible.
+- Quick edit starts on Crop. Its pending crop survives tool changes and exports directly.
 
-Category navigation is one row: text content filters followed by accessible pin and trash icon controls. Trash count is in its accessible name and tooltip. At narrow widths content filters can scroll without moving the two utility controls.
+### Capture Pad
+
+The Capture Pad is a miniature capture shelf.
+
+- Most of its width belongs to the capture, and a narrow rail holds Quick edit, History and Close.
+- A new capture arrives with a short fade and scale. With reduced motion it only fades.
+
+### Companion (extension)
+
+The Companion matches the desktop tokens in a 400px popup with three direct actions, real shortcut badges and the loaded version.
+
+## Constraints
+
+- Never alter captured pixels. Guides, handles and dims stay out of exported images.
+- Add no UI dependency for styling: use plain CSS and tokens. Tailwind is used only for preflight.
+- Native APIs stay separate from presentation. Browser fixtures check layout and command dispatch. They do not certify Windows dragging, DPI, Mica or real-site capture.
+
+## Sources
+
+The motion, polish and accessibility rules above are merged and adapted from these projects, all under the MIT licence:
+
+- Emil Kowalski, [emilkowalski/skills](https://github.com/emilkowalski/skills): animation purpose, easing, durations, press feedback and no motion for keyboard-driven actions.
+- Jakub Krehel, [jakubkrehel/make-interfaces-feel-better](https://github.com/jakubkrehel/make-interfaces-feel-better): concentric radii, tabular numbers, entrance and exit details, and shadows versus borders.
+- Hassan El Mghari (Nutlope), [nutlope/hallmark](https://github.com/nutlope/hallmark): baseline quality rules for typography, contrast and states. Its landing-page guidance does not apply to a desktop utility.
+- Julien Thibeaut (ibelick), [ibelick/ui-skills](https://github.com/ibelick/ui-skills): accessible names, focus, hit areas, reduced motion and constraints for interface code.
+
+Microsoft's Windows 11 design principles (Mica, the type ramp, corner radii and accent use) guide the platform look. No Microsoft assets are included.

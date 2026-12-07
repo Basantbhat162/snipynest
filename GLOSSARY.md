@@ -12,6 +12,18 @@ _Avoid_: Snippet, clipboard item, record, entry
 The vertical desktop surface housing Clip history, categorization, search, and action triggers.
 _Avoid_: Flyout, drawer, popup, floating window
 
+**Window material**:
+The backdrop behind the Sidebar: Mica (the Windows 11 blurred, tinted wallpaper) where supported, otherwise solid.
+_Avoid_: Glass, blur, transparency
+
+**Accent**:
+The single highlight colour for actions and selection. By default it is the Windows accent, adjusted for contrast; otherwise SnipyNest teal.
+_Avoid_: Brand colour, theme colour
+
+**Design tokens**:
+The named colour, shape, spacing, elevation and motion values in `src/styles/tokens.css` that every surface uses.
+_Avoid_: Variables, theme constants
+
 **Peek Mode**:
 Window state where the Sidebar automatically dismisses when user focuses another application or clicks outside.
 _Avoid_: Auto-hide, dismissible mode, ephemeral mode

@@ -32,6 +32,7 @@ The window label, not the URL, selects the React surface. Utility windows are to
 | Ingestion worker | `lib.rs` | Bounded queue (8 items, 64 MiB pending): classify, insert into SQLite/blobs, emit `new-clip`, trigger Pad arrival and sound. |
 | Single-key service | `keyboard.rs` | `RegisterHotKey` for bare spare keys (IDs 100+), token-scoped recording suspension. |
 | Quick keys service | `quick_keys.rs` + `win_v.rs` | Quick Clipboard hotkey (ID 801) and the opt-in low-level Win+V chord hook. |
+| Appearance | `window/appearance.rs`, `src/lib/appearance.ts` | Reads the Windows accent (registry), applies Mica to `main` only on build 22000+ with transparency on, and matches the native window theme. The frontend contrast-adjusts the accent into CSS tokens (`src/styles/tokens.css`). |
 | Pad timer | `window/pad_timer.rs` | Blocking timer for Pad auto-hide and deferred arrivals; generation counters drop stale callbacks. |
 | Browser bridge window | `browser_bridge.rs` | Message-only window receiving `WM_COPYDATA` polls from the helper process. |
 | Region archive worker | `region_capture.rs` | Bounded (2 jobs, 64 MiB) history save after a Screen snip copy. |

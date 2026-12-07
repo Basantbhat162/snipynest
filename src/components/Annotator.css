@@ -30,7 +30,7 @@
   min-height: 34px;
   padding: 6px 10px;
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: var(--radius-s);
   background: transparent;
   color: inherit;
   font: inherit;
@@ -80,16 +80,16 @@
   flex-shrink: 0;
 }
 .annotator-options label, .annotator-crop-actions label { display: flex; align-items: center; gap: 7px; color: var(--edit-muted); font-size: 12px; }
-.annotator select { min-height: 32px; max-width: 100%; border: 1px solid var(--border); border-radius: 6px; padding: 4px 7px; background: var(--panel); color: var(--text); font: inherit; }
+.annotator select { min-height: 32px; max-width: 100%; border: 1px solid var(--border); border-radius: var(--radius-s); padding: 4px 7px; background: var(--panel); color: var(--text); font: inherit; }
 .annotator-palette { display: flex; gap: 2px; }
 .annotator-palette button { position: relative; min-height: 32px; min-width: 28px; padding: 5px; }
-.annotator-palette button > span { width: 18px; height: 18px; border-radius: 50%; border: 1px solid #7e929e; }
+.annotator-palette button > span { width: 18px; height: 18px; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--text) 35%, transparent); }
 .annotator-palette button[aria-pressed="true"] { border-color: var(--edit-accent); background: var(--panel); }
 .annotator-palette button svg { position: absolute; color: var(--text); background: var(--panel); border-radius: 50%; right: 1px; bottom: 2px; }
 .annotator-zoom { display: flex; align-items: center; gap: 1px; margin-left: auto; }
 .annotator-zoom button { min-height: 30px; padding: 5px; font-size: 12px; min-width: 28px; }
 .annotator-text { display: grid; gap: 5px; padding: 10px 12px 0; color: var(--edit-muted); font-size: 12px; flex-shrink: 0; }
-.annotator-text textarea { width: 100%; resize: vertical; max-height: 110px; min-height: 48px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); caret-color: var(--edit-accent); padding: 8px; font: inherit; }
+.annotator-text textarea { width: 100%; resize: vertical; max-height: 110px; min-height: 48px; border: 1px solid var(--border); border-radius: var(--radius-s); background: var(--panel); color: var(--text); caret-color: var(--edit-accent); padding: 8px; font: inherit; }
 .annotator-text textarea::placeholder { color: var(--edit-muted); }
 .annotator-hint { margin: 0; padding: 8px 12px; color: var(--edit-muted); font-size: 11px; flex-shrink: 0; }
 .annotator-stage {
@@ -106,13 +106,13 @@
   scrollbar-width: thin;
 }
 .annotator-canvas-container { position: relative; margin: auto; flex-shrink: 0; }
-.annotator-canvas-container canvas { position: sticky; top: 0; left: 0; display: block; touch-action: none; cursor: crosshair; background: #fff; box-shadow: 0 2px 12px #172b3a14; }
+.annotator-canvas-container canvas { position: sticky; top: 0; left: 0; display: block; touch-action: none; cursor: crosshair; background: #fff; box-shadow: var(--shadow-2); }
 .annotator-stage.is-pan canvas { cursor: grab; }
 .annotator-stage.is-pan canvas:active { cursor: grabbing; }
-.selection-dim { position: absolute; background: #172b3a66; pointer-events: none; }
+.selection-dim { position: absolute; background: #0000006b; pointer-events: none; }
 .annotator-crop { position: absolute; border: 1px solid white; outline: 1px solid var(--edit-accent); pointer-events: auto; cursor: move; touch-action: none; user-select: none; }
 .annotator-crop:focus-visible { outline: 2px solid var(--edit-accent); outline-offset: 3px; }
-.annotator-crop > span { position: absolute; left: 0; top: 0; transform: translateY(-100%); background: #172b3a; color: #fff; padding: 2px 6px; border-radius: 3px 3px 0 0; font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+.annotator-crop > span { position: absolute; left: 0; top: 0; transform: translateY(calc(-100% - 4px)); background: #000000c7; color: #fff; padding: 2px 7px; border-radius: var(--radius-s); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
 .annotator-loading, .annotator-load-error { margin: auto; color: var(--edit-muted); padding: 25px 8px; text-align: center; }
 .annotator-load-error p { color: var(--text); }
 .annotator-load-error button { border-color: var(--edit-border); background: var(--panel); }
@@ -132,8 +132,8 @@
 /* Full-length edge targets remain independent from the smaller visual grips. */
 .annotator-crop button.crop-handle { position: absolute; z-index: 1; display: block; min-width: 24px; min-height: 24px; width: 24px; height: 24px; border: 0; border-radius: 0; padding: 0; background: transparent; transition: none; touch-action: none; }
 .annotator-crop button.crop-handle:hover:not(:disabled) { background: transparent; }
-.annotator-crop button.crop-handle::after { content: ""; position: absolute; inset: 8px; border: 1px solid #0d5753; background: white; }
-.annotator-crop button.crop-handle:hover::after, .annotator-crop button.crop-handle:focus-visible::after { background: #b5e1d5; }
+.annotator-crop button.crop-handle::after { content: ""; position: absolute; inset: 7px; border: 2px solid var(--edit-accent); border-radius: 50%; background: white; box-shadow: 0 0 0 1px #00000026; }
+.annotator-crop button.crop-handle:hover::after, .annotator-crop button.crop-handle:focus-visible::after { background: color-mix(in srgb, var(--edit-accent) 30%, white); }
 .annotator-crop .crop-handle.n, .annotator-crop .crop-handle.s { left: 12px; width: calc(100% - 24px); min-width: 0; cursor: ns-resize; }
 .annotator-crop .crop-handle.n { top: -12px; }
 .annotator-crop .crop-handle.s { bottom: -12px; }
@@ -146,7 +146,7 @@
 .annotator-crop .crop-handle.ne { right: -12px; top: -12px; cursor: nesw-resize; z-index: 2; }
 .annotator-crop .crop-handle.sw { left: -12px; bottom: -12px; cursor: nesw-resize; z-index: 2; }
 .annotator-crop .crop-handle.se { right: -12px; bottom: -12px; cursor: nwse-resize; z-index: 2; }
-.annotator-crop-modes { display: flex; flex-wrap: wrap; gap: 2px; padding: 2px; border: 1px solid var(--edit-border); border-radius: 7px; background: var(--panel); }
+.annotator-crop-modes { display: flex; flex-wrap: wrap; gap: 2px; padding: 2px; border: 1px solid var(--edit-border); border-radius: var(--radius-m); background: var(--panel); }
 .annotator-crop-modes button { min-height: 28px; padding: 4px 8px; font-size: 12px; }
 .annotator-crop-modes button[aria-pressed="true"] { background: var(--edit-selected); color: var(--accent); }
 @media (max-width: 380px) {
@@ -179,7 +179,7 @@
 .is-region .annotator-stage canvas { box-shadow: none; }
 /* Area capture has only selection-attached icon strips. */
 .region-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.region-tool-strip, .region-action-strip, .region-tool-popover, .region-prompt { position: fixed; z-index: 3; padding: 2px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 4px; box-shadow: 0 2px 7px #0003; }
+.region-tool-strip, .region-action-strip, .region-tool-popover, .region-prompt { position: fixed; z-index: 3; padding: 2px; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-m); box-shadow: var(--shadow-2); }
 .region-tool-strip { display: flex; flex-direction: column; overflow-y: auto; scrollbar-width: none; }
 .region-action-strip { display: flex; flex-wrap: wrap; }
 .annotator .region-tool-strip > button, .annotator .region-action-strip > button, .annotator .region-prompt > button { flex: 0 0 28px; width: 28px; min-width: 28px; min-height: 28px; height: 28px; padding: 0; border-radius: 2px; }
@@ -198,7 +198,7 @@
 .region-prompt { display: flex; align-items: center; gap: 12px; top: 14px; left: 50%; transform: translateX(-50%); padding-left: 10px; font-size: 12px; }
 .region-prompt kbd { margin-left: 9px; color: var(--muted); font: 10px/1.3 inherit; border: 1px solid var(--border); padding: 1px 3px; border-radius: 2px; }
 .is-region .annotator-feedback { position: fixed; z-index: 4; top: 12px; left: 12px; max-width: min(340px, calc(100% - 24px)); padding: 7px 10px; border-radius: 4px; background: var(--surface); pointer-events: none; }
-.region-context-menu { position: fixed; z-index: 20; width:200px; padding: 4px; border: 1px solid var(--border); background: var(--panel); border-radius: 5px; box-shadow: 0 4px 16px #0003; }
+.region-context-menu { position: fixed; z-index: 20; width:200px; padding: 4px; border: 1px solid var(--border); background: var(--panel); border-radius: var(--radius-m); box-shadow: var(--shadow-3); }
 .region-context-menu button { display:flex; align-items:center; gap:8px; min-height:36px; padding:4px 8px; background:transparent; color:var(--text); border:0; border-radius:3px; }
 .region-context-menu button:hover { background:var(--accent-surface); }
 .region-context-menu button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }

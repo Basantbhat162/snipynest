@@ -2,6 +2,12 @@
 
 ## 2.0.0 — in development
 
+- New Windows 11 look:
+  - Mica behind History on Windows 11.
+  - Your Windows accent colour, adjusted to stay readable, or SnipyNest teal.
+  - A System theme that follows Windows light or dark mode.
+  - Rounded Fluent-style controls and soft shadows.
+  - Brief press and dialog motion that respects reduced motion.
 - Companion browser capture:
   - Scrolls faster and stutters less: it waits for images instead of a fixed delay, and no longer re-scans the whole page each frame.
   - Hides scrollbars while scrolling.

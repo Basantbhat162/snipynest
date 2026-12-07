@@ -1,17 +1,25 @@
 // Shared by desktop windows and extension pages; never touches clipboard data.
+// The saved choice is "system", "light" or "dark". "system" follows Windows (and the
+// browser) through prefers-color-scheme. getTheme() always returns the resolved theme.
 const key = "snipynest.theme";
 const listeners = new Set();
+const choices = ["system", "light", "dark"];
+let choice = "system";
 let theme = "light";
-try { theme = localStorage.getItem(key) === "dark" ? "dark" : "light"; } catch {}
+const media = (() => { try { return window.matchMedia?.("(prefers-color-scheme: dark)") ?? null; } catch { return null; } })();
+try { const saved = localStorage.getItem(key); choice = choices.includes(saved) ? saved : "system"; } catch {}
 export function getTheme() { return theme; }
+export function getThemeChoice() { return choice; }
 function apply(value) {
-  theme = value === "dark" ? "dark" : "light";
+  choice = choices.includes(value) ? value : "system";
+  theme = choice === "system" ? (media?.matches ? "dark" : "light") : choice;
   document.documentElement.dataset.theme = theme;
-  document.querySelectorAll("[data-theme-choice]").forEach(control => { control.value = theme; });
+  document.documentElement.dataset.themeChoice = choice;
+  document.querySelectorAll("[data-theme-choice]").forEach(control => { control.value = choice; });
   listeners.forEach(listener => listener());
 }
 export function setTheme(value) {
-  if (value !== "light" && value !== "dark") return;
+  if (!choices.includes(value)) return;
   // Apply only after persistence succeeds so the control never claims a saved choice.
   localStorage.setItem(key, value);
   apply(value);
@@ -20,7 +28,8 @@ export function subscribeTheme(listener) {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }
-apply(theme);
+apply(choice);
+media?.addEventListener?.("change", () => { if (choice === "system") apply(choice); });
 window.addEventListener("storage", event => {
   if (event.key === key || event.key === null) {
     try { if (event.storageArea && event.storageArea !== localStorage) return; } catch {}
@@ -29,11 +38,11 @@ window.addEventListener("storage", event => {
 });
 function bindControls() {
   document.querySelectorAll("[data-theme-choice]").forEach(control => {
-    control.value = theme;
+    control.value = choice;
     control.addEventListener("change", () => {
       const status = document.getElementById("theme-status");
       try { setTheme(control.value); if (status) status.textContent = ""; }
-      catch { control.value = theme; if (status) status.textContent = "Could not save theme. Please try again."; }
+      catch { control.value = choice; if (status) status.textContent = "Could not save theme. Please try again."; }
     });
   });
 }

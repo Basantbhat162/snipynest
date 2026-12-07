@@ -1,3 +1,26 @@
+# Verification — SnipyNest 2.0 Windows 11 design foundation, December 7, 2026
+
+- **DESIGN.md** is rewritten for the Windows 11 direction. It adds motion, accessibility and surface rules, and credits the four MIT sources and the Windows 11 guidance.
+- **Tokens:** these live in `src/styles/tokens.css` and cover colour roles, radius, spacing, type ramp, elevation, motion and layers, in light and dark. Shared CSS, the editor, Quick Clipboard and the Pad now use the token radii, shadows and fills. Text boxes have the Windows focus underline.
+- **Motion:**
+  - Buttons scale to 0.97 when pressed. This is off for Quick Clipboard and under reduced motion.
+  - Dialogs grow from 96% with a fade; under reduced motion they only fade.
+  - The Pad arrival animation uses the token easing.
+- **Theme:** System (the default) follows Windows light or dark mode, alongside Light and Dark, in both desktop and Companion settings.
+- **Accent:**
+  - The Windows accent is read from `HKCU\Software\Microsoft\Windows\DWM\AccentColor` and contrast-adjusted, and it is the default. SnipyNest teal can be chosen in Settings.
+  - In forced colours, the system colours apply.
+- **Mica:**
+  - Mica is applied to the History window only when the build is 22000 or later and transparency effects are on.
+  - The native window theme follows the app theme.
+  - Otherwise, and under `prefers-reduced-transparency`, backgrounds stay solid.
+- **Tests:** Rust passed 95 tests (5 ignored), including the accent byte order and the Mica support gate. The frontend suite passed 157 tests. New tests cover accent contrast for seven accents in both themes, and the System theme following and ignoring Windows changes. The type check and build passed.
+- **Not verified:** these were not seen on a real desktop:
+  - Mica appearance, the accent on real Windows settings and window theme switching;
+  - Windows 10 fallback, mixed DPI and narrow layouts.
+
+## Earlier verification
+
 # Verification — SnipyNest 2.0 Companion capture speed and reliability, December 7, 2026
 
 - **Pinned elements:** these are found with one scan, including open shadow roots, and then tracked with a `MutationObserver` over added nodes and `class`/`style` changes. Before, every element was queried with `getComputedStyle` on every frame. A change to `<html>` or `<body>` triggers a full rescan, so the worst case is the old cost.
