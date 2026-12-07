@@ -7,7 +7,12 @@
   - 0021: direct snip copy and lazy drag rendering.
 - **Docs:** ARCHITECTURE lists the new modules. `docs/ACCEPTANCE-2.0.md` lists the manual Windows and browser checks that tests cannot certify.
 - **Checks:** Rust passed 97 tests (5 ignored), the frontend and Companion suites passed 181 tests, and the type check and build passed.
-- **Installer:** the public build (`scripts/build-public.py`) was started after these changes. Its result is recorded below once it finishes.
+- **Installer:** `scripts/build-public.py` built `SnipyNest_2.0.0_x64-setup.exe` (2,926,013 bytes, NSIS, unsigned) and passed its local-path check.
+  - `scripts/package-release.py` verified the installer copy and `SnipyNest-Companion-2.0.0.zip` (39,700 bytes; 18 source files, plus the licence and notices).
+  - SHA-256 of the installer: `8a5ada0f1fcf830f67314c30389bc00f8ed4b303f76e961fe6f02689040fd85f`.
+  - SHA-256 of the Companion zip: `a418f01ede5ef6f6561fdc8b67dd7cf267264840ff9ffb240eceba0999329cdd`.
+  - The artifacts are local only (`artifacts/` is git-ignored).
+  - The installer was not run: install, upgrade from 1.7.0 and uninstall are untested.
 - **Not done:** no GitHub Release was published and nothing was uploaded; publishing needs maintainer approval. The acceptance checklist has not been run.
 
 ## Earlier verification
