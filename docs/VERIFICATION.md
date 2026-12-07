@@ -1,3 +1,10 @@
+# Verification: redesign Phase 2 installer build, December 8, 2026
+
+- `scripts/build-public.py` built `SnipyNest_2.0.0_x64-setup.exe` (2,957,121 bytes, NSIS, unsigned) from the Phase 2 branch and passed its local-path check. SHA-256: `a72a2eaab6fc82c67e4555160cdb343898978b8ecc7e5dfb0a7c83c603e3071e`. The copy is local only (`artifacts/` is git-ignored).
+- **Not checked:** installing it, the uninstaller checkbox, and every window's commands at run time (ADR 0024). The owner runs these by hand.
+
+## Earlier verification
+
 # Verification: redesign Phase 2, step 4: per-window permissions and release CSP, December 8, 2026
 
 - **What changed:** ADR 0024. An app command manifest in `build.rs`; separate capabilities for the main window, the Capture Pad and the snip overlay, each granting only the commands its interface calls; `opener:default` removed; the release CSP no longer allows `localhost:1420` (kept in `devCsp`).
