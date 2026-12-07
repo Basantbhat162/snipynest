@@ -1,3 +1,18 @@
+# Verification — SnipyNest 2.0 Quick Clipboard and Capture Pad restyle, December 7, 2026
+
+- **Scope:** CSS only (`QuickClipboard.css`, `CapturePad.css`). The markup, keys and IPC are unchanged.
+- **Quick Clipboard:**
+  - Selector-bar categories and Windows list rows with an accent pill on the active row.
+  - Pin and Copy show on the active or hovered row, and pinned rows keep a filled pin.
+  - Close turns red on hover, the info bar is tinted, and the confirm buttons are standard and destructive.
+  - There are still no transitions or press scaling.
+- **Capture Pad:** neutral rail hovers, with Quick edit in the accent and Close in red. The count is an accent pill, and under reduced motion the arrival is a fade.
+- **Visual check:** headless Edge rendered the UI fixture: Quick Clipboard at 400 × 520 and the Pad at 260 × 160, in light and dark. The editor and Screen snip prompt were re-checked for regressions in light and dark.
+- **Tests:** the frontend suite passed 164 tests.
+- **Not verified:** the real flyout over other apps, high-contrast mode and touch.
+
+## Earlier verification
+
 # Verification — SnipyNest 2.0 History and Settings redesign, December 7, 2026
 
 - **History:**
@@ -18,8 +33,6 @@
   - The screenshots stayed local and are not committed.
 - **Tests:** a new test covers switching settings pages, hiding Save on Storage, and opening the page of an invalid field. The frontend suite passed 164 tests (the settings test now stubs every icon). The type check and build passed. Rust was not changed, so cargo test was not re-run.
 - **Not verified:** Mica behind the new header in the real window, Narrator announcements for the switches and settings pages, forced colours on a real desktop, and 150%/200% display scale.
-
-## Earlier verification
 
 # Verification — SnipyNest 2.0 editor: text labels and step restart, December 7, 2026
 

@@ -73,8 +73,11 @@ Quick Clipboard is a compact, keyboard-first list:
 
 - The search field is focused when it opens.
 - Arrow keys move through the list, Enter pastes and 1–9 paste directly.
-- It has no motion.
-- Thumbnails come from the `snipy:` media protocol at Quick Clipboard size.
+- It has no motion: no transitions, no press scaling and no opening animation.
+- Categories use the same selector bar as History.
+- Rows are Windows list items. The active row has a hover fill and the 3 × 16 px accent pill. Pin and Copy appear on the active or hovered row, and a pinned clip always shows a filled pin.
+- Number keys show as keycaps, and Close turns red on hover.
+- Thumbnails come from the `snipy:` media protocol at Quick Clipboard size, on a neutral stage with 4px corners.
 
 ### Screen snip
 
@@ -97,7 +100,8 @@ The editor is a white tool surface around the canvas.
 
 The Capture Pad is a miniature capture shelf.
 
-- Most of its width belongs to the capture, and a narrow rail holds Quick edit, History and Close.
+- Most of its width belongs to the capture, and a narrow 32px rail holds Quick edit, History and Close. Quick edit hovers in the accent, and Close in Windows red.
+- The new-capture count is an accent pill, and a PDF label is a dark chip on the image.
 - A new capture arrives with a short fade and scale. With reduced motion it only fades.
 
 ### Companion (extension)
