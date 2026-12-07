@@ -31,6 +31,10 @@ pub struct Preferences {
     pub ignored_title_words: Vec<String>,
     /// Apps where text that looks like a password or key is stored anyway.
     pub secret_allowed_apps: Vec<String>,
+    /// How images reach a terminal: Alt+V (Claude Code) or the image file's path.
+    pub terminal_images: crate::paste::TerminalImages,
+    /// Paste keys chosen for particular apps; they win over the automatic choice.
+    pub paste_overrides: Vec<crate::paste::PasteOverride>,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -58,6 +62,8 @@ impl Default for Preferences {
             ignored_apps: Vec::new(),
             ignored_title_words: Vec::new(),
             secret_allowed_apps: Vec::new(),
+            terminal_images: crate::paste::TerminalImages::AltV,
+            paste_overrides: Vec::new(),
         }
     }
 }
@@ -92,6 +98,7 @@ impl Preferences {
         crate::privacy::validate_list("Ignored apps", &self.ignored_apps)?;
         crate::privacy::validate_list("Ignored window words", &self.ignored_title_words)?;
         crate::privacy::validate_list("Apps allowed to save secrets", &self.secret_allowed_apps)?;
+        crate::paste::validate_overrides(&self.paste_overrides)?;
         if !(1..=365).contains(&self.trash_retention_days) {
             return Err("Trash retention must be between 1 and 365 days".into());
         }
@@ -200,6 +207,8 @@ mod tests {
         assert!(preferences.single_key_bindings.is_empty());
         assert!(!preferences.save_window_titles, "window titles are off unless the user turns them on");
         assert!(preferences.ignored_apps.is_empty() && preferences.secret_allowed_apps.is_empty());
+        assert_eq!(preferences.terminal_images, crate::paste::TerminalImages::AltV, "images reach Claude Code in a terminal with Alt+V");
+        assert!(preferences.paste_overrides.is_empty());
         assert!(preferences.validate().is_ok());
     }
     #[test]

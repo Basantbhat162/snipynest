@@ -20,6 +20,10 @@ _Avoid_: Glass, blur, transparency
 A setting that stops copies from being stored: an ignored app (by executable name) or an ignored window word (matched in the window title). Password managers are always ignored.
 _Avoid_: Blocklist, filter
 
+**Paste keys**:
+The key chord Quick Clipboard sends to paste, chosen by destination (app or terminal) and clip (text, image, file), unless Settings names keys for that app.
+_Avoid_: Hotkey, shortcut
+
 **Secret detection**:
 The check that skips copied text that looks like a password, key or token, before anything is stored.
 _Avoid_: Secret scanning, redaction

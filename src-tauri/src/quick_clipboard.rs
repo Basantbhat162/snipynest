@@ -2,7 +2,24 @@
 use parking_lot::Mutex;
 use tauri::{Emitter, Manager};
 use std::sync::atomic::Ordering;
-use crate::{AppState, paste::Destination};
+use crate::{AppState, paste::{Content, Destination, Keys, Plan}};
+
+/// Waits up to 1.2 s for the user to release the shortcut keys. Returns whether they did;
+/// fails when Quick Clipboard closes meanwhile.
+fn wait_for_release(current:&State,id:&str)->Result<bool,String>{
+    let deadline=std::time::Instant::now()+std::time::Duration::from_millis(1200);
+    while !crate::paste::keys_released() && std::time::Instant::now()<deadline {
+        if !current.0.lock().as_ref().is_some_and(|s|s.public.id==id){return Err("Automatic paste cancelled because Quick Clipboard closed".into());}
+        std::thread::sleep(std::time::Duration::from_millis(8));
+    }
+    Ok(crate::paste::keys_released())
+}
+
+/// A path typed into a terminal: quoted when it has spaces, as Windows Terminal does on drop.
+fn quoted_path(path:&std::path::Path)->String{
+    let text=path.display().to_string();
+    if text.contains(' '){format!("\"{text}\"")}else{text}
+}
 #[derive(Clone, serde::Serialize)]
 pub struct QuickSession { pub id:String, pub can_paste:bool, pub message:Option<String> }
 struct Session {
@@ -146,17 +163,34 @@ pub async fn paste_quick_clip(app:tauri::AppHandle,window:tauri::WebviewWindow,i
         };
         // Decode/file I/O and bounded clipboard retries never hold the native UI session lock.
         let allowed=||active.load(Ordering::SeqCst) && unsafe {windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow() as usize==popup_hwnd};
+        // The destination decides the keys, and for files or images in a terminal whether
+        // the clip or its stored path is pasted (ADR 0025).
+        let plan=match destination.filter(|_|!copy_only){
+            Some(destination)=>{
+                let clip=state.db.get_clip(&clip_id).map_err(|e|e.to_string())?.ok_or("This Clip no longer exists")?;
+                let content=match clip.clip_type{crate::storage::ClipType::Image=>Content::Image,crate::storage::ClipType::File=>Content::File,_=>Content::Text};
+                let preferences=state.preferences.read();
+                let plan=crate::paste::plan(destination.target,destination.app().as_deref(),content,preferences.terminal_images,&preferences.paste_overrides);
+                drop(preferences);
+                if let Plan::Path(_)=plan{
+                    let store=state.db.get_blob_store();
+                    let path=if content==Content::File{store.get_pdf_path(&clip.hash)}else{store.get_blob_path(&clip.hash)};
+                    if !path.exists(){return Err("The stored file is missing. Copy the Clip instead.".into());}
+                    if !crate::clipboard::win32::set_clipboard_text_if(&quoted_path(&path),allowed){return Err("The Clip could not be copied, or Quick Clipboard lost focus. Try again.".into());}
+                    let sequence=crate::clipboard::win32::last_write_sequence();
+                    return wait_for_release(&current,&id).map(|released|(id,Some(destination),sequence,released,plan.keys()));
+                }
+                plan
+            }
+            None=>Plan::Clip(Keys::CtrlV),
+        };
         if !crate::commands::copy_stored_clip_if(&state.db,&state.stager,&clip_id,allowed)? {return Err("The Clip could not be copied, or Quick Clipboard lost focus. Try again.".into());}
         let sequence=crate::clipboard::win32::last_write_sequence();
-        if copy_only {return Ok((id,destination,sequence,false));}
-        let deadline=std::time::Instant::now()+std::time::Duration::from_millis(1200);
-        while !crate::paste::keys_released() && std::time::Instant::now()<deadline {
-            if !current.0.lock().as_ref().is_some_and(|s|s.public.id==id){return Err("Automatic paste cancelled because Quick Clipboard closed".into());}
-            std::thread::sleep(std::time::Duration::from_millis(8));
-        }
-        Ok::<_,String>((id,destination,sequence,crate::paste::keys_released()))
+        if copy_only {return Ok((id,destination,sequence,false,plan.keys()));}
+        let released=wait_for_release(&current,&id)?;
+        Ok::<_,String>((id,destination,sequence,released,plan.keys()))
     }).await.map_err(|e|e.to_string())?;
-    let (id,destination,sequence,released)=match result{
+    let (id,destination,sequence,released,keys)=match result{
         Ok(value)=>value,
         Err(error)=>{if let Some(s)=app.state::<State>().0.lock().as_mut(){if s.public.id==request_id{s.claimed=false;}}return Err(error);}
     };
@@ -171,15 +205,18 @@ pub async fn paste_quick_clip(app:tauri::AppHandle,window:tauri::WebviewWindow,i
             if !handle.state::<State>().0.lock().as_ref().is_some_and(|s|s.public.id==id){return Err("Automatic paste cancelled because Quick Clipboard closed".to_string());}
             if !released || destination.is_none(){
                 if let Some(s)=handle.state::<State>().0.lock().as_mut(){s.claimed=false;}
-                return Ok(PasteResult{pasted:false,message:Some("Copied. Release the shortcut keys and paste with Ctrl+V.".into())});
+                return Ok(PasteResult{pasted:false,message:Some(format!("Copied. Release the shortcut keys and paste with {}.",keys.label()))});
             }
             let destination=destination.unwrap();
             dismiss(&handle,Some(&id))?;
-            if destination.exists(){unsafe {windows_sys::Win32::UI::WindowsAndMessaging::SetForegroundWindow(destination.hwnd as _);}}
-            let result=crate::paste::dispatch_once(&mut crate::paste::WindowsAdapter(destination),sequence);
+            let result=crate::paste::dispatch_once(&mut crate::paste::WindowsAdapter(destination),sequence,keys);
             match result{
                 Ok(())=>Ok(PasteResult{pasted:true,message:None}),
                 Err(message)=>{
+                    let message=if message==crate::paste::ELEVATED{
+                        format!("This app runs as administrator, so Windows blocks SnipyNest from pasting into it. The Clip is copied; press {}.",keys.label())
+                    }else{message.to_string()};
+                    let message=message.as_str();
                     let _=handle.emit("quick-paste-fallback",message);
                     // Show a small copy-only session so failure feedback is visible, never silently lost.
                     open(&handle,Some(message.into()))?;

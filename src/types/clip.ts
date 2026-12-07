@@ -37,6 +37,9 @@ export interface StorageStats {
   total_bytes: number;
 }
 
+export type PasteKeys = "ctrl-v" | "ctrl-shift-v" | "shift-insert" | "alt-v";
+export interface PasteOverride { app: string; text: PasteKeys; image: PasteKeys; }
+
 export interface Preferences {
   excludeTaskbar?: boolean;
   singleKeyEnabled?: boolean;
@@ -61,4 +64,6 @@ export interface Preferences {
   ignoredApps?: string[];
   ignoredTitleWords?: string[];
   secretAllowedApps?: string[];
+  terminalImages?: "alt-v" | "path";
+  pasteOverrides?: PasteOverride[];
 }

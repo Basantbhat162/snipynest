@@ -7,6 +7,7 @@ import { Dialog } from "./Dialog";
 import { ThemeChoice } from "./ThemeChoice";
 import { KeyboardSettings } from "./KeyboardSettings";
 import { PrivacySettings } from "./PrivacySettings";
+import { PasteSettings } from "./PasteSettings";
 import { checkShortcuts } from "../lib/shortcuts";
 type Page = "general" | "capture" | "privacy" | "shortcuts" | "storage";
 const pages: { id: Page; label: string; Icon: typeof Monitor }[] = [
@@ -201,6 +202,7 @@ export function HousekeepingModal({
             <label className="preference-toggle"><span>Use SnipyNest for Win+V<small>Experimental, while running. Intercepts only Win+V; turn off to restore Windows Clipboard.</small></span><input type="checkbox" role="switch" checked={draft.replaceWinV ?? false} onChange={e=>setDraft({...draft,replaceWinV:e.target.checked})}/></label>
             <button type="button" className="text-button" onClick={()=>{setDraft({...draft,snipShortcut:"Ctrl+Shift+S",historyShortcut:"Ctrl+Shift+V",quickCaptureShortcut:"Ctrl+Alt+S",quickClipboardShortcut:"Ctrl+Alt+V",replaceWinV:false});setSaved(false);}}>Reset shortcuts</button>
             </fieldset>
+            <PasteSettings draft={draft} onChange={value=>{setDraft(value);setSaved(false);}}/>
             <KeyboardSettings draft={draft} onChange={value=>{setDraft(value);setSaved(false);}} busy={busy} onBusyChange={setKeyboardBusy}/>
             <section className="settings-section" aria-label="History keys">
             <h3>History keys</h3>

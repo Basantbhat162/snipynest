@@ -210,6 +210,12 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .preference-list { display: grid; gap: 8px; margin-bottom: 4px; padding: 10px 16px; border: 1px solid var(--border); border-radius: var(--radius-m); background: var(--panel); }
 .preference-list > span { font-weight: 400; }
 .preference-list small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; line-height: 16px; }
+.paste-overrides { display: grid; gap: 8px; margin-bottom: 4px; padding: 10px 16px; border: 1px solid var(--border); border-radius: var(--radius-m); background: var(--panel); }
+.paste-overrides > small { color: var(--muted); font-size: 12px; line-height: 16px; }
+.paste-overrides ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.paste-overrides li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.paste-overrides li input { flex: 1 1 140px; min-width: 0; }
+.paste-overrides > .button { justify-self: start; }
 .preference-list textarea { width: 100%; min-height: 64px; max-height: 160px; resize: vertical; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-s); background: var(--raised); color: var(--text); }
 .preference-toggle > select, .preference-toggle > input { flex-shrink: 0; }
 .preference-toggle small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; line-height: 16px; }

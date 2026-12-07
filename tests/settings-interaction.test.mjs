@@ -35,6 +35,7 @@ function fixture(save) {
     "./ThemeChoice": { ThemeChoice: "theme-choice" },
     "./KeyboardSettings": { KeyboardSettings: "keyboard-settings" },
     "./PrivacySettings": { PrivacySettings: "privacy-settings" },
+    "./PasteSettings": { PasteSettings: "paste-settings" },
     "../lib/shortcuts": shortcuts,
   };
   const exports = {};
