@@ -357,13 +357,17 @@ kbd{font:600 11px/16px var(--font);padding:0 4px;border-radius:3px;background:va
 .proto-picker-replay{padding:0 10px;font-size:14px}
 .proto-picker[data-position="top"]{bottom:auto;top:24px}
 </style>
+<link rel="stylesheet" href="round2.css">
 </head>
 <body>
 <div class="hx" id="hx">
-  <b>SnipyNest prototype · round 1</b>
+  <b>SnipyNest prototype · round 2</b>
   <div class="seg" role="group" aria-label="Screen">
-    <button id="goClip" aria-current="true">Clipboard</button>
-    <button id="goSnip">Screen snip</button>
+    <button id="goClip" data-go="clip" aria-current="true">Clipboard</button>
+    <button id="goSnip" data-go="snip">Screen snip</button>
+    <button data-go="library">Library</button>
+    <button data-go="editor">Editor</button>
+    <button data-go="extension">Extension</button>
   </div>
   <select id="theme" aria-label="Theme"><option value="">System theme</option><option value="light">Light</option><option value="dark">Dark</option></select>
   <span id="clipTools">
@@ -372,6 +376,9 @@ kbd{font:600 11px/16px var(--font);padding:0 4px;border-radius:3px;background:va
     <button id="secretBtn">Copy an API key</button>
   </span>
   <span id="snipTools" hidden><button id="newSnip">New snip</button></span>
+  <span id="libraryTools" hidden><select id="libState" aria-label="Library state"><option value="working">With clips</option><option value="welcome">First start</option><option value="empty">Nothing copied yet</option></select></span>
+  <span id="editorTools" hidden><button id="edReset">Reset sample</button></span>
+  <span id="extensionTools" hidden><select id="extState" aria-label="Extension state"><option value="ready">Ready</option><option value="first">First full page (asks once)</option><option value="busy">Capturing</option><option value="done">Done</option><option value="offline">Desktop app closed</option><option value="blocked">Page can't be captured</option></select></span>
   <span class="note">Sample content. Uses the Windows 11 fonts and icons.</span>
 </div>
 
@@ -408,6 +415,10 @@ kbd{font:600 11px/16px var(--font);padding:0 4px;border-radius:3px;background:va
   <div class="taskbar"><span class="clock">3:42 PM</span></div>
 </main>
 
+<main class="scene" id="libraryScene" aria-label="SnipyNest Library" hidden></main>
+<main class="scene" id="editorScene" aria-label="SnipyNest editor" hidden></main>
+<main class="scene" id="extensionScene" aria-label="Browser with the SnipyNest extension" hidden></main>
+
 <nav class="proto-picker" aria-label="Prototype variants" id="picker">
   <span class="proto-picker-highlight" aria-hidden="true"></span>
   <button class="proto-picker-item" data-active aria-current="true">Native</button>
@@ -420,15 +431,15 @@ kbd{font:600 11px/16px var(--font);padding:0 4px;border-radius:3px;background:va
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const I = { search: "", pause: "", play: "", more: "", close: "", pin: "", unpin: "", copy: "", paste: "", del: "", edit: "", link: "", image: "", doc: "", page: "", code: "", table: "", mail: "", globe: "", people: "", folder: "", settings: "", shield: "", key: "", undo: "", redo: "", save: "", hide: "", highlight: "", pen: "", down: "", check: "", library: "", warn: "", info: "", note: "", box: "", arrow: "", font: "", snip: "", open: "", palette: "", text: "", select: "" };
+const I = { search: "", pause: "", play: "", more: "", close: "", pin: "", unpin: "", copy: "", paste: "", del: "", edit: "", link: "", image: "", doc: "", page: "", code: "", table: "", mail: "", globe: "", people: "", folder: "", settings: "", shield: "", key: "", undo: "", redo: "", save: "", hide: "", highlight: "", pen: "", down: "", check: "", library: "", warn: "", info: "", note: "", box: "", arrow: "", font: "", snip: "", open: "", palette: "", text: "", select: "", history: "", hamburger: "", grid: "", lock: "", keyboard: "", crop: "", ellipse: "", line: "", dropper: "", zoomin: "", zoomout: "", fit: "", up: "", dn: "", sliders: "", monitor: "", clock: "", cancel: "", refresh: "", plug: "" };
 const ic = (k, extra = "") => `<i class="ic" aria-hidden="true"${extra}>${I[k] || ""}</i>`;
 let seed = 11;
 const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
 /* ---------- synthetic screenshots, drawn once ---------- */
-function shot(kind, w = 640, h = 360) {
-  const c = document.createElement("canvas"); c.width = w; c.height = h;
-  const g = c.getContext("2d");
+function shot(kind, w = 640, h = 360, scale = 1) {
+  const c = document.createElement("canvas"); c.width = w * scale; c.height = h * scale;
+  const g = c.getContext("2d"); g.scale(scale, scale);
   const R = (x, y, ww, hh, col, r = 0) => { g.fillStyle = col; g.beginPath(); g.roundRect ? g.roundRect(x, y, ww, hh, r) : g.rect(x, y, ww, hh); g.fill(); };
   if (kind === "dash") {
     R(0, 0, w, h, "#f4f6f9"); R(0, 0, 132, h, "#1f2933");
@@ -806,9 +817,9 @@ function rowMenu(c, anchor, at) {
     ...(c.k !== "image" && c.k !== "file" ? [{ k: "plain", icon: "font", label: "Paste as plain text", keys: "Shift+Enter", run: () => paste(c, true) }] : []),
     { k: "copy", icon: "copy", label: "Copy", keys: "Ctrl+C", run: () => say("Copied. Paste it anywhere with Ctrl+V.", { icon: "check", kind: "ok" }) },
     { k: "pin", icon: c.pinned ? "unpin" : "pin", label: c.pinned ? "Unpin" : "Pin", keys: "Ctrl+P", run: () => togglePin(c) },
-    ...(c.k === "image" ? [{ k: "edit", icon: "edit", label: "Edit image", keys: "Ctrl+E", run: () => say("Opens the editor. The editor is designed in round 2.", { icon: "info" }) }, { k: "ocr", icon: "font", label: "Copy text from image", keys: "", run: () => say("Copied 42 words found in the image.", { icon: "check", kind: "ok" }) }] : []),
+    ...(c.k === "image" ? [{ k: "edit", icon: "edit", label: "Edit image", keys: "Ctrl+E", run: () => go("editor", { img: c.img }) }, { k: "ocr", icon: "font", label: "Copy text from image", keys: "", run: () => say("Copied 42 words found in the image.", { icon: "check", kind: "ok" }) }] : []),
     ...(c.k === "link" ? [{ k: "open", icon: "open", label: "Open link", keys: "Ctrl+Enter", run: () => say("Opens the link in your browser.", { icon: "open" }) }] : []),
-    { k: "lib", icon: "library", label: "Show in Library", keys: "", run: () => say("Opens the Library at this clip. The Library is designed in round 2.", { icon: "info" }) },
+    { k: "lib", icon: "library", label: "Show in Library", keys: "", run: () => go("library", { clip: c.id }) },
     "-",
     { k: "del", icon: "del", label: "Delete", keys: "Delete", danger: true, run: () => del(c) },
   ];
@@ -817,11 +828,11 @@ function rowMenu(c, anchor, at) {
 function headMenu(anchor) {
   const unpinned = CLIPS.filter((c) => !c.pinned).length;
   openMenu([
-    { k: "lib", icon: "library", label: "Open Library", keys: "Ctrl+Shift+V", run: () => say("The Library is designed in round 2.", { icon: "info" }) },
+    { k: "lib", icon: "library", label: "Open Library", keys: "Ctrl+Shift+V", run: () => go("library") },
     { k: "skip", icon: "shield", label: "Don't save the next copy", keys: "", run: () => say("The next thing you copy won't be saved.", { icon: "shield", kind: "ok" }) },
     { k: "clear", icon: "del", label: `Clear ${unpinned.toLocaleString("en-US")} unpinned clips…`, keys: "", run: () => confirmClear(unpinned) },
     "-",
-    { k: "set", icon: "settings", label: "Settings", keys: "", run: () => say("Settings are designed in round 2.", { icon: "info" }) },
+    { k: "set", icon: "settings", label: "Settings", keys: "", run: () => go("library", { settings: "clipboard" }) },
   ], anchor);
 }
 function filterMenu(anchor) {
@@ -933,7 +944,7 @@ function popupKeys(e) {
   else if (ctrl && (e.key === "k" || e.key === "K")) { e.preventDefault(); if (c) { const row = $(`#opt-${c.id}`); rowMenu(c, row || input); } }
   else if (ctrl && (e.key === "p" || e.key === "P")) { e.preventDefault(); if (c) togglePin(c); }
   else if (ctrl && (e.key === "z" || e.key === "Z") && S.undo && !S.q) { e.preventDefault(); undo(); }
-  else if (ctrl && (e.key === "e" || e.key === "E") && c?.k === "image") { e.preventDefault(); say("Opens the editor. The editor is designed in round 2.", { icon: "info" }); }
+  else if (ctrl && (e.key === "e" || e.key === "E") && c?.k === "image") { e.preventDefault(); go("editor", { img: c.img }); }
   else if (ctrl && (e.key === "c" || e.key === "C") && input.selectionStart === input.selectionEnd && c) { e.preventDefault(); say("Copied. Paste it anywhere with Ctrl+V.", { icon: "check", kind: "ok" }); }
   else if (/^[1-9]$/.test(e.key) && !ctrl && (e.altKey || !S.q)) { const t = S.list[+e.key - 1]; if (t) { e.preventDefault(); paste(t, false); } }
 }
@@ -954,7 +965,7 @@ document.addEventListener("click", (e) => {
   if (pa) {
     const c = S.list[S.active], a = pa.dataset.pact;
     if (a === "close") closePreview(); else if (a === "paste") paste(c, false); else if (a === "plain") paste(c, true); else if (a === "pin") togglePin(c); else if (a === "del") del(c);
-    else if (a === "open") say("Opens the link in your browser.", { icon: "open" }); else if (a === "edit") say("Opens the editor. The editor is designed in round 2.", { icon: "info" });
+    else if (a === "open") say("Opens the link in your browser.", { icon: "open" }); else if (a === "edit") { go("editor", { img: c.img }); return; }
     input?.focus(); return;
   }
   const rb = t.closest(".rb");
@@ -1003,23 +1014,30 @@ $("#theme").addEventListener("change", (e) => { if (e.target.value) document.doc
 $("#stateSel").addEventListener("change", (e) => { S.state = e.target.value; if (!S.open) openPopup(); refilter(); if (lb) lb.scrollTop = 0; drawRows(); drawFoot(); input?.focus(); });
 $("#blockChk").addEventListener("change", (e) => { S.blocked = e.target.checked; input?.focus(); });
 $("#secretBtn").addEventListener("click", () => { if (!S.open) openPopup(); say("1 private item wasn't saved. It looked like an API key.", { icon: "key", ms: 7000 }); input?.focus(); });
-addEventListener("resize", () => { moveHighlight(); if (S.open) { place(); drawRows(); if (S.preview) openPreview(); } if (screen === "snip") layoutSnip(); });
+addEventListener("resize", () => { moveHighlight(); if (S.open) { place(); drawRows(); if (S.preview) openPreview(); } if (screen === "snip") layoutSnip(); MODS[screen]?.resize?.(); });
 
 /* ---------- screens ---------- */
 let screen = "clip";
-function go(name) {
-  screen = name === "snip" ? "snip" : "clip";
-  $("#clipScene").hidden = screen !== "clip"; $("#snipScene").hidden = screen !== "snip";
-  $("#clipTools").hidden = screen !== "clip"; $("#snipTools").hidden = screen !== "snip";
+const SCREENS = ["clip", "snip", "library", "editor", "extension"];
+const HASH = { clip: "clipboard", snip: "snip", library: "library", editor: "editor", extension: "extension" };
+const MODS = (window.SN_SCREENS = window.SN_SCREENS || {});
+const fromHash = () => SCREENS.find((k) => "#" + HASH[k] === location.hash) || "clip";
+function go(name, arg) {
+  const prev = screen;
+  screen = SCREENS.includes(name) ? name : "clip";
+  if (prev !== screen) MODS[prev]?.leave?.();
+  for (const k of SCREENS) { $("#" + k + "Scene").hidden = k !== screen; const t = $("#" + k + "Tools"); if (t) t.hidden = k !== screen; }
   picker.hidden = screen !== "clip";
-  $("#goClip").setAttribute("aria-current", screen === "clip"); $("#goSnip").setAttribute("aria-current", screen === "snip");
-  if (screen === "clip") { endSnip(); openPopup(); requestAnimationFrame(moveHighlight); }
-  else { closePopup(false); startSnip(); }
-  if (location.hash !== "#" + (screen === "clip" ? "clipboard" : "snip")) history.replaceState(null, "", "#" + (screen === "clip" ? "clipboard" : "snip"));
+  $$(".hx [data-go]").forEach((b) => b.setAttribute("aria-current", b.dataset.go === screen));
+  if (screen !== "snip") endSnip();
+  if (screen !== "clip") closePopup(false);
+  if (screen === "clip") { openPopup(); requestAnimationFrame(moveHighlight); }
+  else if (screen === "snip") startSnip();
+  else MODS[screen]?.enter?.(arg);
+  if (location.hash !== "#" + HASH[screen]) history.replaceState(null, "", "#" + HASH[screen]);
 }
-$("#goClip").addEventListener("click", () => go("clip"));
-$("#goSnip").addEventListener("click", () => go("snip"));
-addEventListener("hashchange", () => go(location.hash === "#snip" ? "snip" : "clip"));
+$$(".hx [data-go]").forEach((b) => b.addEventListener("click", () => go(b.dataset.go)));
+addEventListener("hashchange", () => go(fromHash()));
 
 /* ---------- screen snip ---------- */
 const SN = { on: false, sel: null, pick: null, drag: null, tool: null, color: "#e5352b", width: 4, marks: [], redo: [], step: 1, loupe: true, toastTimer: 0 };
@@ -1253,7 +1271,7 @@ function snipAction(a) {
   else if (a === "redo") { const m = SN.redo.pop(); if (m) { SN.marks.push(m); if (m.t === "step") SN.step++; drawSel(); } }
   else if (a === "close") { endSnip(); }
   else if (a === "copy" || a === "save") { const sel = { ...SN.sel }, marks = marksSvg(); endSnip(); showToast(sel, marks, a); }
-  else if (a === "edit") { const sel = { ...SN.sel }, marks = marksSvg(); endSnip(); showToast(sel, marks, "edit"); }
+  else if (a === "edit") { endSnip(); go("editor", { img: "dash" }); }
   else if (a === "color") openPalette($('[data-tbact="color"]', so));
 }
 document.addEventListener("click", (e) => {
@@ -1297,7 +1315,7 @@ function showToast(sel, marks, kind) {
   t.innerHTML = `<div class="thumb" draggable="true" title="Drag into any app"><div style="width:${sel.w * sc}px;height:${sel.h * sc}px"><div></div><svg viewBox="0 0 ${sel.w} ${sel.h}" width="${sel.w}" height="${sel.h}" style="transform:scale(${sc})">${marks}</svg></div></div>
     <div class="tt">${ic(kind === "save" ? "save" : "check")}<div><b>${title}</b><small>${sub}</small></div><button class="ib" type="button" data-toast="close" aria-label="Dismiss" title="Dismiss">${ic("close")}</button></div>
     <div class="ta"><button class="btn" type="button" data-toast="edit">${ic("edit")}Edit</button><button class="btn" type="button" data-toast="file">${ic("save")}Save as…</button></div>
-    ${kind === "edit" ? `<p class="note">The editor window is designed in round 2. The capture is copied.</p>` : ""}`;
+`;
   $("#snipScene").appendChild(t);
   const holder = $(".thumb>div>div", t), cl = $("#shipWin").cloneNode(true);
   cl.removeAttribute("id"); $$("[id]", cl).forEach((n) => n.removeAttribute("id"));
@@ -1314,7 +1332,8 @@ function showToast(sel, marks, kind) {
   t.addEventListener("click", (e) => {
     const b = e.target.closest("[data-toast]"); if (!b) return;
     if (b.dataset.toast === "close") t.remove();
-    else { const n = $(".note", t) || Object.assign(document.createElement("p"), { className: "note" }); n.textContent = b.dataset.toast === "edit" ? "The editor window is designed in round 2." : "Saving to a file is designed in round 2."; t.appendChild(n); }
+    else if (b.dataset.toast === "edit") { t.remove(); go("editor", { img: "dash" }); }
+    else { const n = $(".note", t) || Object.assign(document.createElement("p"), { className: "note" }); n.textContent = "Opens the Windows Save dialog, with PNG, JPG and PDF."; t.appendChild(n); }
   });
   if (kind !== "edit") arm();
 }
@@ -1325,6 +1344,7 @@ document.addEventListener("keydown", (e) => {
   const ctrl = e.ctrlKey || e.metaKey;
   if (ctrl && e.shiftKey && (e.key === "S" || e.key === "s")) { e.preventDefault(); if (screen !== "snip") go("snip"); else startSnip(); return; }
   if (screen === "snip") { snipKeys(e); return; }
+  if (screen !== "clip") { MODS[screen]?.keys?.(e); return; }
   if (e.altKey && (e.key === "v" || e.key === "V")) { e.preventDefault(); S.open ? closePopup(true) : openPopup(); return; }
   if (pop && chipKeys(e)) return;
   if (pop && pop.contains(e.target) || (pop && e.target === document.body)) { popupKeys(e); if (e.defaultPrevented) return; }
@@ -1342,11 +1362,14 @@ new ResizeObserver(() => { document.documentElement.style.setProperty("--hx", $(
 initCaret();
 S.v = Math.max(0, Math.min(VARIANTS.length - 1, (parseInt(new URLSearchParams(location.search).get("v"), 10) || 1) - 1));
 items.forEach((el, j) => { el.toggleAttribute("data-active", j === S.v); if (j === S.v) el.setAttribute("aria-current", "true"); else el.removeAttribute("aria-current"); });
-go(location.hash === "#snip" ? "snip" : "clip");
-moveHighlight();
-requestAnimationFrame(() => requestAnimationFrame(() => picker.setAttribute("data-ready", "")));
-window.__proto = { S, SN, CLIPS: () => CLIPS, openPopup, closePopup, setFilter, setVariant, go, startSnip };
+window.SN_SHARED = { $, $$, esc, ic, I, shot, shotOf, ago, detail, oneLine, tableHtml, APP, clips: () => CLIPS, setClips: (list) => { CLIPS = list; }, go, screen: () => screen };
+window.__proto = { S, SN, CLIPS: () => CLIPS, openPopup, closePopup, setFilter, setVariant, go, startSnip, mods: MODS };
+const boot = () => { go(fromHash()); moveHighlight(); requestAnimationFrame(() => requestAnimationFrame(() => picker.setAttribute("data-ready", ""))); };
+if (document.readyState === "loading") addEventListener("DOMContentLoaded", boot); else boot();
 }
 </script>
+<script defer src="library.js"></script>
+<script defer src="editor.js"></script>
+<script defer src="extension.js"></script>
 </body>
 </html>

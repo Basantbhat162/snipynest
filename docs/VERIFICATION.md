@@ -1,3 +1,19 @@
+# Verification: redesign Phase 1 prototype, round 2, December 8, 2026
+
+- **What changed:** the design prototype (`design/prototype/`, not app code) gained the Library with Settings, the Editor and the browser extension popup. The snip preview's Edit button and the clipboard's Edit, Library and Settings items now open those screens.
+- **Checks in headless Edge** (`node design/prototype/check.mjs`, every group in a fresh browser):
+  - Library, Settings, Editor and extension at 390, 1366, 1440 (dark), 1920 px, 150% scale and 1366 dark: no page overflow, nothing off-screen or clipped, no text below WCAG AA contrast (lowest 4.64).
+  - Library keyboard: one Tab stop for the whole list; arrows, Space to select, Delete to Trash, Ctrl+Z restores with focus kept; End reaches row 1,000; settings tabs move with the arrow keys.
+  - Editor text, at 1366 and 390 px: click types in place; the label drags while the Text tool is on; double-click edits it again; the corner handle resizes it; three Ctrl+Z steps return it to where it was typed.
+  - Extension at 1366 and 390 px: ready, first-run permission explainer, capturing with Cancel, done, Esc closes and returns focus, desktop app closed, protected page, and Area drag. No page errors.
+  - Forced colours and reduced motion for the three new screens: selection outlines show, nothing animates.
+  - CPU slowed 4x: editor box drag and pen had no frame over 34 ms. Library scroll through 1,000 clips had 4 to 8 of 160 frames over 34 ms (worst 67 ms); typing a search had one long task of 104 to 129 ms; grid scroll had at most 3 slow frames.
+  - The round 1 checks still pass (clipboard layout, keyboard, row-menu regression, states, reduced motion, forced colours, snip).
+- **Chrome:** the round 2 layout, Library keyboard, editor text and extension groups also passed in Chrome.
+- **Not checked:** Brave, Firefox, Narrator, touch, real mixed-DPI monitors, and the real app (nothing in `src/` changed). The multi-monitor snip is not mocked in the prototype; it is built and measured on the owner's three monitors in Phase 6. In one long run the Library speed group timed out once in headless Edge; it passed in three separate runs.
+
+## Earlier verification
+
 # Verification: redesign Phase 0 baseline, December 7, 2026
 
 - **Memory, installed 2.0.0 (release build at idle in the tray):** `scripts/measure-memory.ps1` sampled the app and all its child processes for 10 seconds: 9 processes (8 WebView2), **304.4 MiB private memory**, 617.1 MiB summed working sets (shared pages are counted more than once), and no measurable CPU time over the window. History had been opened earlier in that session, so this is not a cold-start figure. The redesign budget is 120 MiB private at idle.

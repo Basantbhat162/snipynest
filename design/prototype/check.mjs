@@ -2,7 +2,7 @@
 // Runs the design prototype in a real Chromium browser (Edge, Chrome or Brave) and checks it:
 // layout at fixed widths and display scales, keyboard flows, contrast, forced colours,
 // and smoothness with the CPU slowed 4x. Screenshots and a JSON report go to --out.
-// Usage: node design/prototype/check.mjs --out <folder> [--browser <path to msedge.exe>]
+// Usage: node design/prototype/check.mjs --out <folder> [--browser <path to msedge.exe>] [--only group,group]
 import { spawn } from "node:child_process";
 import { mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
@@ -13,14 +13,30 @@ const args = Object.fromEntries(process.argv.slice(2).reduce((a, v, i, all) => (
 const browser = args.browser || "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
 const out = resolve(args.out || "prototype-check");
 mkdirSync(out, { recursive: true });
+// With no --only, each group runs in its own fresh browser: one long headless session
+// sometimes stops painting after many pages, which makes later steps time out.
+const GROUPS = ["layout", "keyboard", "menu", "states", "motion", "perf", "forced", "snip", "r2layout", "libkeys", "edtext", "edperf", "libperf", "ext", "r2special"];
+if (!args.only) {
+  const { readFileSync, existsSync } = await import("node:fs");
+  const merged = { runs: [], failed: [] };
+  for (const g of GROUPS) {
+    const code = await new Promise((res) => spawn(process.execPath, [fileURLToPath(import.meta.url), ...process.argv.slice(2), "--only", g, "--report", `report-${g}.json`], { stdio: "inherit" }).on("exit", res));
+    const f = join(out, `report-${g}.json`);
+    if (existsSync(f)) { const r = JSON.parse(readFileSync(f, "utf8")); Object.assign(merged, { page: r.page, browser: r.browser }); merged.runs.push(...r.runs); rmSync(f); }
+    if (code) merged.failed.push(g);
+  }
+  writeFileSync(join(out, "report.json"), JSON.stringify(merged, null, 2));
+  if (merged.failed.length) { console.error("Failed groups:", merged.failed.join(", ")); process.exitCode = 1; }
+  process.exit();
+}
 const page = pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), "index.html")).href;
 const port = 9300 + Math.floor(Math.random() * 400);
 const profile = join(tmpdir(), "snipynest-proto-" + port);
-const proc = spawn(browser, ["--headless=new", "--disable-gpu", "--hide-scrollbars", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "about:blank"], { stdio: "ignore" });
+const proc = spawn(browser, ["--headless=new", "--disable-gpu", "--hide-scrollbars", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-renderer-backgrounding", "--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows", "about:blank"], { stdio: "ignore" });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let ws, nextId = 1;
-const pending = new Map(), waiters = [];
+const pending = new Map(), waiters = [], pageErrors = [];
 async function connect() {
   for (let i = 0; i < 50; i++) {
     try {
@@ -35,6 +51,7 @@ async function connect() {
   ws.onmessage = (m) => {
     const msg = JSON.parse(m.data);
     if (msg.id && pending.has(msg.id)) { const { res, rej } = pending.get(msg.id); pending.delete(msg.id); msg.error ? rej(new Error(msg.error.message)) : res(msg.result); }
+    else if (msg.method === "Runtime.exceptionThrown") pageErrors.push(msg.params.exceptionDetails?.exception?.description?.split("\n")[0] || msg.params.exceptionDetails?.text);
     else if (msg.method) for (const w of [...waiters]) if (w.method === msg.method) { waiters.splice(waiters.indexOf(w), 1); w.res(msg.params); }
   };
 }
@@ -47,10 +64,10 @@ async function js(expr) {
   if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
   return r.result.value;
 }
-const VK = { Backspace: 8, Enter: 13, Escape: 27, Tab: 9, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Delete: 46, PageDown: 34, k: 75, z: 90, p: 80, c: 67, a: 65, b: 66 };
+const VK = { " ": 32, End: 35, Home: 36, Backspace: 8, Enter: 13, Escape: 27, Tab: 9, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Delete: 46, PageDown: 34, k: 75, z: 90, p: 80, c: 67, a: 65, b: 66 };
 async function key(k, mods = 0, text) {
   const vk = VK[k] ?? (k.length === 1 ? k.toUpperCase().charCodeAt(0) : 0);
-  const base = { key: k, code: k.length === 1 ? (/\d/.test(k) ? "Digit" + k : "Key" + k.toUpperCase()) : k, windowsVirtualKeyCode: vk, modifiers: mods };
+  const base = { key: k, code: k === " " ? "Space" : k.length === 1 ? (/\d/.test(k) ? "Digit" + k : "Key" + k.toUpperCase()) : k, windowsVirtualKeyCode: vk, modifiers: mods };
   await cdp("Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", ...base, ...(text ? { text } : {}) });
   await cdp("Input.dispatchKeyEvent", { type: "keyUp", ...base });
   await sleep(30);
@@ -76,13 +93,13 @@ const PROBES = String.raw`
 window.__probe = {
   overflow() {
     const d = document.documentElement, bad = [];
-    for (const sel of [".pop", ".prev", ".menu", ".tb", ".toast", ".loupe", ".hint"]) for (const el of document.querySelectorAll(sel)) {
+    for (const sel of [".pop", ".prev", ".menu", ".tb", ".toast", ".loupe", ".hint", ".appwin", ".browser", ".xpop", ".selbar", ".toastmsg", ".lprev", ".pagepick .hint"]) for (const el of document.querySelectorAll(sel)) {
       if (el.hidden || getComputedStyle(el).display === "none") continue;
       const r = el.getBoundingClientRect();
       if (r.left < -0.5 || r.top < -0.5 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5) bad.push(sel + " " + [r.left, r.top, r.right, r.bottom].map(Math.round).join(","));
     }
     const clipped = [];
-    for (const el of document.querySelectorAll(".pop .chip, .pop .search, .foot, .tb button, .prev footer .btn")) {
+    for (const el of document.querySelectorAll(".pop .chip, .pop .search, .foot, .tb button, .prev footer .btn, .appwin .btn, .appwin .navi, .pivot button, .xpop .btn, .xpop .xact, .ctx .segt button, .lhead h1, .edbar .title")) {
       if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== "auto") clipped.push((el.className || el.tagName) + ":" + (el.textContent || "").trim().slice(0, 24));
     }
     return { pageScroll: d.scrollWidth > innerWidth + 1, offscreen: bad, clipped };
@@ -129,6 +146,200 @@ window.__probe = {
     return { frames: f.length, over34ms: slow.length, worstFrame: Math.round(Math.max(0, ...f)), longTasks: this.long.length, worstLongTask: Math.round(Math.max(0, ...this.long)) };
   },
 };`;
+
+
+// Round 2: Library, Settings, Editor, Extension ------------------------------
+const R2 = {
+  library: { hash: "#library", scope: ".appwin" },
+  settings: { hash: "#library", scope: ".appwin", prep: `__proto.go("library", { settings: "privacy" })` },
+  editor: { hash: "#editor", scope: ".edbar, .ctx, .rail" },
+  extension: { hash: "#extension", scope: ".xpop" },
+};
+async function r2Layout(label, cfg, name) {
+  const s = R2[name];
+  await setup(cfg);
+  await open("", s.hash);
+  await js(PROBES);
+  if (s.prep) await js(s.prep);
+  await sleep(250);
+  const layout = await js(`__probe.overflow()`);
+  const contrast = await js(`__probe.contrast(${JSON.stringify(s.scope)})`);
+  const focus = await js(`__probe.focusDesc()`);
+  log({ test: "round 2 layout", screen: name, label, focus, layout, contrast, shot: await shot(`r2-${name}-${label}`) });
+}
+async function libKeyboard(cfg) {
+  await setup(cfg);
+  await open("", "#library");
+  await js(PROBES);
+  const st = async (name) => ({ name, ...(await js(`({ focus: __probe.focusDesc(), active: __proto.mods.library.state.active, tabStops: document.querySelectorAll("#lbody [data-i][tabindex='0']").length, rows: document.querySelectorAll("#lbody [data-i]").length, count: document.querySelector("#lcount")?.textContent, checked: __proto.mods.library.state.checked.size, toast: document.querySelector(".toastmsg")?.textContent.trim() || null, preview: document.querySelector("#lprev header b")?.textContent || null })`)) });
+  const steps = [await st("open")];
+  await key("ArrowDown"); await key("ArrowDown"); await key("ArrowDown"); steps.push(await st("down x3"));
+  await key(" ", 0, " "); await key("ArrowDown"); await key(" ", 0, " "); steps.push(await st("space-check two"));
+  await key("Delete"); await sleep(60); steps.push(await st("delete checked"));
+  await key("z", CTRL); await sleep(60); steps.push(await st("undo"));
+  await key("End"); steps.push(await st("end"));
+  await key("Home"); steps.push(await st("home"));
+  const tabs = [];
+  await js(`document.querySelector("#lq").focus()`);
+  for (let i = 0; i < 5; i++) { await key("Tab"); tabs.push(await js("__probe.focusDesc()")); }
+  await js(`__proto.go("library", { settings: "general" })`);
+  await sleep(60);
+  await key("ArrowRight"); await key("ArrowRight");
+  steps.push({ name: "settings tabs ->->", focus: await js("__probe.focusDesc()"), panel: await js(`document.querySelector("#spanel h2")?.textContent`) });
+  await key("Escape");
+  log({ test: "library keyboard", steps, tabOrder: tabs, errors: pageErrors.splice(0) });
+}
+async function center(sel) { return js(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`); }
+async function drag(x0, y0, x1, y1, steps = 12) {
+  await mouse("mouseMoved", x0, y0); await mouse("mousePressed", x0, y0, 1);
+  for (let i = 1; i <= steps; i++) { await mouse("mouseMoved", x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps, 1); }
+  await mouse("mouseReleased", x1, y1);
+}
+async function editorText(cfg) {
+  await setup(cfg);
+  await open("", "#editor");
+  await js(PROBES);
+  await sleep(300);
+  const E = `__proto.mods.editor.state`;
+  const texts = () => js(`${E}.objs.filter(o => o.t === "text").map(o => ({ id: o.id, x: Math.round(o.x), y: Math.round(o.y), text: o.text, size: Math.round(o.size) }))`);
+  const out = { start: await texts() };
+  await key("t", 0, "t");
+  out.toolAfterT = await js(`${E}.tool`);
+  const wr = await js(`(() => { const r = document.querySelector("#edWrap").getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()`);
+  const px = wr[0] + wr[2] * 0.3, py = wr[1] + wr[3] * 0.7;
+  await mouse("mouseMoved", px, py); await mouse("mousePressed", px, py, 1); await mouse("mouseReleased", px, py);
+  await sleep(60);
+  out.editingAfterClick = await js(`${E}.editing != null && document.activeElement?.classList.contains("tobj")`);
+  await cdp("Input.insertText", { text: "Hello there" });
+  await key("Escape"); await sleep(60);
+  const made = (await texts()).find((t) => t.text === "Hello there");
+  out.typedInPlace = !!made;
+  if (!made) { out.texts = await texts(); out.errors = pageErrors.splice(0); log({ test: "editor text and objects", label: cfg.label, ...out }); return; }
+  out.toolStillText = await js(`${E}.tool`);
+  // Drag the new label while the Text tool is still on.
+  const [cx, cy] = await center(`[data-tid="${made?.id}"]`);
+  await drag(cx, cy, cx + 120, cy - 60);
+  await sleep(60);
+  const moved = (await texts()).find((t) => t.id === made?.id);
+  out.dragWithTextTool = { from: [made?.x, made?.y], to: [moved?.x, moved?.y], stillEditing: await js(`${E}.editing`) };
+  // Double-click to edit again.
+  const [dx, dy] = await center(`[data-tid="${made?.id}"]`);
+  await cdp("Input.dispatchMouseEvent", { type: "mousePressed", x: dx, y: dy, button: "left", buttons: 1, clickCount: 1 });
+  await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x: dx, y: dy, button: "left", clickCount: 1 });
+  await cdp("Input.dispatchMouseEvent", { type: "mousePressed", x: dx, y: dy, button: "left", buttons: 1, clickCount: 2 });
+  await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x: dx, y: dy, button: "left", clickCount: 2 });
+  await sleep(60);
+  out.reEditOnDoubleClick = await js(`${E}.editing === ${made?.id}`);
+  await cdp("Input.insertText", { text: "!" });
+  await key("Escape"); await sleep(40);
+  out.afterReEdit = (await texts()).find((t) => t.id === made?.id)?.text;
+  out.shotEditing = await shot(`r2-editor-text-${cfg.label}`);
+  // Resize the label with its corner handle (Select tool).
+  await key("v", 0, "v");
+  const [hx, hy] = await center(`[data-tid="${made?.id}"]`);
+  await mouse("mouseMoved", hx, hy); await mouse("mousePressed", hx, hy, 1); await mouse("mouseReleased", hx, hy);
+  await sleep(40);
+  const se = await center(`.hd[data-h="se"]`);
+  await drag(se[0], se[1], se[0] + 80, se[1] + 20);
+  out.resizedSize = (await texts()).find((t) => t.id === made?.id)?.size;
+  // Undo walks back resize, re-edit, move.
+  await js(`document.querySelector("#edCv").focus()`);
+  await key("z", CTRL); await key("z", CTRL); await key("z", CTRL);
+  out.afterThreeUndos = (await texts()).find((t) => t.id === made?.id);
+  // Draw a box and check snapping guides appear while dragging near the centre.
+  await key("b", 0, "b");
+  await drag(wr[0] + wr[2] * 0.1, wr[1] + wr[3] * 0.1, wr[0] + wr[2] * 0.25, wr[1] + wr[3] * 0.3);
+  out.boxCount = await js(`${E}.objs.filter(o => o.t === "box").length`);
+  out.errors = pageErrors.splice(0);
+  log({ test: "editor text and objects", label: cfg.label, ...out });
+}
+async function editorPerf(cfg) {
+  await setup({ ...cfg, cpu: 4 });
+  await open("", "#editor");
+  await js(PROBES);
+  await sleep(400);
+  await key("v", 0, "v");
+  const box = await js(`(() => { const o = __proto.mods.editor.state.objs.find(o => o.t === "box"); const r = document.querySelector("#edWrap").getBoundingClientRect(), z = __proto.mods.editor.state.z; return [r.left + (o.x + 2) * z, r.top + (o.y + o.h / 2) * z]; })()`);
+  await js(`__probe.perfStart()`);
+  await drag(box[0], box[1], box[0] + 260, box[1] + 140, 60);
+  const dragBox = await js(`__probe.perfStop()`);
+  await key("p", 0, "p");
+  await js(`__probe.perfStart()`);
+  await drag(box[0] - 100, box[1] + 80, box[0] + 300, box[1] + 160, 80);
+  const pen = await js(`__probe.perfStop()`);
+  log({ test: "editor smoothness, CPU 4x", label: cfg.label, dragBox, pen, errors: pageErrors.splice(0) });
+}
+async function libPerf(cfg) {
+  await setup({ ...cfg, cpu: 4 });
+  await open("", "#library");
+  await js(PROBES);
+  await js(`__probe.perfStart()`);
+  await js(`new Promise((res) => { const sc = document.querySelector("#lscroll"); let n = 0; const step = () => { sc.scrollTop += 160; if (++n < 160) requestAnimationFrame(step); else res(); }; requestAnimationFrame(step); setTimeout(() => res("frames stalled at step " + n), 20000); })`);
+  const scroll = await js(`__probe.perfStop()`);
+  const rendered = await js(`document.querySelectorAll("#lbody [data-i]").length`);
+  await js(`document.querySelector("#lscroll").scrollTop = 0; document.querySelector("#lq").focus()`);
+  await js(`__probe.perfStart()`);
+  for (const ch of "parcel") { await cdp("Input.insertText", { text: ch }); await sleep(60); }
+  const typing = await js(`__probe.perfStop()`);
+  // A fresh page for each part: headless Edge at CPU 4x sometimes stops delivering frames late in a long run.
+  await open("", "#library"); await js(PROBES);
+  await js(`__probe.perfStart()`);
+  await js(`(async () => { for (const id of ["image","text","link","pinned","recent"]) { document.querySelector('[data-view="' + id + '"]').click(); await new Promise(r => setTimeout(r, 120)); } })()`);
+  const views = await js(`__probe.perfStop()`);
+  await open("", "#library"); await js(PROBES);
+  await js(`document.querySelector('[data-mode="grid"]').click()`);
+  await js(`__probe.perfStart()`);
+  await js(`new Promise((res) => { const sc = document.querySelector("#lscroll"); let n = 0; const step = () => { sc.scrollTop += 160; if (++n < 80) requestAnimationFrame(step); else res(); }; requestAnimationFrame(step); setTimeout(() => res("frames stalled at step " + n), 20000); })`);
+  const gridScroll = await js(`__probe.perfStop()`);
+  log({ test: "library smoothness, CPU 4x", label: cfg.label, scroll, rowsRenderedAfterScroll: rendered, typing, views, gridScroll, errors: pageErrors.splice(0) });
+}
+async function extFlow(label, cfg) {
+  await setup(cfg);
+  await open("", "#extension");
+  await js(PROBES);
+  await sleep(200);
+  const shots = [await shot(`r2-ext-ready-${label}`)];
+  const stateOf = () => js(`({ state: __proto.mods.extension.state.state, open: !document.querySelector("#xPop").hidden, focus: __probe.focusDesc(), layout: __probe.overflow() })`);
+  const steps = [{ name: "ready", ...(await stateOf()) }];
+  await js(`(() => { const s = document.querySelector("#extState"); s.value = "first"; s.dispatchEvent(new Event("change")); })()`);
+  await js(`document.querySelector('[data-x="full"]').click()`);
+  await sleep(60);
+  steps.push({ name: "first full page", ...(await stateOf()) }); shots.push(await shot(`r2-ext-first-${label}`));
+  await js(`document.querySelector('[data-x="allow"]').click()`);
+  await sleep(700);
+  steps.push({ name: "capturing", ...(await stateOf()) }); shots.push(await shot(`r2-ext-busy-${label}`));
+  await sleep(2000);
+  steps.push({ name: "done", ...(await stateOf()) }); shots.push(await shot(`r2-ext-done-${label}`));
+  await key("Escape");
+  steps.push({ name: "escape", ...(await stateOf()) });
+  for (const st of ["offline", "blocked"]) {
+    await js(`(() => { const s = document.querySelector("#extState"); s.value = "${st}"; s.dispatchEvent(new Event("change")); })()`);
+    await sleep(80);
+    steps.push({ name: st, ...(await stateOf()), contrast: await js(`__probe.contrast(".xpop")`) }); shots.push(await shot(`r2-ext-${st}-${label}`));
+  }
+  // Area on the page.
+  await js(`(() => { const s = document.querySelector("#extState"); s.value = "ready"; s.dispatchEvent(new Event("change")); document.querySelector(".xmore").open = true; })()`);
+  await js(`document.querySelector('[data-x="area"]').click()`);
+  await sleep(60);
+  const site = await js(`(() => { const r = document.querySelector("#site").getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()`);
+  shots.push(await shot(`r2-ext-area-${label}`));
+  await drag(site[0] + site[2] * 0.2, site[1] + site[3] * 0.3, site[0] + site[2] * 0.6, site[1] + site[3] * 0.7);
+  await sleep(60);
+  steps.push({ name: "area dragged", ...(await stateOf()) });
+  log({ test: "extension flow", label, steps, shots, errors: pageErrors.splice(0) });
+}
+async function r2Special(cfg) {
+  const res = [];
+  for (const [name, forcedOn, motion] of [["forced", true, "no-preference"], ["motion", false, "reduce"]]) {
+    await setup({ ...cfg, forced: forcedOn, motion });
+    for (const s of ["library", "editor", "extension"]) {
+      await open("", R2[s].hash); await js(PROBES); await sleep(200);
+      if (s === "library") await js(`document.querySelectorAll("#lbody [data-i] .cb")[1]?.click()`);
+      res.push({ mode: name, screen: s, focus: await js("__probe.focusDesc()"), anims: await js(`document.getAnimations().filter(a => a.playState === "running").map(a => a.animationName || a.transitionProperty || "anim").slice(0, 6)`), shot: await shot(`r2-${name}-${s}`) });
+    }
+  }
+  log({ test: "round 2 forced colours and reduced motion", res, errors: pageErrors.splice(0) });
+}
 
 // Scenarios -----------------------------------------------------------------
 const report = { page, browser, runs: [] };
@@ -183,7 +394,7 @@ async function clipPerf(cfg) {
   await js(`(async () => { for (const id of ["text","image","link","file","pinned","all"]) { document.querySelector('.chip[data-f="' + id + '"]').click(); await new Promise(r => setTimeout(r, 120)); } })()`);
   const filters = await js(`__probe.perfStop()`);
   await js(`__probe.perfStart()`);
-  await js(`new Promise((res) => { const lb = document.querySelector("#lb"); let n = 0; const step = () => { lb.scrollTop += 140; if (++n < 140) requestAnimationFrame(step); else res(); }; requestAnimationFrame(step); })`);
+  await js(`new Promise((res) => { const lb = document.querySelector("#lb"); let n = 0; const step = () => { lb.scrollTop += 140; if (++n < 140) requestAnimationFrame(step); else res(); }; requestAnimationFrame(step); setTimeout(() => res("frames stalled at step " + n), 20000); })`);
   const scroll = await js(`__probe.perfStop()`);
   await js(`document.querySelector("#lb").scrollTop = 0; document.querySelector("#q").focus()`);
   await js(`__probe.perfStart()`);
@@ -197,16 +408,16 @@ async function snipFlow(label, cfg, perf = false) {
   await open("", "#snip");
   await js(PROBES);
   if (perf) await js(`__probe.perfStart()`);
-  const W = cfg.w, H = cfg.h;
+  const W = cfg.w, H = cfg.h, T0 = Date.now(), mark = (m) => args.trace && console.error("snip", label, m, Date.now() - T0, "ms");
   for (let i = 0; i < 40; i++) await mouse("mouseMoved", 60 + i * (W - 120) / 40, 120 + (i % 10) * 20);
   await mouse("mouseMoved", Math.round(W * 0.45), Math.round(H * 0.42));
-  await sleep(60);
+  await sleep(60); mark("hovered");
   const pickShot = perf ? null : await shot(`snip-${label}-1-hover`);
   const x0 = Math.round(W * 0.3), y0 = Math.round(H * 0.25), x1 = Math.round(W * 0.72), y1 = Math.round(H * 0.62);
   await mouse("mousePressed", x0, y0, 1);
   for (let i = 1; i <= 20; i++) await mouse("mouseMoved", x0 + (x1 - x0) * i / 20, y0 + (y1 - y0) * i / 20, 1);
   await mouse("mouseReleased", x1, y1);
-  await sleep(80);
+  await sleep(80); mark("selected");
   await key("a");
   const ax = Math.round(W * 0.4), ay = Math.round(H * 0.32);
   await mouse("mousePressed", ax, ay, 1);
@@ -217,8 +428,8 @@ async function snipFlow(label, cfg, perf = false) {
   await sleep(80);
   const selState = await js(`({ toolbar: !!document.querySelector(".tb"), marks: __proto.SN.marks.length, layout: __probe.overflow(), contrast: __probe.contrast(".tb") })`);
   const selShot = perf ? null : await shot(`snip-${label}-2-selected`);
-  await key("Enter");
-  await sleep(250);
+  mark("marked"); await key("Enter");
+  await sleep(250); mark("entered");
   const toast = await js(`({ toast: !!document.querySelector(".toast"), overlay: !!document.querySelector(".so"), layout: __probe.overflow(), contrast: __probe.contrast(".toast") })`);
   const toastShot = perf ? null : await shot(`snip-${label}-3-toast`);
   const smooth = perf ? await js(`__probe.perfStop()`) : undefined;
@@ -312,7 +523,7 @@ try {
     { label: "1440", w: 1440, h: 900, scheme: "dark" },
     { label: "1920", w: 1920, h: 1080 },
   ];
-  // --only layout,keyboard,menu,states,motion,perf,forced,snip runs a subset.
+  // --only layout,keyboard,menu,states,motion,perf,forced,snip,r2layout,libkeys,edtext,r2perf,ext,r2special runs a subset.
   const only = args.only ? new Set(args.only.split(",")) : null;
   const want = (group) => !only || only.has(group);
   if (want("layout")) {
@@ -326,12 +537,22 @@ try {
   if (want("motion")) await reducedMotion({ w: 1366, h: 768 });
   if (want("perf")) await clipPerf({ label: "1366", w: 1366, h: 768 });
   if (want("forced")) await forced({ w: 1366, h: 768 });
-  if (want("snip")) { for (const s of sizes) await snipFlow(s.label + (s.scheme === "dark" ? "-dark" : ""), s); await snipFlow("1366-perf", { w: 1366, h: 768 }, true); }
+  const r2sizes = [...sizes, { label: "1366-scale150", w: 1366, h: 768, dpr: 1.5 }, { label: "1366-dark", w: 1366, h: 768, scheme: "dark" }];
+  if (want("r2layout")) for (const s of r2sizes) for (const name of Object.keys(R2)) await r2Layout(s.label + (s.scheme === "dark" && !s.label.endsWith("dark") ? "-dark" : ""), s, name);
+  if (want("libkeys")) await libKeyboard({ w: 1366, h: 768 });
+  if (want("edtext")) { await editorText({ label: "1366", w: 1366, h: 768 }); await editorText({ label: "390", w: 390, h: 844 }); }
+  if (want("r2perf") || want("edperf")) await editorPerf({ label: "1366", w: 1366, h: 768 });
+  if (want("r2perf") || want("libperf")) await libPerf({ label: "1366", w: 1366, h: 768 });
+  if (want("ext")) { await extFlow("1366", { w: 1366, h: 768 }); await extFlow("390", { w: 390, h: 844 }); }
+  if (want("r2special")) await r2Special({ w: 1366, h: 768 });
+  if (pageErrors.length) log({ test: "page errors", errors: pageErrors.splice(0) });
+  if (want("snip")) { for (const s of sizes) await snipFlow(s.label + (s.scheme === "dark" ? "-dark" : ""), s); }
+  if (want("snip") || want("snipperf")) await snipFlow("1366-perf", { w: 1366, h: 768 }, true);
 } catch (e) {
   console.error(e);
   process.exitCode = 1;
 } finally {
-  try { writeFileSync(join(out, "report.json"), JSON.stringify(report, null, 2)); } catch {}
+  try { writeFileSync(join(out, args.report || "report.json"), JSON.stringify(report, null, 2)); } catch {}
   try { ws?.close(); } catch {}
   proc.kill();
   await sleep(300);
