@@ -1,3 +1,20 @@
+# Verification — SnipyNest 2.0 accessibility and display-scale pass, December 7, 2026
+
+- **Contrast:** a new test (`tests/contrast.test.mjs`) reads `tokens.css` and `extension/popup.css` and requires 4.5:1 in light and dark for:
+  - text and muted text on the surface, panel and raised fills;
+  - accent on panel, surface and accent surface;
+  - on-accent on accent;
+  - danger on panel and danger surface;
+  - success and warning on panel.
+  - It also requires the Companion neutrals and accent to match the desktop. All pairs pass.
+- **Labels:** a source scan found no icon-only `<button>` without an `aria-label` in `src/`.
+- **Hidden controls:** selection boxes, Pin and Quick Clipboard row actions are hidden with opacity, not `display`, so they stay focusable and appear on `:focus-within`.
+- **Display scale:** the editor preview used to cap its backing store at 2×, so it was blurry at 250% and 300%. It now uses the real scale, bounded to 4096 × 4096 backing pixels (`src/lib/pixelRatio.ts`). A `matchMedia` resolution listener resizes the preview when the window moves to a monitor with another scale.
+- **Tests:** the frontend suite passed 174 tests, including new tests for the pixel budget and for re-subscribing after a scale change. The type check passed.
+- **Not verified:** Narrator walkthroughs, a real move between 100% and 200% monitors, and forced colours on Windows.
+
+## Earlier verification
+
 # Verification — SnipyNest 2.0 shortcut conflict messages, December 7, 2026
 
 - **Native:**
@@ -12,8 +29,6 @@
   - The frontend suite has new tests for the parser and checks, and for settings blocking an invalid save but allowing a warning.
   - A visual check of the Shortcuts page with a duplicate and a warning was done in headless Edge.
 - **Not verified:** a real conflict with another running app, which needs Windows with a second app holding the hotkey.
-
-## Earlier verification
 
 # Verification — SnipyNest 2.0 Companion redesign, December 7, 2026
 

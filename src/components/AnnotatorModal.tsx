@@ -6,6 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { Clip } from "../types/clip";
 import { AnnotationDocument, drawAnnotation } from "../annotation/document";
 import { loadMarkupStyle, saveMarkupStyle, type MarkupStyle } from "../annotation/markup-style";
+import { currentPixelRatio, previewPixelRatio, subscribePixelRatio } from "../lib/pixelRatio";
 import type { AnnotationAction, AnnotationTool } from "../annotation/document";
 import { adjustCrop, initialCrop, cropChangesImage } from "../annotation/crop";
 import type { CropEdge } from "../annotation/crop";
@@ -272,6 +273,9 @@ export function AnnotatorModal({
       drawAnnotation(ctx, gesture.action, current);
     ctx.restore();
   };
+  // Re-size the preview when the window moves to a monitor with another display scale.
+  const [pixelRatio, setPixelRatio] = useState(currentPixelRatio());
+  useEffect(() => subscribePixelRatio(setPixelRatio), []);
   const requestPaint = () => {
     if (frameRef.current !== null) return;
     frameRef.current = requestAnimationFrame(() => {
@@ -282,7 +286,7 @@ export function AnnotatorModal({
   useLayoutEffect(() => {
     const canvas = previewRef.current;
     if (!canvas || !image) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = previewPixelRatio(pixelRatio, previewWidth, previewHeight);
     canvas.width = Math.max(1, Math.round(previewWidth * dpr));
     canvas.height = Math.max(1, Math.round(previewHeight * dpr));
     paint();
@@ -293,6 +297,7 @@ export function AnnotatorModal({
     previewWidth,
     previewHeight,
     loading,
+    pixelRatio,
   ]);
   useEffect(
     () => () => {

@@ -6,6 +6,7 @@ import * as cropGeometry from "../src/annotation/crop.ts";
 import * as geometry from "../src/annotation/geometry.ts";
 import * as regionLayout from "../src/annotation/region-layout.ts";
 import * as markupStyle from "../src/annotation/markup-style.ts";
+import * as pixelRatio from "../src/lib/pixelRatio.ts";
 
 // Run the production component, its production child components and its handlers.
 // Canvas drawing and native IPC are adapters; document pixel correctness has its own
@@ -64,6 +65,7 @@ function editorHarness(quickCrop = false, regionCapture) {
     "../annotation/geometry": geometry,
     "../annotation/region-layout": regionLayout,
     "../annotation/markup-style": markupStyle,
+    "../lib/pixelRatio": pixelRatio,
     "./RegionToolbar": {RegionToolbar: function RegionToolbar() {}},
     "lucide-react": new Proxy({}, {get: (_target, name) => name}),
     "./Annotator.css": {},
