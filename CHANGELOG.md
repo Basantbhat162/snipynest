@@ -8,6 +8,7 @@
   - Quieter cards: the selection box appears on hover or while selecting, code shows as a code block, and a selection pill marks selected cards.
   - Keycap number badges, and a focus ring that appears only when you use the keyboard.
 - Quick Clipboard and Capture Pad match the new look: Quick Clipboard has the selector bar, list rows with a selection pill, and row actions that appear on the active row. Capture Pad has a quieter control rail.
+- Companion popup, settings and result pages are redesigned to match the desktop: capture actions are command cards with shortcut keycaps, options sit in a tidy expander with a toggle switch, and pages use card panels with one primary button.
 - Settings now has four pages (General, Capture, Shortcuts, Storage). Settings are card rows with toggle switches, and Save stays visible at the bottom.
 - Editor:
   - New Pixelate tool. It points to Redact for secrets, because pixelation can sometimes be reversed.

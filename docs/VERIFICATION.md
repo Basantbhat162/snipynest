@@ -1,3 +1,18 @@
+# Verification — SnipyNest 2.0 Companion redesign, December 7, 2026
+
+- **Styles:** `extension/popup.css` is rewritten on tokens that mirror `src/styles/tokens.css`, covering light, dark, reduced motion and forced colours.
+- **Popup:**
+  - The markup gains icon tiles for the three capture cards and a settings icon button. The slow option becomes a `role="switch"` toggle, and Capture is the one primary button.
+  - All element IDs that `popup.js` uses are unchanged.
+- **Options and result pages:** these gain the app tile and `primary` buttons (Change browser shortcuts, Enable desktop-key access, Copy image).
+- **Visual check:** headless Edge rendered the pages from the dev server without the `chrome` APIs, so they show only static layout. Checked:
+  - the popup in light (with a stand-in last capture) and in dark (options open, progress shown);
+  - options in light, and the result page in dark.
+- **Tests:** the frontend and Companion suites passed 164 tests, including the popup MV3 script check.
+- **Not verified:** the loaded extension in Brave, Chrome or Edge, real shortcut text in keycaps, and popup height limits.
+
+## Earlier verification
+
 # Verification — SnipyNest 2.0 Quick Clipboard and Capture Pad restyle, December 7, 2026
 
 - **Scope:** CSS only (`QuickClipboard.css`, `CapturePad.css`). The markup, keys and IPC are unchanged.
@@ -10,8 +25,6 @@
 - **Visual check:** headless Edge rendered the UI fixture: Quick Clipboard at 400 × 520 and the Pad at 260 × 160, in light and dark. The editor and Screen snip prompt were re-checked for regressions in light and dark.
 - **Tests:** the frontend suite passed 164 tests.
 - **Not verified:** the real flyout over other apps, high-contrast mode and touch.
-
-## Earlier verification
 
 # Verification — SnipyNest 2.0 History and Settings redesign, December 7, 2026
 

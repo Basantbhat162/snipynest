@@ -106,7 +106,15 @@ The Capture Pad is a miniature capture shelf.
 
 ### Companion (extension)
 
-The Companion matches the desktop tokens in a 400px popup with three direct actions, real shortcut badges and the loaded version.
+The Companion uses the desktop tokens. `extension/popup.css` mirrors `src/styles/tokens.css`, keeps the SnipyNest teal accent because a browser cannot read the Windows accent, and must be kept in step with it.
+
+- **Popup:**
+  - It is 400px wide, with the app tile, the loaded version and a settings icon button.
+  - The three direct actions are command cards: an accent icon tile, a title and caption, and the real shortcut as a keycap.
+  - More options sit in an expander card, with Windows combo boxes, a toggle switch and one primary Capture button.
+  - Progress is a 4px accent bar, and errors are tinted strips.
+  - The last capture is a card with a thumbnail and Copy and Save.
+- **Options and result pages:** these use the same header, card panels, primary and standard buttons, a key list and an accent permission note.
 
 ## Constraints
 
