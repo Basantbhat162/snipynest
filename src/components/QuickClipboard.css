@@ -21,6 +21,7 @@
 .quick-row[data-active="true"] { background:var(--selected); box-shadow:inset 2px 0 var(--accent); }
 .quick-clipboard .quick-paste { flex:1; display:flex; align-items:center; align-self:stretch; gap:9px; min-width:0; text-align:left; padding:8px; border-radius:var(--radius-s) 0 0 var(--radius-s); }
 .quick-content { display:block; flex:1; min-width:0; }
+.quick-index { width:18px; flex-shrink:0; text-align:center; font-size:11px; color:var(--faint); }
 .quick-text { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; line-height:1.4; max-height:2.8em; white-space:pre-wrap; }
 .quick-code { font-family:Consolas,monospace; font-size:12px; }
 .quick-content small { display:block; color:var(--muted); font-size:10.5px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; margin-top:4px; font-variant-numeric:tabular-nums; }

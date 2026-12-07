@@ -20,6 +20,7 @@ import {AnnotatorHeader} from "./annotator/AnnotatorHeader";
 import {ToolOptions} from "./annotator/ToolOptions";
 import {CropOverlay} from "./annotator/CropOverlay";
 import {SelectionDim} from "./annotator/SelectionDim";
+import {Loupe} from "./annotator/Loupe";
 import {CropActions} from "./annotator/CropActions";
 import {EditorFeedback, EditorFooter} from "./annotator/EditorFooter";
 import {ClosePrompt, RegionContextMenu} from "./annotator/Dialogs";
@@ -734,6 +735,7 @@ export function AnnotatorModal({
           )}
         </div>
       </div>
+      {regionCapture && <Loupe source={previewRef} area={containerRef} active={ready && tool === "crop" && !busy}/>}
       {!regionCapture && tool === "crop" && (
         <CropActions crop={crop} aspect={aspect} locked={locked} ready={ready} quickCrop={quickCrop}
           onAspect={changeAspect} onCancel={() => setCrop(null)} onApply={applyCrop}/>

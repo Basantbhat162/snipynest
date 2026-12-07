@@ -203,3 +203,10 @@
 .region-context-menu button:hover { background:var(--accent-surface); }
 .region-context-menu button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
 .region-context-menu kbd { color:var(--muted); font-size:11px; }
+
+/* Screen snip loupe: follows the pointer through transform only, never animated. */
+.snip-loupe { position: fixed; left: 0; top: 0; z-index: var(--z-popover); display: grid; gap: 0; pointer-events: none; border: 1px solid var(--border); border-radius: var(--radius-m); overflow: hidden; background: var(--panel); box-shadow: var(--shadow-3); will-change: transform; }
+.snip-loupe canvas { display: block; image-rendering: pixelated; }
+.snip-loupe::after { content: ""; position: absolute; left: calc(50% - 4px); top: calc(60px - 4px); width: 8px; height: 8px; outline: 1px solid #fff; box-shadow: 0 0 0 2px #000; }
+.snip-loupe span { padding: 3px 8px; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--text); white-space: nowrap; }
+@media (forced-colors: active) { .snip-loupe { border-color: CanvasText; } }

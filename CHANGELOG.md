@@ -2,6 +2,8 @@
 
 ## 2.0.0 — in development
 
+- Quick Clipboard: press 1–9 to paste a row, or Alt+1–9 while searching.
+- Screen snip shows a pixel magnifier with the colour under the pointer while you select.
 - New Windows 11 look:
   - Mica behind History on Windows 11.
   - Your Windows accent colour, adjusted to stay readable, or SnipyNest teal.

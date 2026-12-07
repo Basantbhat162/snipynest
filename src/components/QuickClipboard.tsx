@@ -85,6 +85,9 @@ export function QuickClipboard({session,controller}:{session:QuickSession;contro
       event.preventDefault();choose(selectedClip);
     }else if(!editing&&event.ctrlKey&&event.key.toLowerCase()==="c"){
       event.preventDefault();choose(selectedClip,true);
+    }else if(/^[1-9]$/.test(event.key)&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&(event.altKey||!editing)){
+      // 1–9 paste the matching row; Alt+1–9 also work while typing a search.
+      event.preventDefault();choose(state.clips[Number(event.key)-1]);
     }
   }}>
     <header><strong>Clipboard</strong><div>
@@ -107,6 +110,7 @@ export function QuickClipboard({session,controller}:{session:QuickSession;contro
     </div>:<div ref={rows} className="quick-rows" role="list" aria-label="Clips" tabIndex={0} aria-busy={state.loading}>
       {state.loading&&!state.clips.length?<p className="quick-empty" role="status">Finding clips…</p>:!state.clips.length?<p className="quick-empty">{state.error?"Could not load clips.":"No clips here yet."}</p>:<div role="presentation" style={{height:virtualizer.getTotalSize(),position:"relative"}}>{virtualizer.getVirtualItems().map(item=>{const clip=state.clips[item.index];return <div key={clip.id} className="quick-row" style={{position:"absolute",top:0,left:0,width:"100%",height:item.size,transform:`translateY(${item.start}px)`}} data-active={clip.id===selectedClip?.id} role="listitem" id={"quick-"+clip.id} onPointerEnter={()=>setSelected(clip.id)}>
         <button className="quick-paste" aria-current={clip.id===selectedClip?.id?"true":undefined} disabled={busy||state.loading} onClick={()=>choose(clip)} aria-label={(session.can_paste?"Paste ":"Copy ")+(clip.text_content?.slice(0,80)||clip.clip_type)}>
+          {item.index<9?<kbd className="quick-index" aria-hidden="true">{item.index+1}</kbd>:<span className="quick-index" aria-hidden="true"/>}
           {(clip.clip_type==="image"||clip.clip_type==="file")&&<span className="quick-thumbnail"><Preview clip={clip}/></span>}
           <span className="quick-content"><span className={clip.clip_type==="code"?"quick-text quick-code":"quick-text"}>{clip.text_content||(clip.clip_type==="file"?"PDF document":"Screenshot")}</span>
           <small>{clip.source_app?.replace(/\.exe$/i,"")||"Clip"} · {new Date(clip.created_at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}{clip.dimensions?" · "+clip.dimensions:""}</small></span>
@@ -117,6 +121,6 @@ export function QuickClipboard({session,controller}:{session:QuickSession;contro
     </div>}
     {(error||state.error)&&<p className="quick-feedback error" role="alert">{error||state.error}<button onClick={()=>controller.load({...state.query,offset:0})}>Retry</button></p>}
     {message&&<p className="quick-feedback" role="status"><Check size={14}/>{message}{undo&&<button disabled={busy} onClick={()=>void run(async()=>{await invoke("undo_clip_batch",{token:undo});setUndo(null);setMessage("Clips restored.");controller.load({...state.query,offset:0});})}>Undo</button>}</p>}
-    <footer><span>↑↓ Select · Enter {session.can_paste?"Paste":"Copy"}</span><span>Esc Close</span></footer>
+    <footer><span>↑↓ Select · Enter or 1–9 {session.can_paste?"Paste":"Copy"}</span><span>Alt+1–9 while searching · Esc Close</span></footer>
   </section>;
 }

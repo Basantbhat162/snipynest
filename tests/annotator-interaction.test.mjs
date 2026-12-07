@@ -70,6 +70,8 @@ function editorHarness(quickCrop = false, regionCapture) {
   const load = (source, local) => {
     const exports = {};
     new Function("require", "exports", source)(name => {
+      // The loupe owns hooks and draws imperatively; it is a leaf stub here.
+      if (name === "./annotator/Loupe") return {Loupe: "loupe"};
       if (name.startsWith("./annotator/")) return child(name.slice("./annotator/".length));
       // Child modules import from one level deeper; they resolve to the same adapters.
       const key = local && name.startsWith("../../") ? name.slice(3) : local && name.startsWith("./") ? `./annotator/${name.slice(2)}` : name;

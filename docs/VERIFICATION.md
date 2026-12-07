@@ -1,3 +1,15 @@
+# Verification — SnipyNest 2.0 Quick Clipboard number keys and snip loupe, December 7, 2026
+
+- **Quick Clipboard:** 1–9 paste the matching row when the list has focus, and Alt+1–9 do the same while typing a search. Plain digits still type into the search. Rows show their number, and the footer names the keys. A new interaction test covers digits in the search, Alt+1 pasting row one, and Alt+9 with no ninth row doing nothing.
+- **Screen snip loupe:** while selecting, a 15 × 15 pixel magnifier at 8× shows the colour and pixel position under the pointer (`components/annotator/Loupe.tsx`).
+  - It draws in an animation frame without React renders, follows the pointer through `transform`, flips at screen edges and hides outside the capture.
+  - Where pixels cannot be read, it shows only the position.
+  - The editor harness stubs it as a leaf.
+- **Tests:** the frontend suite passed 158 tests. The type check and build passed.
+- **Not verified on a real desktop:** loupe position at mixed DPI and its frame cost on 4K.
+
+## Earlier verification
+
 # Verification — SnipyNest 2.0 Windows 11 design foundation, December 7, 2026
 
 - **DESIGN.md** is rewritten for the Windows 11 direction. It adds motion, accessibility and surface rules, and credits the four MIT sources and the Windows 11 guidance.

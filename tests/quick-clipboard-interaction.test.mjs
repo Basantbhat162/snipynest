@@ -66,3 +66,18 @@ test("Clear snapshots every unpinned clip, independent of the current search",as
   assert.ok(ui.nodes().some(n=>n.props?.role==="alertdialog"));
   assert.equal(ui.calls.filter(c=>c.name==="trash_clip_batch").length,0);
 });
+
+test("number keys paste the matching row, and Alt+number works while typing a search",async()=>{
+  const ui=await harness();const previous=globalThis.HTMLInputElement;
+  class Input{}globalThis.HTMLInputElement=Input;
+  try{
+    ui.key({key:"1",nativeEvent:{},target:new Input(),preventDefault(){}});
+    await tick();assert.equal(ui.calls.filter(c=>c.name==="paste_quick_clip").length,0,"plain digits type into the search");
+    ui.key({key:"1",altKey:true,nativeEvent:{},target:new Input(),preventDefault(){}});
+    await tick();
+    const pastes=ui.calls.filter(c=>c.name==="paste_quick_clip");
+    assert.equal(pastes.length,1);assert.equal(pastes[0].args.clipId,"fixture");
+    ui.key({key:"9",altKey:true,nativeEvent:{},target:new Input(),preventDefault(){}});
+    await tick();assert.equal(ui.calls.filter(c=>c.name==="paste_quick_clip").length,1,"no ninth clip, no paste");
+  }finally{globalThis.HTMLInputElement=previous;}
+});
