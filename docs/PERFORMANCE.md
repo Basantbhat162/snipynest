@@ -44,6 +44,16 @@ What the marks do not show:
 - `drag_loop_end` includes the time the user spends dragging.
 - For `drag`, the useful number is `drag_loop_begin`: the time until a drop target can receive the Clip.
 
+## Memory
+
+Measure memory with the app idle in the tray, after it has been running for at least a minute:
+
+```powershell
+powershell -NoProfile -File scripts/measure-memory.ps1 -Seconds 10
+```
+
+It sums the app and every child process (the WebView2 browser, renderer, GPU and utility processes). Compare **private memory** across builds. Summed working sets count shared pages more than once, so they only show the trend. Note which windows had been opened before the sample, because a window that has been shown keeps its renderer alive.
+
 ## Baseline
 
 Record results in docs/VERIFICATION.md with the build (debug or release), monitor resolution and scale, and the number of runs. Compare like with like. Debug builds now optimise the image and compression crates, but they are still slower than release.

@@ -1,3 +1,13 @@
+# Verification: redesign Phase 0 baseline, December 7, 2026
+
+- **Memory, installed 2.0.0 (release build at idle in the tray):** `scripts/measure-memory.ps1` sampled the app and all its child processes for 10 seconds: 9 processes (8 WebView2), **304.4 MiB private memory**, 617.1 MiB summed working sets (shared pages are counted more than once), and no measurable CPU time over the window. History had been opened earlier in that session, so this is not a cold-start figure. The redesign budget is 120 MiB private at idle.
+- **Clipboard privacy markers:** `scripts/clipboard-formats.ps1` lists the formats on the clipboard without printing content. A synthetic copy carrying `CanIncludeInClipboardHistory = 0` was listed with its value, and plain text showed no marker.
+- **Not checked yet:**
+  - Whether Chrome's and Edge's own "Copy password" buttons add a privacy marker. That needs a real saved password; the owner runs the script right after copying one.
+  - Latency baselines (`SNIPYNEST_PERF_LOG`). They need the hotkey flows driven on the desktop, and are recorded at the start of Phase 3 against the same build as the after-numbers.
+
+## Earlier verification
+
 # Verification — SnipyNest 2.0.0 release preparation, December 7, 2026
 
 - **Version:** 2.0.0 is aligned across `package.json`, `src-tauri/Cargo.toml` (and `Cargo.lock`), `src-tauri/tauri.conf.json` and `extension/manifest.json`. The README, Companion README and ARCHITECTURE headers are updated.
