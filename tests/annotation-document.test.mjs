@@ -189,3 +189,32 @@ test("pixelate covers whole image pixels inside the image with blocks that grow 
   assert.equal(pixelateGrid({ x: 120, y: 0, width: 10, height: 10 }, 2, 100, 100), null, "an area outside the image draws nothing");
   assert.equal(pixelateGrid({ x: 5, y: 5, width: 0, height: 10 }, 2, 100, 100), null);
 });
+
+test("label text sits on a filled box in the markup colour with readable text", async () => {
+  const { drawAnnotation, readableTextColor } = await import("../src/annotation/document.ts");
+  assert.equal(readableTextColor("#ffffff"), "#111111");
+  assert.equal(readableTextColor("#f59e0b"), "#111111");
+  assert.equal(readableTextColor("#3b82f6"), "#111111");
+  assert.equal(readableTextColor("#1e3a8a"), "#ffffff");
+  assert.equal(readableTextColor("#111111"), "#ffffff");
+  const calls = [];
+  const ctx = {
+    fillStyle: "", save() {}, restore() {}, beginPath() {},
+    measureText: text => ({ width: text.length * 10 }),
+    roundRect: (...args) => calls.push(["box", ...args]),
+    fill() { calls.push(["fill", this.fillStyle]); },
+    fillText(text, x, y) { calls.push(["text", text, x, y, this.fillStyle]); },
+  };
+  const action = { tool: "text", points: [{ x: 50, y: 40 }], color: "#1e3a8a", width: 4, text: "Hi\nthere", background: true };
+  drawAnnotation(ctx, action);
+  // 20 px type: 6 px padding, two 25 px lines, the widest line is 50 px.
+  assert.deepEqual(calls, [
+    ["box", 44, 34, 62, 62, 6],
+    ["fill", "#1e3a8a"],
+    ["text", "Hi", 50, 40, "#ffffff"],
+    ["text", "there", 50, 65, "#ffffff"],
+  ]);
+  calls.length = 0;
+  drawAnnotation(ctx, { ...action, background: false });
+  assert.deepEqual(calls.map(call => call[0]), ["text", "text"], "plain text draws no box");
+});

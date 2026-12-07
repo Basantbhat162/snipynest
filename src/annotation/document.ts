@@ -24,12 +24,28 @@ export interface AnnotationAction {
   color: string;
   width: number;
   text?: string;
+  /** Text only: draw it on a filled label in the markup colour. */
+  background?: boolean;
   number?: number;
   crop?: Rectangle;
 }
 export const MAX_IMAGE_PIXELS = 40_000_000;
 const UNDO_BYTES = 4 * 1024 * 1024;
 const UNDO_ACTIONS = 256;
+
+/** Black or white, whichever reads better on a `#rrggbb` label colour. */
+export function readableTextColor(hex: string) {
+  const match = /^#([0-9a-f]{6})$/i.exec(hex);
+  if (!match) return "#ffffff";
+  const value = Number.parseInt(match[1], 16);
+  const linear = [value >> 16, (value >> 8) & 255, value & 255].map(channel => {
+    const c = channel / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  const luminance = 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+  // Contrast with white is 1.05 / (L + 0.05); with black it is (L + 0.05) / 0.05.
+  return 1.05 / (luminance + 0.05) >= (luminance + 0.05) / 0.05 ? "#ffffff" : "#111111";
+}
 
 /** Image pixels a pixelate action may read: the document canvas, or the canvas itself. */
 export type PixelSource = CanvasImageSource & { width: number; height: number };
@@ -166,13 +182,21 @@ export function drawAnnotation(
       break;
     case "text": {
       const fontSize = Math.max(16, action.width * 5);
+      const lineHeight = fontSize * 1.25;
+      const lines = action.text?.split("\n") ?? [];
       ctx.font = `600 ${fontSize}px "Segoe UI", sans-serif`;
       ctx.textBaseline = "top";
-      action.text
-        ?.split("\n")
-        .forEach((line, index) =>
-          ctx.fillText(line, start.x, start.y + index * fontSize * 1.25),
-        );
+      if (action.background && lines.length) {
+        const pad = Math.round(fontSize * 0.3);
+        const textWidth = Math.max(...lines.map(line => ctx.measureText(line).width));
+        const box = [start.x - pad, start.y - pad, textWidth + pad * 2, lines.length * lineHeight + pad * 2] as const;
+        ctx.beginPath();
+        if (typeof ctx.roundRect === "function") ctx.roundRect(...box, pad);
+        else ctx.rect(...box);
+        ctx.fill();
+        ctx.fillStyle = readableTextColor(action.color);
+      }
+      lines.forEach((line, index) => ctx.fillText(line, start.x, start.y + index * lineHeight));
       break;
     }
     case "step": {

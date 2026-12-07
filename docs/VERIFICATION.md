@@ -1,3 +1,12 @@
+# Verification — SnipyNest 2.0 editor: text labels and step restart, December 7, 2026
+
+- **Label background:** the Text option draws a box with rounded corners in the markup colour behind all lines, with 0.3 em padding. The text is black or white, whichever has the higher WCAG contrast (`readableTextColor`). The flag is stored on the action, so drafts, undo and redo keep it.
+- **Restart numbering:** the Step option makes the next step 1. Later steps count on from it, and undoing that step restores the earlier numbering. The button is disabled when the next step is already 1.
+- **Tests:** new tests cover the label colour choice for five colours, the box geometry and drawing order, and plain text drawing no box. The frontend suite passed 163 tests, and the type check and build passed. Rust was not changed, so cargo test was not re-run.
+- **Not verified on a real desktop:** label rendering with Segoe UI at each stroke size. Screen snip has no label toggle yet; it uses plain text.
+
+## Earlier verification
+
 # Verification — SnipyNest 2.0 editor: Pixelate, tool shortcuts and remembered style, December 7, 2026
 
 - **Pixelate:** a new tool, drawn by `drawAnnotation` in `src/annotation/document.ts`.
@@ -9,8 +18,6 @@
 - **Style:** a colour picker sits beside the preset colours in the editor and in Screen snip. Colour and stroke are kept in local storage (`src/annotation/markup-style.ts`). Malformed values fall back to red, Medium.
 - **Tests:** new tests cover the pixelate grid, letter shortcuts with and without Ctrl, and style storage, including corrupt and blocked storage. The frontend suite passed 162 tests, and the type check and build passed. Rust was not changed, so cargo test was not re-run.
 - **Not verified on a real desktop:** pixelate appearance and speed on large areas, and key handling with non-Latin keyboard layouts.
-
-## Earlier verification
 
 # Verification — SnipyNest 2.0 Quick Clipboard number keys and snip loupe, December 7, 2026
 

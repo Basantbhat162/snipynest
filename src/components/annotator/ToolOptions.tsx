@@ -17,6 +17,10 @@ interface Props {
   scale: number;
   maxZoom: number;
   hint: string;
+  textBackground: boolean;
+  onTextBackground: (value: boolean) => void;
+  canRestartSteps: boolean;
+  onRestartSteps: () => void;
   onTool: (tool: AnnotationTool) => void;
   onColor: (color: string) => void;
   onWidth: (width: number) => void;
@@ -85,10 +89,22 @@ export function ToolOptions(props: Props) {
       </div>
     </div>
     {tool === "text" && (
-      <label className="annotator-text">
-        Annotation text
-        <textarea value={props.text} maxLength={1000} placeholder="Type a label…" rows={2} disabled={props.textDisabled} onChange={(event) => props.onText(event.target.value)} />
-      </label>
+      <div className="annotator-text">
+        <label>
+          Annotation text
+          <textarea value={props.text} maxLength={1000} placeholder="Type a label…" rows={2} disabled={props.textDisabled} onChange={(event) => props.onText(event.target.value)} />
+        </label>
+        <button type="button" className="annotator-toggle" aria-pressed={props.textBackground} disabled={disabled} onClick={() => props.onTextBackground(!props.textBackground)}>
+          Label background
+        </button>
+      </div>
+    )}
+    {tool === "step" && (
+      <div className="annotator-text">
+        <button type="button" className="annotator-toggle" disabled={disabled || !props.canRestartSteps} onClick={props.onRestartSteps}>
+          Restart numbering at 1
+        </button>
+      </div>
     )}
     <p className="annotator-hint">{props.hint}</p>
   </>;

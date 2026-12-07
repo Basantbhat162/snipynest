@@ -96,6 +96,9 @@
 .annotator-text { display: grid; gap: 5px; padding: 10px 12px 0; color: var(--edit-muted); font-size: 12px; flex-shrink: 0; }
 .annotator-text textarea { width: 100%; resize: vertical; max-height: 110px; min-height: 48px; border: 1px solid var(--border); border-radius: var(--radius-s); background: var(--panel); color: var(--text); caret-color: var(--edit-accent); padding: 8px; font: inherit; }
 .annotator-text textarea::placeholder { color: var(--edit-muted); }
+.annotator-text > label { display: grid; gap: 5px; }
+.annotator-text > .annotator-toggle { justify-self: start; min-height: 32px; padding: 4px 10px; font-size: 12px; }
+.annotator-text > .annotator-toggle[aria-pressed="true"] { background: var(--accent-surface); border-color: var(--accent); color: var(--text); }
 .annotator-hint { margin: 0; padding: 8px 12px; color: var(--edit-muted); font-size: 11px; flex-shrink: 0; }
 .annotator-stage {
   position: relative;

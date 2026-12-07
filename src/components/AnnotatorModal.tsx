@@ -80,6 +80,9 @@ export function AnnotatorModal({
   const [color, setColor] = useState(storedStyle.current.color);
   const [width, setWidth] = useState(storedStyle.current.width);
   useEffect(() => saveMarkupStyle({ color, width }), [color, width]);
+  const [textBackground, setTextBackground] = useState(false);
+  // The next step placed starts again at 1; later steps count on from it.
+  const [restartSteps, setRestartSteps] = useState(false);
   const [text, setText] = useState("");
   const cropDrag = useRef<{id:number;x:number;y:number;rect:Rectangle;edge:CropEdge | "pan";scrollLeft:number;scrollTop:number}|null>(null);
   const [aspect, setAspect] = useState(0);
@@ -535,8 +538,10 @@ export function AnnotatorModal({
         return;
       }
       action.text = text.trim();
-      action.number = documentRef.current.nextStep;
+      if (action.tool === "text" && textBackground) action.background = true;
+      action.number = restartSteps ? 1 : documentRef.current.nextStep;
       documentRef.current.commit(action);
+      if (action.tool === "step") setRestartSteps(false);
       setRevision((value) => value + 1);
       return;
     }
@@ -684,7 +689,9 @@ export function AnnotatorModal({
         onMode={next => void switchMode(next)} onUndo={undo} onRedo={redo} onClose={close}/>
       <ToolOptions tool={tool} disabled={!ready || locked} textDisabled={!!busy} ready={ready} drawing={drawing}
         color={color} width={width} text={text} cropMode={cropMode} zoom={zoom} scale={scale} maxZoom={maxZoom}
-        hint={toolHint(tool, crop, quickCrop, documentRef.current?.nextStep ?? 1)}
+        hint={toolHint(tool, crop, quickCrop, restartSteps ? 1 : documentRef.current?.nextStep ?? 1)}
+        textBackground={textBackground} onTextBackground={setTextBackground}
+        canRestartSteps={!restartSteps && (documentRef.current?.nextStep ?? 1) > 1} onRestartSteps={() => setRestartSteps(true)}
         onTool={selectTool} onColor={setColor} onWidth={setWidth} onText={setText} onCropMode={changeCropMode}
         onZoom={changeZoom} onZoomToggle={() => setZoom(zoom === null ? 1 : null)}/>
       </div>}
