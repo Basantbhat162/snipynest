@@ -165,7 +165,6 @@ impl DragDropStager {
                 "Select between 1 and 100 clips",
             ));
         }
-        self.cleanup_old_sessions();
         let session_id = Uuid::new_v4().to_string();
         let session_dir = self.temp_root.join(session_id);
         fs::create_dir_all(&session_dir)?;

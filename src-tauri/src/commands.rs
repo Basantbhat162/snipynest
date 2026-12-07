@@ -331,6 +331,12 @@ pub async fn start_native_drag(
                 return Err(error);
             }
         };
+        // The small cached thumbnail of the first image rides under the cursor.
+        let thumbnail = clip_ids.first()
+            .and_then(|id| db.get_clip(id).ok().flatten())
+            .filter(|clip| clip.clip_type == crate::storage::ClipType::Image)
+            .and_then(|clip| db.get_blob_store().thumbnail_png(&clip.hash, crate::storage::blob::ThumbSize::Small).ok());
+        let payload = match thumbnail { Some(png) => payload.with_image(&png), None => payload };
         Ok::<_, String>((paths, payload))
     })
     .await
@@ -360,6 +366,9 @@ pub async fn start_native_drag(
         if !matches!(result, Ok(true)) {
             stager_for_drag.discard_session(&paths);
         }
+        // Expired sessions are swept after the drag, off the path that starts it.
+        let sweeper = stager_for_drag.clone();
+        std::thread::spawn(move || sweeper.cleanup_old_sessions());
         busy.store(false, Ordering::SeqCst);
         let state = app_for_drag.state::<AppState>();
         if state.pad_unread.load(Ordering::Relaxed) > unread_before

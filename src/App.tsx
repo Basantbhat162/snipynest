@@ -128,7 +128,7 @@ export function App({suspended=false}:{suspended?:boolean} = {}) {
       error: true,
     });
   async function run(action: () => Promise<void>) {
-    if (busy) return;
+    if (busy || dragPending.current) return;
     setBusy(true);
     try {
       await action();
@@ -139,7 +139,7 @@ export function App({suspended=false}:{suspended?:boolean} = {}) {
     }
   }
   useEffect(() => {
-    const recover = () => { if(dragPending.current) void invoke<boolean>("get_interaction_status").then(active=>{if(!active){dragPending.current=false;setBusy(false);}}).catch(report); };
+    const recover = () => { if(dragPending.current) void invoke<boolean>("get_interaction_status").then(active=>{if(!active)dragPending.current=false;}).catch(report); };
     window.addEventListener("focus",recover); return ()=>window.removeEventListener("focus",recover);
   }, []);
   const hide = () => void invoke("hide_sidebar").catch(report);
@@ -331,14 +331,15 @@ export function App({suspended=false}:{suspended?:boolean} = {}) {
     });
   }
   function startDrag(ids: string[]) {
-    if (busy || !ids.length) return;
+    if (busy || dragPending.current || !ids.length) return;
     perfMark("drag", "start", `clips=${ids.length}`);
-    setBusy(true);
+    // A ref, not state: re-rendering every card here would compete with the drag start.
+    // The native drag loop is modal, so nothing else can run until it ends.
     dragPending.current = true;
     const selectionAtStart = selectedIds;
     void invoke<boolean>("start_native_drag", { clipIds: ids }).then(dropped => {
       setSelectedIds(current => selectionAfterDrop(current, selectionAtStart, ids, dropped));
-    }).catch(report).finally(() => { dragPending.current = false; setBusy(false); });
+    }).catch(report).finally(() => { dragPending.current = false; });
   }
   async function exportSelected() {
     await run(async () => {
@@ -368,7 +369,7 @@ export function App({suspended=false}:{suspended?:boolean} = {}) {
       if (event.ctrlKey && event.key.toLowerCase() === "a" && !editing && target.closest(".clip-feed")) {
         event.preventDefault();setSelectedIds(new Set(clips.map(clip=>clip.id)));return;
       }
-      if (event.altKey || event.ctrlKey || event.metaKey || editing || busy)
+      if (event.altKey || event.ctrlKey || event.metaKey || editing || busy || dragPending.current)
         return;
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();

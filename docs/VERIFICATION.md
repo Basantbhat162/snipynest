@@ -1,3 +1,26 @@
+# Verification — SnipyNest 2.0 drag start, December 7, 2026
+
+- **No decode at drag start:** the drag no longer decodes the image before `DoDragDrop`.
+  - CF_DIBV5 is rendered from the PNG on its first `GetData` and cached for the rest of the drag. Explorer and browsers, which read only the file or PNG, never pay for it.
+  - The PNG bytes are shared between formats instead of copied.
+- **Drag image:** the drag now shows the clip's 160 px cached thumbnail under the pointer, through the shell `IDragSourceHelper`.
+  - The data object now accepts HGLOBAL `SetData` (capped at 16 MiB), which the helper needs to store the image. Other media are refused.
+  - If the helper is unavailable, the drag works as before.
+- **Cleanup off the drag path:** expired drag sessions are swept on a background thread after each drag, as well as at startup, not before staging.
+- **No list re-render:** the Sidebar no longer re-renders every card at drag start. A ref guards the drag instead of the shared busy state.
+- **Tests:** Rust passed 87 tests (4 ignored). New tests cover:
+  - lazy DIB rendering: nothing is decoded before a request, the output is cached, and pixels are correct;
+  - SetData ownership and round-trip;
+  - drag-image premultiplication and size bound.
+  The frontend suite passed 148 tests.
+- **Not verified on a real desktop:**
+  - the drag image's appearance in Explorer, Word, Paint, Chrome, Teams and Slack;
+  - DIB paste into targets that ask for CF_DIBV5 during DragOver;
+  - timings.
+- Releasing the mouse button before the drag starts still ends silently.
+
+## Earlier verification
+
 # Verification — SnipyNest 2.0 selection dimming, December 7, 2026
 
 - **Dimming:** the area outside the selection is now dimmed by up to four solid panels (`components/annotator/SelectionDim.tsx`). They replace the desktop-sized `box-shadow` on the crop box and the `filter: brightness` on the snip canvas, which repainted the whole frame on every pointer move.

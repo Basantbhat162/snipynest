@@ -2,6 +2,7 @@
 
 ## 2.0.0 — in development
 
+- Dragging a Clip out starts sooner and shows its thumbnail under the pointer. The image is decoded only if the drop target asks for a bitmap.
 - Dragging a selection no longer repaints the whole screen each frame.
 - Screen snip is faster.
   - It starts capturing at once unless a SnipyNest window was showing, and then waits only for the compositor instead of a fixed 40 ms.

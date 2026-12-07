@@ -1,11 +1,16 @@
 //! Windows OLE adapter. Payloads own their bytes; each GetData transfers a fresh
 //! movable HGLOBAL to the consumer, which releases it with ReleaseStgMedium.
+//!
+//! The drag starts before any image is decoded: CF_DIBV5 is rendered on first request
+//! and cached, so targets that read only the file or PNG never pay for a full decode.
+//! The shell's drag-image helper stores its private formats through SetData.
 use std::ffi::c_void;
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, OnceLock};
 use windows_sys::Win32::Foundation::GlobalFree;
-use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
 
 type Hr = i32;
 const E_POINTER: Hr = 0x80004003u32 as i32;
@@ -36,6 +41,27 @@ const UNKNOWN: Guid = iid(0);
 const DATA_OBJECT: Guid = iid(0x10e);
 const ENUM_FORMAT: Guid = iid(0x103);
 const DROP_SOURCE: Guid = iid(0x121);
+const DRAG_DROP_HELPER: Guid = Guid { a: 0x4657278a, b: 0x411b, c: 0x11d2, d: [0x83, 0x9a, 0x00, 0xc0, 0x4f, 0xd9, 0x18, 0xd0] };
+const DRAG_SOURCE_HELPER: Guid = Guid { a: 0xde5bf786, b: 0x477a, c: 0x11d2, d: [0x83, 0x9d, 0x00, 0xc0, 0x4f, 0xd9, 0x18, 0xd0] };
+/// Upper bound for data the shell stores on the object (drag image bits are far smaller).
+const MAX_SET_DATA: usize = 16 * 1024 * 1024;
+
+/// One clipboard format's bytes, either ready or rendered on first request.
+enum Payload {
+    Ready(Vec<u8>),
+    Shared(Arc<Vec<u8>>),
+    /// CF_DIBV5 rendered from the PNG on first GetData. `None` means decoding failed.
+    Dib { png: Arc<Vec<u8>>, rendered: OnceLock<Option<Vec<u8>>> },
+}
+impl Payload {
+    fn bytes(&self) -> Option<&[u8]> {
+        match self {
+            Payload::Ready(bytes) => Some(bytes),
+            Payload::Shared(bytes) => Some(bytes),
+            Payload::Dib { png, rendered } => rendered.get_or_init(|| dib_from_png(png)).as_deref(),
+        }
+    }
+}
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -86,7 +112,7 @@ struct DataVtable {
 struct Data {
     vtable: *const DataVtable,
     refs: AtomicU32,
-    payloads: Vec<(u16, Vec<u8>)>,
+    payloads: Vec<(u16, Payload)>,
 }
 
 unsafe extern "system" fn data_query(p: *mut c_void, id: *const Guid, out: *mut *mut c_void) -> Hr {
@@ -142,10 +168,11 @@ unsafe extern "system" fn data_get(p: *mut c_void, f: *const Format, out: *mut M
     if result != 0 {
         return result;
     }
-    let Some((_, bytes)) = (*(p as *mut Data))
+    let Some(bytes) = (*(p as *mut Data))
         .payloads
         .iter()
         .find(|(format, _)| *format == (*f).format)
+        .and_then(|(_, payload)| payload.bytes())
     else {
         return DV_E_FORMATETC;
     };
@@ -177,8 +204,39 @@ unsafe extern "system" fn canonical(_: *mut c_void, _: *const Format, out: *mut 
     (*out).target = null_mut();
     E_NOTIMPL
 }
-unsafe extern "system" fn set(_: *mut c_void, _: *const Format, _: *const Medium, _: i32) -> Hr {
-    E_NOTIMPL
+/// Accepts HGLOBAL data, which is how the shell's drag-image helper attaches the image
+/// and its state. Other media are refused.
+unsafe extern "system" fn set(p: *mut c_void, f: *const Format, medium: *const Medium, release: i32) -> Hr {
+    if f.is_null() || medium.is_null() {
+        return E_POINTER;
+    }
+    let (f, m) = (&*f, &*medium);
+    if f.aspect != 1 || m.kind != 1 || m.handle.is_null() {
+        return DV_E_FORMATETC;
+    }
+    let size = GlobalSize(m.handle);
+    let copied = if size <= MAX_SET_DATA {
+        let memory = GlobalLock(m.handle);
+        (!memory.is_null()).then(|| {
+            let bytes = std::slice::from_raw_parts(memory as *const u8, size).to_vec();
+            GlobalUnlock(m.handle);
+            bytes
+        })
+    } else {
+        None
+    };
+    if release != 0 {
+        ReleaseStgMedium(medium as *mut Medium);
+    }
+    let Some(bytes) = copied else {
+        return 0x8007000eu32 as i32;
+    };
+    let data = &mut *(p as *mut Data);
+    match data.payloads.iter_mut().find(|(format, _)| *format == f.format) {
+        Some((_, payload)) => *payload = Payload::Ready(bytes),
+        None => data.payloads.push((f.format, Payload::Ready(bytes))),
+    }
+    0
 }
 unsafe extern "system" fn advise(
     _: *mut c_void,
@@ -406,6 +464,8 @@ extern "system" {
     fn OleInitialize(reserved: *const c_void) -> Hr;
     fn OleUninitialize();
     fn DoDragDrop(data: *mut c_void, source: *mut c_void, effects: u32, effect: *mut u32) -> Hr;
+    fn ReleaseStgMedium(medium: *mut Medium);
+    fn CoCreateInstance(class: *const Guid, outer: *mut c_void, context: u32, id: *const Guid, out: *mut *mut c_void) -> Hr;
     fn CoTaskMemFree(memory: *const c_void);
 }
 
@@ -481,59 +541,152 @@ fn drop_files(paths: &[PathBuf]) -> Vec<u8> {
     bytes
 }
 
-pub struct DragPayload(Vec<(u16, Vec<u8>)>);
+/// A premultiplied, top-down BGRA image shown under the cursor while dragging.
+struct DragImage {
+    width: i32,
+    height: i32,
+    bgra: Vec<u8>,
+}
 
-/// Performs filesystem and image work on a background worker before the OLE loop.
+pub struct DragPayload {
+    formats: Vec<(u16, Payload)>,
+    image: Option<DragImage>,
+}
+
+/// A 32-bit top-down CF_DIBV5 (BITMAPV5HEADER with sRGB alpha bit-fields) of the PNG.
+fn dib_from_png(png: &[u8]) -> Option<Vec<u8>> {
+    let img = crate::storage::blob::decode_image(png).ok()?.into_rgba8();
+    let (width, height) = img.dimensions();
+    let pixels = img.into_raw();
+    let mut dib = Vec::with_capacity(124 + pixels.len());
+    dib.resize(124, 0);
+    dib[0..4].copy_from_slice(&124u32.to_le_bytes());
+    dib[4..8].copy_from_slice(&(width as i32).to_le_bytes());
+    dib[8..12].copy_from_slice(&(-(height as i32)).to_le_bytes());
+    dib[12..14].copy_from_slice(&1u16.to_le_bytes());
+    dib[14..16].copy_from_slice(&32u16.to_le_bytes());
+    dib[16..20].copy_from_slice(&3u32.to_le_bytes());
+    dib[20..24].copy_from_slice(&(pixels.len() as u32).to_le_bytes());
+    for (offset, mask) in [
+        (40, 0x00ff0000u32),
+        (44, 0x0000ff00),
+        (48, 0x000000ff),
+        (52, 0xff000000),
+        (56, 0x73524742),
+    ] {
+        dib[offset..offset + 4].copy_from_slice(&mask.to_le_bytes());
+    }
+    dib.extend_from_slice(&pixels);
+    for pixel in dib[124..].chunks_exact_mut(4) {
+        pixel.swap(0, 2);
+    }
+    Some(dib)
+}
+
+/// Reads files only; no image is decoded here, so the drag can start at once.
 pub fn prepare_payload(paths: &[PathBuf], text: Option<String>) -> Result<DragPayload, String> {
-    let mut payloads = Vec::new();
+    let mut formats = Vec::new();
     if !paths.is_empty() {
-        payloads.push((15, drop_files(paths)));
+        formats.push((15, Payload::Ready(drop_files(paths))));
     }
     if paths.len() == 1
         && paths[0]
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("png"))
     {
-        let png = std::fs::read(&paths[0]).map_err(|e| e.to_string())?;
-        let img = crate::storage::blob::decode_image(&png)
-            .map_err(|e| e.to_string())?
-            .to_rgba8();
-        let mut dib = vec![0u8; 124];
-        dib[0..4].copy_from_slice(&124u32.to_le_bytes());
-        dib[4..8].copy_from_slice(&(img.width() as i32).to_le_bytes());
-        dib[8..12].copy_from_slice(&(-(img.height() as i32)).to_le_bytes());
-        dib[12..14].copy_from_slice(&1u16.to_le_bytes());
-        dib[14..16].copy_from_slice(&32u16.to_le_bytes());
-        dib[16..20].copy_from_slice(&3u32.to_le_bytes());
-        dib[20..24].copy_from_slice(&(img.as_raw().len() as u32).to_le_bytes());
-        for (offset, mask) in [
-            (40, 0x00ff0000u32),
-            (44, 0x0000ff00),
-            (48, 0x000000ff),
-            (52, 0xff000000),
-            (56, 0x73524742),
-        ] {
-            dib[offset..offset + 4].copy_from_slice(&mask.to_le_bytes());
-        }
-        for pixel in img.pixels() {
-            dib.extend([pixel[2], pixel[1], pixel[0], pixel[3]]);
-        }
-        payloads.push((17, dib));
+        let png = Arc::new(std::fs::read(&paths[0]).map_err(|e| e.to_string())?);
+        formats.push((17, Payload::Dib { png: png.clone(), rendered: OnceLock::new() }));
         let format_name: Vec<u16> = "PNG\0".encode_utf16().collect();
         let format = unsafe {
             windows_sys::Win32::System::DataExchange::RegisterClipboardFormatW(format_name.as_ptr())
         };
         if format != 0 {
-            payloads.push((format as u16, png));
+            formats.push((format as u16, Payload::Shared(png)));
         }
     }
     if let Some(text) = text {
-        payloads.push((13, wide_bytes(&text)));
+        formats.push((13, Payload::Ready(wide_bytes(&text))));
     }
-    if payloads.is_empty() {
+    if formats.is_empty() {
         return Err("Select a clip to drag".into());
     }
-    Ok(DragPayload(payloads))
+    Ok(DragPayload { formats, image: None })
+}
+
+impl DragPayload {
+    /// Shows `thumbnail` (a small PNG) under the cursor. Larger images are scaled to fit 160 px.
+    pub fn with_image(mut self, thumbnail: &[u8]) -> Self {
+        self.image = crate::storage::blob::decode_image(thumbnail).ok().map(|image| {
+            let image = if image.width() > 160 || image.height() > 160 { image.thumbnail(160, 160) } else { image };
+            let rgba = image.into_rgba8();
+            let (width, height) = (rgba.width() as i32, rgba.height() as i32);
+            let mut bgra = rgba.into_raw();
+            for pixel in bgra.chunks_exact_mut(4) {
+                // The shell expects premultiplied alpha; a slight transparency marks it as a preview.
+                let alpha = pixel[3] as u32 * 220 / 255;
+                let [r, g, b] = [pixel[0], pixel[1], pixel[2]].map(|c| (c as u32 * alpha / 255) as u8);
+                pixel.copy_from_slice(&[b, g, r, alpha as u8]);
+            }
+            DragImage { width, height, bgra }
+        });
+        self
+    }
+}
+
+#[repr(C)]
+struct ShDragImage {
+    width: i32,
+    height: i32,
+    offset_x: i32,
+    offset_y: i32,
+    bitmap: *mut c_void,
+    color_key: u32,
+}
+#[repr(C)]
+struct DragSourceHelperVtable {
+    unknown: UnknownVtable,
+    initialize_from_bitmap: unsafe extern "system" fn(*mut c_void, *const ShDragImage, *mut c_void) -> Hr,
+}
+
+/// Attaches the drag image through the shell helper. Returns the helper to release after
+/// the drag, or null when no image could be attached (the drag still works without one).
+unsafe fn attach_drag_image(image: &DragImage, data: *mut c_void) -> *mut c_void {
+    use windows_sys::Win32::Graphics::Gdi::{CreateDIBSection, DeleteObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS};
+    let mut helper = null_mut();
+    if CoCreateInstance(&DRAG_DROP_HELPER, null_mut(), 1, &DRAG_SOURCE_HELPER, &mut helper) < 0 || helper.is_null() {
+        return null_mut();
+    }
+    let mut info: BITMAPINFO = std::mem::zeroed();
+    info.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+    info.bmiHeader.biWidth = image.width;
+    info.bmiHeader.biHeight = -image.height;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    let mut bits = null_mut();
+    let bitmap = CreateDIBSection(null_mut(), &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
+    let vtable = &**(helper as *mut *const DragSourceHelperVtable);
+    if bitmap.is_null() || bits.is_null() {
+        (vtable.unknown.release)(helper);
+        return null_mut();
+    }
+    std::ptr::copy_nonoverlapping(image.bgra.as_ptr(), bits as *mut u8, image.bgra.len());
+    let drag_image = ShDragImage {
+        width: image.width,
+        height: image.height,
+        // The pointer sits at the bottom centre, so the preview rides just above it.
+        offset_x: image.width / 2,
+        offset_y: image.height,
+        bitmap: bitmap as _,
+        color_key: 0xffff_ffff,
+    };
+    if (vtable.initialize_from_bitmap)(helper, &drag_image, data) < 0 {
+        // On success the helper owns the bitmap; on failure it is still ours.
+        DeleteObject(bitmap as _);
+        (vtable.unknown.release)(helper);
+        return null_mut();
+    }
+    helper
 }
 
 /// Must run on the window's STA thread while the initiating mouse button is held.
@@ -552,14 +705,18 @@ pub fn start_drag(payload: DragPayload) -> Result<bool, String> {
         let data = Box::into_raw(Box::new(Data {
             vtable: &DATA_VTABLE,
             refs: AtomicU32::new(1),
-            payloads: payload.0,
+            payloads: payload.formats,
         })) as *mut c_void;
+        let helper = payload.image.as_ref().map_or(null_mut(), |image| attach_drag_image(image, data));
         let source = Box::into_raw(Box::new(Source {
             vtable: &SOURCE_VTABLE,
             refs: AtomicU32::new(1),
         })) as *mut c_void;
         let mut effect = 0;
         let result = DoDragDrop(data, source, 1, &mut effect); // Copy only: never delete history.
+        if !helper.is_null() {
+            ((**(helper as *mut *const DragSourceHelperVtable)).unknown.release)(helper);
+        }
         data_release(data);
         source_release(source);
         OleUninitialize();
@@ -577,8 +734,9 @@ mod tests {
     #[test]
     fn text_drag_does_not_advertise_a_file_attachment() {
         let payload = prepare_payload(&[], Some("Hello 雪".into())).unwrap();
-        assert_eq!(payload.0.len(), 1);
-        assert_eq!(payload.0[0], (13, wide_bytes("Hello 雪")));
+        assert_eq!(payload.formats.len(), 1);
+        assert_eq!(payload.formats[0].0, 13);
+        assert_eq!(payload.formats[0].1.bytes(), Some(&wide_bytes("Hello 雪")[..]));
         assert!(prepare_payload(&[], None).is_err());
     }
     #[test]
@@ -598,7 +756,7 @@ mod tests {
             let object = Box::into_raw(Box::new(Data {
                 vtable: &DATA_VTABLE,
                 refs: AtomicU32::new(1),
-                payloads: vec![(13, wide_bytes("雪❄"))],
+                payloads: vec![(13, Payload::Ready(wide_bytes("雪❄")))],
             })) as *mut c_void;
             let mut medium = Medium {
                 kind: 0,
@@ -613,5 +771,55 @@ mod tests {
             GlobalFree(medium.handle);
             data_release(object);
         }
+    }
+
+    #[test]
+    fn image_dib_is_rendered_on_first_request_and_cached() {
+        let mut png = Vec::new();
+        image::RgbaImage::from_raw(2, 1, vec![10, 20, 30, 255, 40, 50, 60, 128]).unwrap()
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        let payload = Payload::Dib { png: Arc::new(png), rendered: OnceLock::new() };
+        let Payload::Dib { rendered, .. } = &payload else { unreachable!() };
+        assert!(rendered.get().is_none(), "nothing is decoded before a target asks");
+        let dib = payload.bytes().unwrap();
+        assert_eq!(&dib[8..12], &(-1i32).to_le_bytes(), "top-down");
+        assert_eq!(&dib[124..], &[30, 20, 10, 255, 60, 50, 40, 128], "BGRA with alpha kept");
+        assert!(std::ptr::eq(dib, payload.bytes().unwrap()), "cached, not rendered again");
+        let broken = Payload::Dib { png: Arc::new(vec![1, 2, 3]), rendered: OnceLock::new() };
+        assert!(broken.bytes().is_none());
+    }
+    #[test]
+    fn shell_helper_data_is_stored_and_served_back() {
+        unsafe {
+            let object = Box::into_raw(Box::new(Data { vtable: &DATA_VTABLE, refs: AtomicU32::new(1), payloads: Vec::new() })) as *mut c_void;
+            let handle = GlobalAlloc(GMEM_MOVEABLE, 3);
+            let memory = GlobalLock(handle) as *mut u8;
+            std::ptr::copy_nonoverlapping([7u8, 8, 9].as_ptr(), memory, 3);
+            GlobalUnlock(handle);
+            let medium = Medium { kind: 1, handle, release: null_mut() };
+            // release = TRUE: the object takes ownership and frees the caller's block.
+            assert_eq!(set(object, &Format::new(0xc123), &medium, 1), 0);
+            assert_eq!(data_query_get(object, &Format::new(0xc123)), 0);
+            let mut out = Medium { kind: 0, handle: null_mut(), release: null_mut() };
+            assert_eq!(data_get(object, &Format::new(0xc123), &mut out), 0);
+            let served = GlobalLock(out.handle) as *const u8;
+            assert_eq!(std::slice::from_raw_parts(served, 3), &[7, 8, 9]);
+            GlobalUnlock(out.handle);
+            GlobalFree(out.handle);
+            let stream = Medium { kind: 4, handle: null_mut(), release: null_mut() };
+            assert_eq!(set(object, &Format::new(0xc124), &stream, 0), DV_E_FORMATETC);
+            data_release(object);
+        }
+    }
+    #[test]
+    fn drag_image_is_premultiplied_and_bounded() {
+        let mut png = Vec::new();
+        image::RgbaImage::from_pixel(400, 200, image::Rgba([200, 100, 50, 255]))
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        let payload = prepare_payload(&[], Some("x".into())).unwrap().with_image(&png);
+        let image = payload.image.unwrap();
+        assert_eq!((image.width, image.height), (160, 80));
+        assert_eq!(&image.bgra[..4], &[43, 86, 172, 220]);
+        assert!(prepare_payload(&[], Some("x".into())).unwrap().with_image(b"not png").image.is_none());
     }
 }
