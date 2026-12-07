@@ -6,6 +6,14 @@ The current desktop and Companion have no project-operated upload service, analy
 
 The desktop retains the legacy OmniCopy application-data location for upgrade compatibility. Settings provides storage information. Pause monitoring before copying sensitive information. Supported clipboard privacy flags are respected, but applications may omit those flags. Moving a clip to Trash is reversible; emptying Trash removes it from the app, not necessarily from backups or storage recovery tools.
 
+Before a copy is stored, SnipyNest checks it (Settings › Privacy):
+
+- Copies from password managers (1Password, Bitwarden, KeePass, KeePassXC, Dashlane, Keeper, LastPass, Proton Pass, Enpass, RoboForm, NordPass and the Windows credential prompt) are never stored, nor are copies from apps or window-title words you list.
+- Text that looks like a password, API key, private key or token is not stored. The check looks for known key formats, `password = value` style lines, passwords in connection strings and lone random-looking strings. It is a heuristic: it can miss a secret, such as a password made of plain words, and can skip a harmless copy. For an app where that happens often, add it to "Apps allowed to save keys".
+- "Ignore next copy", in Settings and the tray menu, skips one copy.
+- Skipped copies are not written to disk or logged; the app shows only that a copy was not saved, never its content.
+- Window titles are stored only if you turn on "Save window titles". Turning it off removes the titles already stored. The app name is always stored.
+
 The Capture Pad can expose previews on screen. Disable it or hide it when sharing a desktop. Browser diagnostics are downloaded only when requested and contain capture stages, coordinates and errors; review files before attaching them publicly. No automatic diagnostic upload is implemented.
 
 The Companion requests activeTab, scripting, tabs, offscreen, clipboardWrite and storage permissions to capture an invoked page, compose images, copy results and remember capture preferences. The tabs permission is used for active-tab identity and capture status. See extension/manifest.json for the authoritative permission list. Protected browser pages and some embedded/custom scrolling content cannot be captured fully.

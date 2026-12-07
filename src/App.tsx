@@ -29,6 +29,7 @@ import { MultiDropBar } from "./components/MultiDropBar";
 import { HousekeepingModal } from "./components/HousekeepingModal";
 import { AnnotatorModal } from "./components/AnnotatorModal";
 import { selectionAfterDrop, selectRange } from "./lib/selection";
+import { skipMessage, type SkipReason } from "./lib/privacy";
 import { readDraft } from "./annotation/drafts";
 import { Dialog } from "./components/Dialog";
 import { HistoryController, PAGE_SIZE } from "./lib/history";
@@ -191,6 +192,11 @@ export function App({suspended=false}:{suspended?:boolean} = {}) {
       "capture-error",
       (event) => report(event.payload.message),
     );
+    const skippedSubscription = listen<{ reason: SkipReason }>("clip-skipped", (event) => {
+      const message = skipMessage(event.payload.reason);
+      if (message) setNotice({ message });
+    });
+    skippedSubscription.catch(report);
     subscription.catch(report);
     dragSubscription.catch(report);
     captureErrorSubscription.catch(report);
@@ -202,6 +208,7 @@ export function App({suspended=false}:{suspended?:boolean} = {}) {
       void captureErrorSubscription
         .then((unlisten) => unlisten())
         .catch(() => {});
+      void skippedSubscription.then((unlisten) => unlisten()).catch(() => {});
     };
   }, [refresh, refreshStats]);
   useEffect(() => {

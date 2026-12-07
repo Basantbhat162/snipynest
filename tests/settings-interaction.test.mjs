@@ -34,6 +34,7 @@ function fixture(save) {
     "./Dialog": { Dialog: "dialog" },
     "./ThemeChoice": { ThemeChoice: "theme-choice" },
     "./KeyboardSettings": { KeyboardSettings: "keyboard-settings" },
+    "./PrivacySettings": { PrivacySettings: "privacy-settings" },
     "../lib/shortcuts": shortcuts,
   };
   const exports = {};

@@ -22,6 +22,15 @@ pub struct Preferences {
     pub sound_volume: u8,
     pub pad_hide_seconds: u16,
     pub pad_on_history_close: bool,
+    /// Window titles can hold private details (a document or chat name), so they are
+    /// stored only when the user turns this on. The app name is always stored.
+    pub save_window_titles: bool,
+    /// Apps whose copies are never stored, besides the built-in password managers.
+    pub ignored_apps: Vec<String>,
+    /// Copies from windows whose title holds one of these words are never stored.
+    pub ignored_title_words: Vec<String>,
+    /// Apps where text that looks like a password or key is stored anyway.
+    pub secret_allowed_apps: Vec<String>,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -45,6 +54,10 @@ impl Default for Preferences {
             sound_volume: 70,
             pad_hide_seconds: 8,
             pad_on_history_close: true,
+            save_window_titles: false,
+            ignored_apps: Vec::new(),
+            ignored_title_words: Vec::new(),
+            secret_allowed_apps: Vec::new(),
         }
     }
 }
@@ -76,6 +89,9 @@ impl Preferences {
         if ![0, 3, 5, 8, 15, 30].contains(&self.pad_hide_seconds) {
             return Err("Choose a supported Pad hide delay".into());
         }
+        crate::privacy::validate_list("Ignored apps", &self.ignored_apps)?;
+        crate::privacy::validate_list("Ignored window words", &self.ignored_title_words)?;
+        crate::privacy::validate_list("Apps allowed to save secrets", &self.secret_allowed_apps)?;
         if !(1..=365).contains(&self.trash_retention_days) {
             return Err("Trash retention must be between 1 and 365 days".into());
         }
@@ -182,6 +198,8 @@ mod tests {
         assert!(preferences.exclude_taskbar);
         assert!(!preferences.single_key_enabled && !preferences.single_key_resume);
         assert!(preferences.single_key_bindings.is_empty());
+        assert!(!preferences.save_window_titles, "window titles are off unless the user turns them on");
+        assert!(preferences.ignored_apps.is_empty() && preferences.secret_allowed_apps.is_empty());
         assert!(preferences.validate().is_ok());
     }
     #[test]

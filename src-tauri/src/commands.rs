@@ -572,6 +572,11 @@ fn update_preferences_core(
     state
         .capture_paused
         .store(preferences.capture_paused, Ordering::Relaxed);
+    if current.save_window_titles != preferences.save_window_titles {
+        if let Err(error) = state.db.set_save_window_titles(preferences.save_window_titles) {
+            let _ = app.emit("capture-error", serde_json::json!({"message":format!("Settings saved, but stored window titles could not be removed: {error}")}));
+        }
+    }
     *current = preferences.clone();
     drop(current);
     let handle = app.clone();
@@ -590,6 +595,20 @@ fn update_preferences_core(
     }
     let _ = app.emit("preferences-changed", &preferences);
     Ok(preferences)
+}
+
+/// "Ignore next copy": the next clipboard change is not stored. Calling it again with
+/// `false` cancels it. Returns whether the next copy will be ignored.
+#[tauri::command]
+pub fn ignore_next_copy(app: AppHandle, on: bool) -> bool {
+    crate::privacy::ignore_next_copy(on);
+    let _ = app.emit("ignore-next-copy", on);
+    on
+}
+
+#[tauri::command]
+pub fn ignoring_next_copy() -> bool {
+    crate::privacy::ignoring_next_copy()
 }
 
 #[tauri::command]

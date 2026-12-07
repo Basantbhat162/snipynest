@@ -16,6 +16,14 @@ _Avoid_: Flyout, drawer, popup, floating window
 The backdrop behind the Sidebar: Mica (the Windows 11 blurred, tinted wallpaper) where supported, otherwise solid.
 _Avoid_: Glass, blur, transparency
 
+**Ignore rule**:
+A setting that stops copies from being stored: an ignored app (by executable name) or an ignored window word (matched in the window title). Password managers are always ignored.
+_Avoid_: Blocklist, filter
+
+**Secret detection**:
+The check that skips copied text that looks like a password, key or token, before anything is stored.
+_Avoid_: Secret scanning, redaction
+
 **Accent**:
 The single highlight colour for actions and selection. By default it is the Windows accent, adjusted for contrast; otherwise SnipyNest teal.
 _Avoid_: Brand colour, theme colour

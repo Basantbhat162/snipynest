@@ -1,3 +1,11 @@
+# Verification: redesign Phase 2, step 1: privacy check before storage, December 8, 2026
+
+- **What changed:** copies are checked before they are stored (ADR 0022): ignore next copy, password managers and user ignore rules, and secret detection. Window titles are off by default and turning them off clears stored titles. Settings has a Privacy page; the tray has "Ignore next copy".
+- **Checks:** `cargo test --locked` passed 111 tests (5 ignored), including 13 new privacy tests (provider formats with synthetic keys built at run time, private keys, JWTs, connection strings, assignments, references and placeholders, everyday copies that must not match, the scan limit, rules and the one-time skip) and a database test for window titles. `pnpm check`, `pnpm test` (183 tests, including the new list and notice tests) and `pnpm build` passed.
+- **Not checked:** the installed app on Windows, copies from real password managers and browsers, the Privacy page on screen, and false-positive rates on real clipboard history.
+
+## Earlier verification
+
 # Verification: redesign prototype, design-skills review pass, December 8, 2026
 
 - **What changed:** the round 2 prototype (`design/prototype/`, not app code) was reviewed against public design skills, read from their sources and not installed into the repository:

@@ -7,6 +7,7 @@ pub mod image_pdf;
 pub mod lifecycle;
 pub mod media;
 pub mod preferences;
+pub mod privacy;
 pub mod quick_keys;
 pub mod win_v;
 pub mod quick_clipboard;
@@ -107,6 +108,11 @@ pub fn run() {
         preferences.single_key_enabled = false;
     }
     let capture_paused = Arc::new(AtomicBool::new(preferences.capture_paused));
+    let shared_preferences = Arc::new(RwLock::new(preferences.clone()));
+    let preferences_for_worker = shared_preferences.clone();
+    if let Err(error) = db.set_save_window_titles(preferences.save_window_titles) {
+        eprintln!("Stored window titles could not be removed: {error}");
+    }
     let stager = Arc::new(DragDropStager::new(data_dir.join("drops")));
     stager.cleanup_old_sessions();
     let is_pinned = Arc::new(AtomicBool::new(false));
@@ -148,6 +154,29 @@ pub fn run() {
             let weight = item.pdf.as_ref().map_or(0, |pdf| pdf.len())
                 + item.text.as_ref().map_or(0, |text| text.len())
                 + item.image_png.as_ref().map_or(0, |image| image.len());
+            // Privacy comes before any write: a skipped copy never reaches the database.
+            let skipped = {
+                let preferences = preferences_for_worker.read();
+                privacy::check(
+                    &privacy::Copy { app: item.source_app.as_deref(), title: item.source_title.as_deref(), text: item.text.as_deref() },
+                    &privacy::Rules {
+                        ignored_apps: &preferences.ignored_apps,
+                        ignored_title_words: &preferences.ignored_title_words,
+                        secret_allowed_apps: &preferences.secret_allowed_apps,
+                    },
+                )
+            };
+            if let Some(skip) = skipped {
+                drop(item);
+                bytes_for_worker.fetch_sub(weight, Ordering::Relaxed);
+                if let Some(app) = app_handle_for_listener.read().as_ref() {
+                    let _ = app.emit("clip-skipped", serde_json::json!({ "reason": skip.reason() }));
+                    if skip == privacy::Skip::Once {
+                        let _ = app.emit("ignore-next-copy", false);
+                    }
+                }
+                continue;
+            }
             let inserted = if let Some(pdf) = item.pdf {
                 db_for_listener.insert_pdf(
                     &pdf,
@@ -326,7 +355,11 @@ pub fn run() {
         native_drag_active,
         window_move_active: Arc::new(AtomicBool::new(false)),
         capture_paused,
-        preferences: Arc::new(RwLock::new(preferences)),
+        preferences: {
+            // Start-up may have turned keys off above; the worker shares the same settings.
+            *shared_preferences.write() = preferences;
+            shared_preferences
+        },
         _listener: listener_holder,
     };
 
@@ -352,6 +385,7 @@ pub fn run() {
             let snip_item = MenuItem::with_id(app, "snip", "Screen snip", true, None::<&str>)?;
             let quick_item = MenuItem::with_id(app, "quick", "Quick Clipboard", true, None::<&str>)?;
             let pad_item = MenuItem::with_id(app, "pad", "Show Capture Pad", true, None::<&str>)?;
+            let ignore_item = MenuItem::with_id(app, "ignore-next", "Ignore next copy", true, None::<&str>)?;
             let reset_item =
                 MenuItem::with_id(app, "reset-pad", "Reset Pad position", true, None::<&str>)?;
             let disarm_item = MenuItem::with_id(
@@ -367,6 +401,7 @@ pub fn run() {
                     &toggle_item,
                     &quick_item,
                     &snip_item,
+                    &ignore_item,
                     &pad_item,
                     &reset_item,
                     &disarm_item,
@@ -399,6 +434,9 @@ pub fn run() {
                     }
                     "pad" => {
                         let _ = window::show_capture_pad(app.clone());
+                    }
+                    "ignore-next" => {
+                        commands::ignore_next_copy(app.clone(), true);
                     }
                     "reset-pad" => {
                         let _ = window::reset_capture_pad(app.clone());
@@ -615,6 +653,8 @@ pub fn run() {
             screen_capture::capture_monitor,
             commands::get_preferences,
             commands::update_preferences,
+            commands::ignore_next_copy,
+            commands::ignoring_next_copy,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

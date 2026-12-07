@@ -1,16 +1,18 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useState, useEffect, useRef } from "react";
-import { HardDrive, Keyboard, Monitor, ScanLine, Trash2 } from "lucide-react";
+import { HardDrive, Keyboard, Monitor, ScanLine, ShieldCheck, Trash2 } from "lucide-react";
 import type { StorageStats, Preferences } from "../types/clip";
 import { formatBytes } from "../lib/format";
 import { Dialog } from "./Dialog";
 import { ThemeChoice } from "./ThemeChoice";
 import { KeyboardSettings } from "./KeyboardSettings";
+import { PrivacySettings } from "./PrivacySettings";
 import { checkShortcuts } from "../lib/shortcuts";
-type Page = "general" | "capture" | "shortcuts" | "storage";
+type Page = "general" | "capture" | "privacy" | "shortcuts" | "storage";
 const pages: { id: Page; label: string; Icon: typeof Monitor }[] = [
   { id: "general", label: "General", Icon: Monitor },
   { id: "capture", label: "Capture", Icon: ScanLine },
+  { id: "privacy", label: "Privacy", Icon: ShieldCheck },
   { id: "shortcuts", label: "Shortcuts", Icon: Keyboard },
   { id: "storage", label: "Storage", Icon: HardDrive },
 ];
@@ -181,6 +183,9 @@ export function HousekeepingModal({
             <label className="preference-toggle"><span>Sound volume: {draft.soundVolume ?? 70}%</span><input aria-label="Capture sound volume" type="range" min="0" max="100" step="5" value={draft.soundVolume ?? 70} onChange={e=>setDraft({...draft,soundVolume:Number(e.target.value)})}/></label>
             <button type="button" className="button" onClick={() => void invoke("preview_capture_sound", {volume:draft.soundVolume ?? 70}).catch(e => setError(String(e)))}>Play sound sample</button>
             </fieldset>
+            </div>
+            <div data-page="privacy" hidden={page !== "privacy"}>
+            <PrivacySettings draft={draft} onChange={value=>{setDraft(value);setSaved(false);}}/>
             </div>
             <div data-page="shortcuts" hidden={page !== "shortcuts"}>
             <fieldset className="settings-section" disabled={busy}>

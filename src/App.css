@@ -201,6 +201,10 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .preference-toggle { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 60px; margin-bottom: 4px; padding: 10px 16px; border: 1px solid var(--border); border-radius: var(--radius-m); background: var(--panel); }
 .preference-toggle:hover { background: color-mix(in srgb, var(--panel) 60%, var(--raised)); }
 .preference-toggle > span { flex: 1; min-width: 0; font-weight: 400; }
+.preference-list { display: grid; gap: 8px; margin-bottom: 4px; padding: 10px 16px; border: 1px solid var(--border); border-radius: var(--radius-m); background: var(--panel); }
+.preference-list > span { font-weight: 400; }
+.preference-list small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; line-height: 16px; }
+.preference-list textarea { width: 100%; min-height: 64px; max-height: 160px; resize: vertical; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-s); background: var(--raised); color: var(--text); }
 .preference-toggle > select, .preference-toggle > input { flex-shrink: 0; }
 .preference-toggle small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; line-height: 16px; }
 .preference-toggle small.field-error { color: var(--danger); font-weight: 600; }

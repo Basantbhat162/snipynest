@@ -27,6 +27,8 @@ pub(crate) fn search_condition(param: usize, columns: &[&str]) -> String {
 pub struct Database {
     pub(super) conn: Arc<Mutex<Connection>>,
     blob_store: BlobStore,
+    /// Off by default: window titles can name private documents and chats.
+    save_titles: std::sync::atomic::AtomicBool,
 }
 
 impl Database {
@@ -51,9 +53,24 @@ impl Database {
         let db = Self {
             conn: Arc::new(Mutex::new(conn)),
             blob_store,
+            save_titles: std::sync::atomic::AtomicBool::new(false),
         };
 
         Ok(db)
+    }
+
+    /// Whether new clips keep the source window's title. Turning it off also removes the
+    /// titles already stored, so the setting means what it says.
+    pub fn set_save_window_titles(&self, on: bool) -> Result<usize> {
+        self.save_titles.store(on, std::sync::atomic::Ordering::SeqCst);
+        if on {
+            return Ok(0);
+        }
+        self.conn.lock().execute("UPDATE clips SET source_title = NULL WHERE source_title IS NOT NULL", [])
+    }
+
+    fn title_to_store<'a>(&self, title: Option<&'a str>) -> Option<&'a str> {
+        title.filter(|_| self.save_titles.load(std::sync::atomic::Ordering::SeqCst))
     }
 
     /// Insert or update a text clip (deduplicated by SHA-256)
@@ -64,6 +81,7 @@ impl Database {
         source_app: Option<&str>,
         source_title: Option<&str>,
     ) -> Result<Clip> {
+        let source_title = self.title_to_store(source_title);
         if text.trim().is_empty() || text.len() > 4 * 1024 * 1024 {
             return Err(rusqlite::Error::InvalidQuery);
         }
@@ -146,6 +164,7 @@ impl Database {
         source_app: Option<&str>,
         source_title: Option<&str>,
     ) -> Result<Clip> {
+        let source_title = self.title_to_store(source_title);
         // Exact clipboard restores need no PNG encode, thumbnail or blob write.
         let input_hash=BlobStore::compute_hash(bytes);
         let existing={
@@ -277,6 +296,7 @@ impl Database {
         source_app: Option<&str>,
         source_title: Option<&str>,
     ) -> Result<Clip> {
+        let source_title = self.title_to_store(source_title);
         use base64::Engine;
         let thumbnail = preview.and_then(|png| {
             let image = super::blob::decode_image(png).ok()?.thumbnail(384, 384);
@@ -726,6 +746,22 @@ mod tests {
     }
 
     #[test]
+    fn window_titles_are_stored_only_when_turned_on_and_turning_off_removes_them() {
+        let dir = test_directory();
+        let db = Database::new(&dir.join("test.db"), &dir.join("blobs")).unwrap();
+        let hidden = db.insert_text("first", ClipType::Text, Some("notepad.exe"), Some("Salary review.txt")).unwrap();
+        assert_eq!(hidden.source_title, None);
+        assert_eq!(hidden.source_app.as_deref(), Some("notepad.exe"));
+        db.set_save_window_titles(true).unwrap();
+        let kept = db.insert_text("second", ClipType::Text, Some("notepad.exe"), Some("Notes.txt")).unwrap();
+        assert_eq!(kept.source_title.as_deref(), Some("Notes.txt"));
+        assert_eq!(db.set_save_window_titles(false).unwrap(), 1);
+        assert_eq!(db.get_clip(&kept.id).unwrap().unwrap().source_title, None);
+        drop(db);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn history_previews_are_bounded_but_full_clip_text_is_preserved() {
         let dir = test_directory();
         let db = Database::new(&dir.join("test.db"), &dir.join("blobs")).unwrap();
@@ -1020,6 +1056,7 @@ mod tests {
     fn search_is_literal_unicode_case_insensitive_and_follows_edits_and_deletes() {
         let root = test_directory();
         let db = Database::new(&root.join("test.db"), &root.join("blobs")).unwrap();
+        db.set_save_window_titles(true).unwrap(); // titles are searched when they are kept
         let ecole = db.insert_text("Rendez-vous à l'ÉCOLE demain", ClipType::Text, Some("Notes".into()), Some("Plan".into())).unwrap();
         let quote = db.insert_text(r#"say "hi" (100%_done)"#, ClipType::Text, None, None).unwrap();
         let search = |q: &str| db.query_clips(&ClipFilter { search: Some(q.into()), ..Default::default() }).unwrap()

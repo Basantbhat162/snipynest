@@ -57,4 +57,8 @@ export interface Preferences {
   soundVolume?: number;
   padHideSeconds?: number;
   padOnHistoryClose?: boolean;
+  saveWindowTitles?: boolean;
+  ignoredApps?: string[];
+  ignoredTitleWords?: string[];
+  secretAllowedApps?: string[];
 }
