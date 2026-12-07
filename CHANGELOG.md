@@ -9,6 +9,7 @@
   - Keycap number badges, and a focus ring that appears only when you use the keyboard.
 - Quick Clipboard and Capture Pad match the new look: Quick Clipboard has the selector bar, list rows with a selection pill, and row actions that appear on the active row. Capture Pad has a quieter control rail.
 - Companion popup, settings and result pages are redesigned to match the desktop: capture actions are command cards with shortcut keycaps, options sit in a tidy expander with a toggle switch, and pages use card panels with one primary button.
+- Shortcut settings check as you type and name the exact shortcut that conflicts, whether with another SnipyNest shortcut, a common app shortcut, or another app that already owns it.
 - Settings now has four pages (General, Capture, Shortcuts, Storage). Settings are card rows with toggle switches, and Save stays visible at the bottom.
 - Editor:
   - New Pixelate tool. It points to Redact for secrets, because pixelation can sometimes be reversed.

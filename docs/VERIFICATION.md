@@ -1,3 +1,20 @@
+# Verification — SnipyNest 2.0 shortcut conflict messages, December 7, 2026
+
+- **Native:**
+  - `conflict_message` in `clipboard/listener.rs` names each shortcut that `RegisterHotKey` refused, both at startup and on Save, where it adds that the previous shortcuts were kept.
+  - `Preferences::validate` names the field with a format error, and both fields that share a shortcut, however it is spelled.
+  - An unreadable stored shortcut now falls back to its default instead of stopping the listener thread.
+- **Settings:**
+  - `src/lib/shortcuts.ts` mirrors the native parser. Global shortcut rows show errors (format, duplicate) and warnings (Ctrl+letter combinations common in apps) as you type, with `aria-invalid` and `aria-describedby`.
+  - Save is blocked only by errors, and it then opens the Shortcuts page.
+- **Tests:**
+  - Rust passed 97 tests (5 ignored), with new tests for conflict naming and duplicate and format messages.
+  - The frontend suite has new tests for the parser and checks, and for settings blocking an invalid save but allowing a warning.
+  - A visual check of the Shortcuts page with a duplicate and a warning was done in headless Edge.
+- **Not verified:** a real conflict with another running app, which needs Windows with a second app holding the hotkey.
+
+## Earlier verification
+
 # Verification — SnipyNest 2.0 Companion redesign, December 7, 2026
 
 - **Styles:** `extension/popup.css` is rewritten on tokens that mirror `src/styles/tokens.css`, covering light, dark, reduced motion and forced colours.
@@ -10,8 +27,6 @@
   - options in light, and the result page in dark.
 - **Tests:** the frontend and Companion suites passed 164 tests, including the popup MV3 script check.
 - **Not verified:** the loaded extension in Brave, Chrome or Edge, real shortcut text in keycaps, and popup height limits.
-
-## Earlier verification
 
 # Verification — SnipyNest 2.0 Quick Clipboard and Capture Pad restyle, December 7, 2026
 

@@ -82,13 +82,19 @@ impl Preferences {
         if !["arrival", "always", "off"].contains(&self.pad_mode.as_str()) {
             return Err("Invalid Capture Pad mode".into());
         }
-        let a = crate::clipboard::listener::parse_shortcut(&self.snip_shortcut)?;
-        let b = crate::clipboard::listener::parse_shortcut(&self.history_shortcut)?;
-        let c = crate::clipboard::listener::parse_shortcut(&self.quick_capture_shortcut)?;
-        let d = crate::clipboard::listener::parse_shortcut(&self.quick_clipboard_shortcut)?;
-        let unique: std::collections::HashSet<_> = [a,b,c,d].into_iter().collect();
-        if unique.len() != 4 {
-            return Err("Snip, history, quick capture and Quick Clipboard shortcuts must be different".into());
+        let shortcuts = [
+            ("Screen snip", &self.snip_shortcut),
+            ("History", &self.history_shortcut),
+            ("Quick monitor capture", &self.quick_capture_shortcut),
+            ("Quick Clipboard", &self.quick_clipboard_shortcut),
+        ];
+        let mut parsed = Vec::with_capacity(shortcuts.len());
+        for (label, value) in shortcuts {
+            let keys = crate::clipboard::listener::parse_shortcut(value).map_err(|error| format!("{label} shortcut: {error}"))?;
+            if let Some((other, _)) = parsed.iter().find(|(_, existing)| *existing == keys) {
+                return Err(format!("{other} and {label} both use {}. Give each a different shortcut.", value.trim()));
+            }
+            parsed.push((label, keys));
         }
         Ok(())
     }
@@ -182,6 +188,17 @@ mod tests {
     fn quick_capture_cannot_reuse_history_shortcut() {
         let mut preferences = Preferences::default();
         preferences.quick_capture_shortcut = preferences.history_shortcut.clone();
-        assert!(preferences.validate().is_err());
+        assert_eq!(
+            preferences.validate().unwrap_err(),
+            "History and Quick monitor capture both use Ctrl+Shift+V. Give each a different shortcut."
+        );
+    }
+    #[test]
+    fn duplicate_detection_ignores_spelling_and_names_the_bad_field() {
+        let mut preferences = Preferences::default();
+        preferences.quick_clipboard_shortcut = "shift + ctrl + s".into();
+        assert!(preferences.validate().unwrap_err().starts_with("Screen snip and Quick Clipboard both use"));
+        preferences.quick_clipboard_shortcut = "Shift+Q".into();
+        assert_eq!(preferences.validate().unwrap_err(), "Quick Clipboard shortcut: A shortcut must include Ctrl or Alt");
     }
 }

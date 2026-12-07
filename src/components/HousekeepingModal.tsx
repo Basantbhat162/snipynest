@@ -6,6 +6,7 @@ import { formatBytes } from "../lib/format";
 import { Dialog } from "./Dialog";
 import { ThemeChoice } from "./ThemeChoice";
 import { KeyboardSettings } from "./KeyboardSettings";
+import { checkShortcuts } from "../lib/shortcuts";
 type Page = "general" | "capture" | "shortcuts" | "storage";
 const pages: { id: Page; label: string; Icon: typeof Monitor }[] = [
   { id: "general", label: "General", Icon: Monitor },
@@ -39,6 +40,23 @@ export function HousekeepingModal({
   const [keyboardBusy,setKeyboardBusy]=useState(false);
   const [error, setError] = useState("");
   const [page, setPage] = useState<Page>("general");
+  // Index order: Screen snip, History, Quick monitor capture, Quick Clipboard.
+  const checks = draft ? checkShortcuts([
+    ["Screen snip", draft.snipShortcut ?? "Ctrl+Shift+S"],
+    ["History", draft.historyShortcut ?? "Ctrl+Shift+V"],
+    ["Quick monitor capture", draft.quickCaptureShortcut ?? "Ctrl+Alt+S"],
+    ["Quick Clipboard", draft.quickClipboardShortcut ?? "Ctrl+Alt+V"],
+  ]) : [];
+  const note = (index: number) => {
+    const check = checks[index];
+    if (check?.error) return <small className="field-error" id={`shortcut-note-${index}`}>{check.error}</small>;
+    if (check?.warning) return <small className="field-warning" id={`shortcut-note-${index}`}>{check.warning}</small>;
+    return null;
+  };
+  const noteProps = (index: number) => ({
+    "aria-invalid": checks[index]?.error ? true : undefined,
+    "aria-describedby": checks[index]?.error || checks[index]?.warning ? `shortcut-note-${index}` : undefined,
+  });
   async function empty() {
     setBusy(true);
     setError("");
@@ -78,6 +96,11 @@ export function HousekeepingModal({
             className="preferences"
             onSubmit={(event) => {
               event.preventDefault();
+              if (checks.some(check => check.error)) {
+                setPage("shortcuts");
+                setError("Fix the highlighted shortcut before saving.");
+                return;
+              }
               setBusy(true);
               setError("");
               setSaved(false);
@@ -163,11 +186,11 @@ export function HousekeepingModal({
             <fieldset className="settings-section" disabled={busy}>
               <legend>Global shortcuts</legend>
               <p className="settings-description">These shortcuts work while SnipyNest is running in the tray.</p>
-            <label className="preference-toggle"><span>Screen snip shortcut</span><input aria-label="Screen snip shortcut" value={draft.snipShortcut ?? "Ctrl+Shift+S"} onChange={e=>setDraft({...draft,snipShortcut:e.target.value})}/></label>
-            <label className="preference-toggle"><span>Quick monitor capture<small>Copies the monitor under your pointer.</small></span><input aria-label="Quick monitor capture shortcut" value={draft.quickCaptureShortcut ?? "Ctrl+Alt+S"} onChange={e=>setDraft({...draft,quickCaptureShortcut:e.target.value})}/></label>
+            <label className="preference-toggle"><span>Screen snip shortcut{note(0)}</span><input aria-label="Screen snip shortcut" {...noteProps(0)} value={draft.snipShortcut ?? "Ctrl+Shift+S"} onChange={e=>setDraft({...draft,snipShortcut:e.target.value})}/></label>
+            <label className="preference-toggle"><span>Quick monitor capture<small>Copies the monitor under your pointer.</small>{note(2)}</span><input aria-label="Quick monitor capture shortcut" {...noteProps(2)} value={draft.quickCaptureShortcut ?? "Ctrl+Alt+S"} onChange={e=>setDraft({...draft,quickCaptureShortcut:e.target.value})}/></label>
             <label className="preference-toggle"><span>Exclude taskbar<small>Quick snapshots use the monitor’s usable work area.</small></span><input type="checkbox" role="switch" checked={draft.excludeTaskbar??true} onChange={e=>setDraft({...draft,excludeTaskbar:e.target.checked})}/></label>
-            <label className="preference-toggle"><span>History shortcut</span><input aria-label="History shortcut" value={draft.historyShortcut ?? "Ctrl+Shift+V"} onChange={e=>setDraft({...draft,historyShortcut:e.target.value})}/></label>
-            <label className="preference-toggle"><span>Quick Clipboard<small>Small clipboard with one-action paste.</small></span><input aria-label="Quick Clipboard shortcut" value={draft.quickClipboardShortcut ?? "Ctrl+Alt+V"} onChange={e=>setDraft({...draft,quickClipboardShortcut:e.target.value})}/></label>
+            <label className="preference-toggle"><span>History shortcut{note(1)}</span><input aria-label="History shortcut" {...noteProps(1)} value={draft.historyShortcut ?? "Ctrl+Shift+V"} onChange={e=>setDraft({...draft,historyShortcut:e.target.value})}/></label>
+            <label className="preference-toggle"><span>Quick Clipboard<small>Small clipboard with one-action paste.</small>{note(3)}</span><input aria-label="Quick Clipboard shortcut" {...noteProps(3)} value={draft.quickClipboardShortcut ?? "Ctrl+Alt+V"} onChange={e=>setDraft({...draft,quickClipboardShortcut:e.target.value})}/></label>
             <label className="preference-toggle"><span>Use SnipyNest for Win+V<small>Experimental, while running. Intercepts only Win+V; turn off to restore Windows Clipboard.</small></span><input type="checkbox" role="switch" checked={draft.replaceWinV ?? false} onChange={e=>setDraft({...draft,replaceWinV:e.target.checked})}/></label>
             <button type="button" className="text-button" onClick={()=>{setDraft({...draft,snipShortcut:"Ctrl+Shift+S",historyShortcut:"Ctrl+Shift+V",quickCaptureShortcut:"Ctrl+Alt+S",quickClipboardShortcut:"Ctrl+Alt+V",replaceWinV:false});setSaved(false);}}>Reset shortcuts</button>
             </fieldset>

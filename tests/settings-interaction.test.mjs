@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
+import * as shortcuts from "../src/lib/shortcuts.ts";
 
 const compiled = ts.transpileModule(readFileSync(new URL("../src/components/HousekeepingModal.tsx", import.meta.url), "utf8"), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 },
@@ -33,13 +34,14 @@ function fixture(save) {
     "./Dialog": { Dialog: "dialog" },
     "./ThemeChoice": { ThemeChoice: "theme-choice" },
     "./KeyboardSettings": { KeyboardSettings: "keyboard-settings" },
+    "../lib/shortcuts": shortcuts,
   };
   const exports = {};
   new Function("require", "exports", compiled)(name => {
     assert.ok(name in modules, name);
     return modules[name];
   }, exports);
-  const preferences = { capturePaused: false, startAtLogin: false, trashRetentionDays: 30, snipShortcut: "Ctrl+Alt+Q", historyShortcut: "Ctrl+Alt+V", quickCaptureShortcut: "Ctrl+Alt+A" };
+  const preferences = { capturePaused: false, startAtLogin: false, trashRetentionDays: 30, snipShortcut: "Ctrl+Alt+Q", historyShortcut: "Ctrl+Alt+V", quickCaptureShortcut: "Ctrl+Alt+A", quickClipboardShortcut: "Ctrl+Alt+C" };
   const render = () => {
     cursor = 0;
     tree = exports.HousekeepingModal({ preferences, stats: null, onPreferencesChange: save, onClose() {}, onEmptyTrash: async () => {} });
@@ -111,4 +113,25 @@ test("settings pages switch from the selector bar, and an invalid field on a hid
   form.render();
   assert.equal(page().props.children[1], "General");
   assert.equal(reported.length, 1);
+});
+
+test("shortcut problems show while typing and block saving until fixed", async () => {
+  const saves = [];
+  const form = fixture(async value => { saves.push(value); });
+  const input = label => form.nodes().find(node => node.type === "input" && node.props["aria-label"] === label);
+  input("History shortcut").props.onChange({ target: { value: "ctrl + alt + q" } });
+  form.render();
+  assert.equal(input("History shortcut").props["aria-invalid"], true);
+  assert.ok(form.nodes().some(node => node.props?.className === "field-error" && node.props.children === "Screen snip already uses Ctrl+Alt+Q."));
+  form.submit();
+  await form.flush();
+  assert.equal(saves.length, 0, "an invalid shortcut is never sent");
+  assert.ok(form.nodes().some(node => node.props?.role === "alert" && node.props.children === "Fix the highlighted shortcut before saving."));
+  input("History shortcut").props.onChange({ target: { value: "Ctrl+C" } });
+  form.render();
+  assert.equal(input("History shortcut").props["aria-invalid"], undefined);
+  assert.match(form.nodes().find(node => node.props?.className === "field-warning").props.children, /Ctrl\+C is Copy in most apps/);
+  form.submit();
+  await form.flush();
+  assert.equal(saves.length, 1, "a warning does not block saving");
 });

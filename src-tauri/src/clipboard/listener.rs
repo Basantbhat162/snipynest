@@ -67,6 +67,27 @@ pub fn parse_shortcut(value: &str) -> Result<(u32, u32), String> {
     Ok((modifiers, key.ok_or("A shortcut needs a letter or number")?))
 }
 
+/// What each registered global shortcut does, in hotkey-id order 1, 2 and 4.
+pub const SHORTCUT_LABELS: [&str; 3] = ["Screen snip", "History", "Quick monitor capture"];
+
+/// A plain message naming every shortcut Windows refused, so the person knows which one to
+/// change. `kept` says the previous shortcuts stay active (a failed change in Settings).
+pub fn conflict_message(failed: &[(&str, &str)], kept: bool) -> Option<String> {
+    let names: Vec<String> = failed.iter().map(|(label, keys)| format!("{keys} ({label})")).collect();
+    let list = match names.as_slice() {
+        [] => return None,
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    };
+    let verb = if failed.len() == 1 { "is" } else { "are" };
+    let tail = if kept {
+        "Your previous shortcuts were kept. Choose a different combination in Settings > Shortcuts."
+    } else {
+        "Choose a different combination in Settings > Shortcuts, or use the tray menu."
+    };
+    Some(format!("{list} {verb} already used by another app. {tail}"))
+}
+
 const WM_STOP_LISTENER: u32 = WM_USER + 101;
 
 pub struct ClipboardListener {
@@ -124,11 +145,14 @@ impl ClipboardListener {
             }
         });
         let handle = thread::spawn(move || {
+            // Stored shortcuts are validated on save; fall back to the defaults rather than
+            // stopping the listener if a stored value is ever unreadable.
             let mut current = [
-                parse_shortcut(&snip).unwrap(),
-                parse_shortcut(&history).unwrap(),
-                parse_shortcut(&quick).unwrap(),
+                parse_shortcut(&snip).unwrap_or((MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, 'S' as u32)),
+                parse_shortcut(&history).unwrap_or((MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, 'V' as u32)),
+                parse_shortcut(&quick).unwrap_or((MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'S' as u32)),
             ];
+            let mut names = [snip, history, quick];
             while running_clone.load(Ordering::Relaxed) {
                 unsafe {
                     let hinstance = GetModuleHandleW(std::ptr::null());
@@ -189,10 +213,14 @@ impl ClipboardListener {
                         std::thread::sleep(std::time::Duration::from_millis(500));
                         continue;
                     }
+                    let mut refused = Vec::new();
                     for (index, (modifiers, key)) in current.iter().enumerate() {
                         if RegisterHotKey(hwnd, [1, 2, 4][index], *modifiers, *key) == 0 {
-                            *error_in_thread.lock()=Some("A shortcut is used by another app. Change it in Settings or use the tray.".into());
+                            refused.push((SHORTCUT_LABELS[index], names[index].as_str()));
                         }
+                    }
+                    if let Some(message) = conflict_message(&refused, false) {
+                        *error_in_thread.lock() = Some(message);
                     }
                     let fallback = (MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, 0x56);
                     if !current.contains(&fallback) {
@@ -226,11 +254,19 @@ impl ClipboardListener {
                                     UnregisterHotKey(hwnd, 2);
                                     UnregisterHotKey(hwnd, 3);
                                     UnregisterHotKey(hwnd, 4);
-                                    let first = RegisterHotKey(hwnd, 1, next[0].0, next[0].1) != 0;
-                                    let second = RegisterHotKey(hwnd, 2, next[1].0, next[1].1) != 0;
-                                    let third = RegisterHotKey(hwnd, 4, next[2].0, next[2].1) != 0;
-                                    if first && second && third {
+                                    let registered = [
+                                        RegisterHotKey(hwnd, 1, next[0].0, next[0].1) != 0,
+                                        RegisterHotKey(hwnd, 2, next[1].0, next[1].1) != 0,
+                                        RegisterHotKey(hwnd, 4, next[2].0, next[2].1) != 0,
+                                    ];
+                                    let requested = [snip.as_str(), history.as_str(), quick.as_str()];
+                                    let refused: Vec<(&str, &str)> = (0..3)
+                                        .filter(|index| !registered[*index])
+                                        .map(|index| (SHORTCUT_LABELS[index], requested[index]))
+                                        .collect();
+                                    if refused.is_empty() {
                                         current = next;
+                                        names = [snip.clone(), history.clone(), quick.clone()];
                                         *error_in_thread.lock() = None;
                                         Ok(())
                                     } else {
@@ -240,8 +276,7 @@ impl ClipboardListener {
                                         RegisterHotKey(hwnd, 1, current[0].0, current[0].1);
                                         RegisterHotKey(hwnd, 2, current[1].0, current[1].1);
                                         RegisterHotKey(hwnd, 4, current[2].0, current[2].1);
-                                        Err("Shortcut conflict. Previous bindings were retained."
-                                            .into())
+                                        Err(conflict_message(&refused, true).unwrap_or_default())
                                     }
                                 });
                                 if !current.contains(&fallback) {
@@ -430,5 +465,22 @@ mod shortcut_tests {
         assert_eq!(parse_shortcut("Ctrl+Shift+S").unwrap().1, 0x53);
         assert!(parse_shortcut("S").is_err());
         assert!(parse_shortcut("Ctrl+S+V").is_err());
+    }
+}
+
+#[cfg(test)]
+mod conflict_tests {
+    use super::conflict_message;
+
+    #[test]
+    fn conflicts_name_each_refused_shortcut() {
+        assert_eq!(conflict_message(&[], false), None);
+        assert_eq!(
+            conflict_message(&[("Screen snip", "Ctrl+Shift+S")], true).unwrap(),
+            "Ctrl+Shift+S (Screen snip) is already used by another app. Your previous shortcuts were kept. Choose a different combination in Settings > Shortcuts."
+        );
+        let both = conflict_message(&[("Screen snip", "Ctrl+Shift+S"), ("History", "Ctrl+Shift+V"), ("Quick monitor capture", "Ctrl+Alt+S")], false).unwrap();
+        assert!(both.starts_with("Ctrl+Shift+S (Screen snip), Ctrl+Shift+V (History) and Ctrl+Alt+S (Quick monitor capture) are already used"), "{both}");
+        assert!(both.ends_with("or use the tray menu."));
     }
 }
