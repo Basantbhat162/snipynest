@@ -1,5 +1,5 @@
 import {
-  ArrowRight, Circle, Crop, Hand, Hash, Highlighter, Minus, Pen, Shield, Square, Type,
+  ArrowRight, Circle, Crop, Grid3x3, Hand, Hash, Highlighter, Minus, Pen, Shield, Square, Type,
 } from "lucide-react";
 import type { AnnotationTool } from "../../annotation/document";
 import type { CropEdge } from "../../annotation/crop";
@@ -9,19 +9,28 @@ export type EditorMode = "inline" | "window" | "fullscreen";
 export type ExportAction = "copy" | "save" | "pdf";
 export type CropMode = "adjust" | "draw";
 
+/** Editor tools in toolbar order. `key` is the single-letter shortcut (no modifier). */
 export const tools = [
-  { id: "crop", label: "Crop", icon: Crop },
-  { id: "pen", label: "Pen", icon: Pen },
-  { id: "arrow", label: "Arrow", icon: ArrowRight },
-  { id: "line", label: "Line", icon: Minus },
-  { id: "rect", label: "Box", icon: Square },
-  { id: "ellipse", label: "Ellipse", icon: Circle },
-  { id: "highlight", label: "Highlight", icon: Highlighter },
-  { id: "redact", label: "Redact", icon: Shield },
-  { id: "text", label: "Text", icon: Type },
-  { id: "step", label: "Step", icon: Hash },
-  { id: "pan", label: "Pan", icon: Hand },
+  { id: "crop", label: "Crop", icon: Crop, key: "C" },
+  { id: "pen", label: "Pen", icon: Pen, key: "P" },
+  { id: "arrow", label: "Arrow", icon: ArrowRight, key: "A" },
+  { id: "line", label: "Line", icon: Minus, key: "L" },
+  { id: "rect", label: "Box", icon: Square, key: "B" },
+  { id: "ellipse", label: "Ellipse", icon: Circle, key: "E" },
+  { id: "highlight", label: "Highlight", icon: Highlighter, key: "H" },
+  { id: "redact", label: "Redact", icon: Shield, key: "R" },
+  { id: "pixelate", label: "Pixelate", icon: Grid3x3, key: "X" },
+  { id: "text", label: "Text", icon: Type, key: "T" },
+  { id: "step", label: "Step", icon: Hash, key: "N" },
+  { id: "pan", label: "Pan", icon: Hand, key: "V" },
 ] as const;
+
+/** The tool for a shortcut key, or null. Letters only; any modifier means it is not a tool key. */
+export function toolForKey(event: { key: string; ctrlKey: boolean; altKey: boolean; metaKey: boolean }): AnnotationTool | null {
+  if (event.ctrlKey || event.altKey || event.metaKey || event.key.length !== 1) return null;
+  const key = event.key.toUpperCase();
+  return tools.find(tool => tool.key === key)?.id ?? null;
+}
 
 export const palette = [
   { color: "#ef4444", label: "Red" },
@@ -59,6 +68,7 @@ export function toolHint(tool: AnnotationTool, crop: Rectangle | null, quickCrop
     case "step": return `Click to place step ${nextStep}.`;
     case "pan": return "Zoom in, then drag to move around the image.";
     case "redact": return "Drag a solid block over information to remove it.";
+    case "pixelate": return "Drag over an area to blur it into blocks. Pixelation can sometimes be reversed; use Redact for passwords and secrets.";
     default: return "Drag on the image to annotate. Ctrl+Z undoes.";
   }
 }

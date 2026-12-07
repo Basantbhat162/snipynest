@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { AnnotationDocument } from "../src/annotation/document.ts";
+import { AnnotationDocument, pixelateGrid } from "../src/annotation/document.ts";
 
 // A small pixel canvas adapter keeps the document seam testable without a GPU.
 class PixelCanvas {
@@ -179,4 +179,13 @@ test("quick crop export leaves the document and undo history unchanged", () => {
   assert.equal(editor.exportPng(), original);
   assert.equal(editor.canUndo, false);
   assert.throws(() => editor.exportPng({x: 3, y: 0, width: 2, height: 1}), /crop/i);
+});
+
+test("pixelate covers whole image pixels inside the image with blocks that grow with the stroke", () => {
+  assert.deepEqual(pixelateGrid({ x: -5.5, y: 2.2, width: 40, height: 20.1 }, 4, 30, 100), {
+    x: 0, y: 2, width: 30, height: 21, block: 12, columns: 3, rows: 2,
+  });
+  assert.equal(pixelateGrid({ x: 1, y: 1, width: 2, height: 2 }, 2, 100, 100).block, 6, "blocks never get smaller than 6 pixels");
+  assert.equal(pixelateGrid({ x: 120, y: 0, width: 10, height: 10 }, 2, 100, 100), null, "an area outside the image draws nothing");
+  assert.equal(pixelateGrid({ x: 5, y: 5, width: 0, height: 10 }, 2, 100, 100), null);
 });

@@ -86,6 +86,11 @@
 .annotator-palette button > span { width: 18px; height: 18px; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--text) 35%, transparent); }
 .annotator-palette button[aria-pressed="true"] { border-color: var(--edit-accent); background: var(--panel); }
 .annotator-palette button svg { position: absolute; color: var(--text); background: var(--panel); border-radius: 50%; right: 1px; bottom: 2px; }
+.annotator-custom-color { width: 28px; min-height: 32px; padding: 6px 4px; border: 1px solid transparent; border-radius: var(--radius-s); background: transparent; cursor: pointer; }
+.annotator-custom-color:hover { background: var(--hover-fill); }
+.annotator-custom-color:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.annotator-custom-color::-webkit-color-swatch-wrapper { padding: 0; }
+.annotator-custom-color::-webkit-color-swatch { border: 1px solid color-mix(in srgb, var(--text) 35%, transparent); border-radius: 50%; }
 .annotator-zoom { display: flex; align-items: center; gap: 1px; margin-left: auto; }
 .annotator-zoom button { min-height: 30px; padding: 5px; font-size: 12px; min-width: 28px; }
 .annotator-text { display: grid; gap: 5px; padding: 10px 12px 0; color: var(--edit-muted); font-size: 12px; flex-shrink: 0; }
@@ -192,6 +197,10 @@
 .region-color-options, .region-extra-zoom { display: flex; justify-content: space-between; gap: 2px; }
 .annotator .region-color-options button { width: 32px; min-height: 32px; padding: 6px; border-radius: 3px; }
 .region-color-options button[aria-pressed="true"] { outline: 1px solid var(--accent); outline-offset: -1px; }
+.region-custom-color { width: 32px; min-height: 32px; padding: 6px; border: 0; border-radius: var(--radius-s); background: transparent; cursor: pointer; }
+.region-custom-color:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.region-custom-color::-webkit-color-swatch-wrapper { padding: 0; }
+.region-custom-color::-webkit-color-swatch { border: 1px solid color-mix(in srgb, var(--text) 35%, transparent); border-radius: 50%; }
 .region-extra-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
 .annotator .region-extra-tools button { justify-content: flex-start; padding: 5px; font-size: 12px; }
 .region-extra-zoom { border-top: 1px solid var(--border); padding-top: 5px; margin-top: 5px; }

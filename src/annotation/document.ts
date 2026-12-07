@@ -14,6 +14,7 @@ export type AnnotationTool =
   | "rect"
   | "ellipse"
   | "redact"
+  | "pixelate"
   | "text"
   | "step"
   | "pan";
@@ -30,9 +31,57 @@ export const MAX_IMAGE_PIXELS = 40_000_000;
 const UNDO_BYTES = 4 * 1024 * 1024;
 const UNDO_ACTIONS = 256;
 
+/** Image pixels a pixelate action may read: the document canvas, or the canvas itself. */
+export type PixelSource = CanvasImageSource & { width: number; height: number };
+
+/**
+ * The area and block grid for a pixelate action: the rectangle clamped to whole image
+ * pixels, and how many blocks cover it. Blocks grow with the stroke width.
+ */
+export function pixelateGrid(
+  rectangle: Rectangle,
+  strokeWidth: number,
+  imageWidth: number,
+  imageHeight: number,
+) {
+  const left = Math.max(0, Math.floor(rectangle.x));
+  const top = Math.max(0, Math.floor(rectangle.y));
+  const right = Math.min(imageWidth, Math.ceil(rectangle.x + rectangle.width));
+  const bottom = Math.min(imageHeight, Math.ceil(rectangle.y + rectangle.height));
+  if (right <= left || bottom <= top) return null;
+  const block = Math.max(6, Math.round(strokeWidth * 3));
+  const width = right - left, height = bottom - top;
+  return {
+    x: left, y: top, width, height, block,
+    columns: Math.max(1, Math.ceil(width / block)),
+    rows: Math.max(1, Math.ceil(height / block)),
+  };
+}
+
+let scratch: HTMLCanvasElement | null = null;
+
+function pixelate(ctx: CanvasRenderingContext2D, rectangle: Rectangle, strokeWidth: number, source: PixelSource) {
+  const grid = pixelateGrid(rectangle, strokeWidth, source.width, source.height);
+  if (!grid) return;
+  // Shrink the area to one pixel per block, then draw it back without smoothing.
+  scratch ??= document.createElement("canvas");
+  scratch.width = grid.columns;
+  scratch.height = grid.rows;
+  const small = scratch.getContext("2d");
+  if (!small) return;
+  small.imageSmoothingEnabled = true;
+  small.imageSmoothingQuality = "high";
+  small.drawImage(source, grid.x, grid.y, grid.width, grid.height, 0, 0, grid.columns, grid.rows);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(scratch, 0, 0, grid.columns, grid.rows, grid.x, grid.y, grid.width, grid.height);
+  // Release the scratch pixels; the canvas element itself is reused.
+  scratch.width = scratch.height = 0;
+}
+
 export function drawAnnotation(
   ctx: CanvasRenderingContext2D,
   action: AnnotationAction,
+  source: PixelSource = ctx.canvas,
 ) {
   const start = action.points[0];
   if (!start) return;
@@ -109,6 +158,11 @@ export function drawAnnotation(
       // Solid opaque redaction removes information; pixelation may leave it recoverable.
       ctx.fillStyle = "#111111";
       ctx.fillRect(rectangle.x, rectangle.y, rectangle.width, rectangle.height);
+      break;
+    case "pixelate":
+      // Pixelation hides detail but large blocks of text can sometimes be guessed; the
+      // editor hint points to Redact for secrets.
+      pixelate(ctx, rectangle, action.width, source);
       break;
     case "text": {
       const fontSize = Math.max(16, action.width * 5);

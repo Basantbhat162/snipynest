@@ -1,3 +1,17 @@
+# Verification — SnipyNest 2.0 editor: Pixelate, tool shortcuts and remembered style, December 7, 2026
+
+- **Pixelate:** a new tool, drawn by `drawAnnotation` in `src/annotation/document.ts`.
+  - The area is clamped to whole image pixels (`pixelateGrid`). It is shrunk to one pixel per block with smoothing, then drawn back without smoothing.
+  - Blocks are at least 6 pixels and three times the stroke width.
+  - The preview reads the document canvas, so it matches the committed result. Undo and redo replay it in order.
+  - The hint says pixelation can sometimes be reversed and points to Redact.
+- **Tool shortcuts:** these are single letters with no modifier (`toolForKey` in `annotator/model.ts`). They are ignored in text fields, on key repeat, while busy or drawing, and in Screen snip before an area is chosen. Tooltips and `aria-keyshortcuts` show them. Choosing Text by key opens the Screen snip text field.
+- **Style:** a colour picker sits beside the preset colours in the editor and in Screen snip. Colour and stroke are kept in local storage (`src/annotation/markup-style.ts`). Malformed values fall back to red, Medium.
+- **Tests:** new tests cover the pixelate grid, letter shortcuts with and without Ctrl, and style storage, including corrupt and blocked storage. The frontend suite passed 162 tests, and the type check and build passed. Rust was not changed, so cargo test was not re-run.
+- **Not verified on a real desktop:** pixelate appearance and speed on large areas, and key handling with non-Latin keyboard layouts.
+
+## Earlier verification
+
 # Verification — SnipyNest 2.0 Quick Clipboard number keys and snip loupe, December 7, 2026
 
 - **Quick Clipboard:** 1–9 paste the matching row when the list has focus, and Alt+1–9 do the same while typing a search. Plain digits still type into the search. Rows show their number, and the footer names the keys. A new interaction test covers digits in the search, Alt+1 pasting row one, and Alt+9 with no ninth row doing nothing.
@@ -8,7 +22,6 @@
 - **Tests:** the frontend suite passed 158 tests. The type check and build passed.
 - **Not verified on a real desktop:** loupe position at mixed DPI and its frame cost on 4K.
 
-## Earlier verification
 
 # Verification — SnipyNest 2.0 Windows 11 design foundation, December 7, 2026
 

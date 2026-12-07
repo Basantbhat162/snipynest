@@ -53,8 +53,12 @@ A high-definition capture of an entire webpage or scrolling document from top to
 _Avoid_: Full page screenshot, scrolling capture, web grab
 
 **Annotator**:
-The inline, windowed or fullscreen image workspace for cropping, highlighting, drawing, text, numbered steps, and opaque redaction; saving creates a new Clip while keeping the original.
+The inline, windowed or fullscreen image workspace for cropping, highlighting, drawing, text, numbered steps, opaque redaction and pixelation; saving creates a new Clip while keeping the original.
 _Avoid_: Editor, paint tool, markup screen
+
+**Pixelate**:
+An Annotator tool that blurs an area into blocks. It hides detail but is not redaction: pixelated text can sometimes be recovered.
+_Avoid_: Blur, Mosaic
 
 **Companion**:
 The browser extension that captures supported page regions at native device resolution and writes PNG to the clipboard. Clip History ingestion requires the desktop listener; clipboard success alone does not acknowledge storage.

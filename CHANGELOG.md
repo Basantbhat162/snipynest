@@ -2,6 +2,10 @@
 
 ## 2.0.0 — in development
 
+- Editor:
+  - New Pixelate tool. It points to Redact for secrets, because pixelation can sometimes be reversed.
+  - One-letter tool shortcuts, shown in tooltips.
+  - A custom colour picker beside the presets. The last colour and stroke are remembered.
 - Quick Clipboard: press 1–9 to paste a row, or Alt+1–9 while searching.
 - Screen snip shows a pixel magnifier with the colour under the pointer while you select.
 - New Windows 11 look:

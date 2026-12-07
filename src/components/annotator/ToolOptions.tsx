@@ -30,8 +30,8 @@ export function ToolOptions(props: Props) {
   const { tool, disabled, ready, drawing, zoom, scale } = props;
   return <>
     <div className="annotator-tools" role="group" aria-label="Image tools">
-      {tools.map(({ id, label, icon: Icon }) => (
-        <button key={id} aria-pressed={tool === id} disabled={disabled} onClick={() => props.onTool(id)}>
+      {tools.map(({ id, label, icon: Icon, key }) => (
+        <button key={id} aria-pressed={tool === id} disabled={disabled} title={`${label} (${key})`} aria-keyshortcuts={key} onClick={() => props.onTool(id)}>
           <Icon size={16} />
           <span>{label}</span>
         </button>
@@ -51,6 +51,15 @@ export function ToolOptions(props: Props) {
             {props.color === item.color && <Check size={12} />}
           </button>
         ))}
+        <input
+          type="color"
+          className="annotator-custom-color"
+          aria-label="Custom annotation color"
+          title="Custom color"
+          value={props.color}
+          disabled={disabled}
+          onChange={(event) => props.onColor(event.target.value)}
+        />
       </div>
       <label>
         Stroke{" "}

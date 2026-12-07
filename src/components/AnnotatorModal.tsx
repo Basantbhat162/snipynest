@@ -5,6 +5,7 @@ import { readDraft, saveDraft, discardDraft } from "../annotation/drafts";
 import { invoke } from "@tauri-apps/api/core";
 import type { Clip } from "../types/clip";
 import { AnnotationDocument, drawAnnotation } from "../annotation/document";
+import { loadMarkupStyle, saveMarkupStyle, type MarkupStyle } from "../annotation/markup-style";
 import type { AnnotationAction, AnnotationTool } from "../annotation/document";
 import { adjustCrop, initialCrop, cropChangesImage } from "../annotation/crop";
 import type { CropEdge } from "../annotation/crop";
@@ -15,7 +16,7 @@ import {perfMark} from "../lib/perf";
 import {clipImageUrl} from "../lib/media";
 import {RegionToolbar} from "./RegionToolbar";
 import {captureScreen} from "../annotation/region-layout";
-import {messageOf, toolHint, tools, type CropMode, type EditorMode, type ExportAction} from "./annotator/model";
+import {messageOf, toolForKey, toolHint, tools, type CropMode, type EditorMode, type ExportAction} from "./annotator/model";
 import {AnnotatorHeader} from "./annotator/AnnotatorHeader";
 import {ToolOptions} from "./annotator/ToolOptions";
 import {CropOverlay} from "./annotator/CropOverlay";
@@ -74,8 +75,11 @@ export function AnnotatorModal({
   } | null>(null);
   const frameRef = useRef<number | null>(null);
   const [tool, setTool] = useState<AnnotationTool>("crop");
-  const [color, setColor] = useState("#ef4444");
-  const [width, setWidth] = useState(4);
+  const storedStyle = useRef<MarkupStyle | null>(null);
+  storedStyle.current ??= loadMarkupStyle();
+  const [color, setColor] = useState(storedStyle.current.color);
+  const [width, setWidth] = useState(storedStyle.current.width);
+  useEffect(() => saveMarkupStyle({ color, width }), [color, width]);
   const [text, setText] = useState("");
   const cropDrag = useRef<{id:number;x:number;y:number;rect:Rectangle;edge:CropEdge | "pan";scrollLeft:number;scrollTop:number}|null>(null);
   const [aspect, setAspect] = useState(0);
@@ -262,7 +266,7 @@ export function AnnotatorModal({
       gesture.action.tool !== "crop" &&
       gesture.action.tool !== "pan"
     )
-      drawAnnotation(ctx, gesture.action);
+      drawAnnotation(ctx, gesture.action, current);
     ctx.restore();
   };
   const requestPaint = () => {
@@ -439,6 +443,12 @@ export function AnnotatorModal({
       if (!editing && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "p") { event.preventDefault(); event.stopImmediatePropagation(); void exportImage("pdf"); }
       if (!editing && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "c") { event.preventDefault(); event.stopImmediatePropagation(); void exportImage("copy"); }
       if (!editing && event.ctrlKey && ["0","1"].includes(event.key) && !busyRef.current && !gestureRef.current && !cropDrag.current && !closePrompt) { event.preventDefault(); setZoom(event.key === "0" ? null : 1); }
+      const shortcut = editing || event.repeat ? null : toolForKey(event);
+      if (shortcut && image && !closePrompt && !busyRef.current && !gestureRef.current && !cropDrag.current && (!regionCapture || crop)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (shortcut !== tool) selectTool(shortcut);
+      }
       if (!editing && (event.ctrlKey || event.metaKey) && ["+", "=", "-", "_"].includes(event.key)) {
         event.preventDefault(); event.stopImmediatePropagation();
         changeZoom(event.key === "+" || event.key === "=" ? 1 : -1);
