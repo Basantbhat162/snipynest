@@ -1,3 +1,21 @@
+# Verification — SnipyNest 2.0 history rendering and search, December 7, 2026
+
+- **History cards:** `ClipCard` is memoised, and App passes it stable handlers (`useStableHandlers`). Cards now re-render only when their own data changes.
+- **Search index:** schema step 2 adds `clips.search_key`, a contentless FTS5 trigram index `clips_search` and sync triggers. It drops the unused `clips_fts` word index.
+- **Search rule:** history, Quick Clipboard and "Trash all matching" share one rule, `db::search_condition`.
+  - Queries of 3+ characters use the index, with Unicode case folding.
+  - Shorter queries scan as before, with ASCII folding.
+  - Matching stays literal and substring-based.
+- **Backup:** 1.x databases are now backed up before the first upgrade.
+- **Tests:** Rust passed 88 tests (4 ignored). New tests cover:
+  - Unicode case folding, mid-word substrings, source titles, literal quotes and `%_`, and the short-query fallback;
+  - removal from the index on delete;
+  - backfill and backup of 1.x history.
+  The frontend suite passed 149 tests, including the stable-handler hook.
+- **Not measured:** query time on a large real history, and the one-time `VACUUM INTO` and backfill time at first 2.0 start.
+
+## Earlier verification
+
 # Verification — SnipyNest 2.0 drag start, December 7, 2026
 
 - **No decode at drag start:** the drag no longer decodes the image before `DoDragDrop`.

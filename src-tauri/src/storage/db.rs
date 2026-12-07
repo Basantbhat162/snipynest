@@ -8,6 +8,22 @@ use uuid::Uuid;
 use super::blob::BlobStore;
 use super::model::{Clip, ClipFilter, ClipType, StorageStats};
 
+/// SQL condition: the text bound to `?param` occurs in any of `columns`, literally and
+/// ignoring case. Queries of three or more characters use the trigram index (Unicode case
+/// folding, no scan of clip text); shorter ones, which a trigram cannot match, scan with
+/// ASCII case folding as before.
+pub(crate) fn search_condition(param: usize, columns: &[&str]) -> String {
+    let scan = columns.iter()
+        .map(|column| format!("instr(lower(COALESCE({column}, '')), lower(?{param})) > 0"))
+        .collect::<Vec<_>>()
+        .join(" OR ");
+    // A quoted FTS5 string is a literal phrase; doubling quotes escapes them.
+    format!(
+        "(CASE WHEN length(?{param}) >= 3 THEN search_key IN (SELECT rowid FROM clips_search WHERE clips_search MATCH          '{{{cols}}} : \"' || replace(?{param}, '\"', '\"\"') || '\"') ELSE ({scan}) END)",
+        cols = columns.join(" "),
+    )
+}
+
 pub struct Database {
     pub(super) conn: Arc<Mutex<Connection>>,
     blob_store: BlobStore,
@@ -103,12 +119,6 @@ impl Database {
                 now
             ],
         )?;
-
-        // Insert into FTS
-        let _ = conn.execute(
-            "INSERT INTO clips_fts (id, text_content, source_app, source_title) VALUES (?1, ?2, ?3, ?4)",
-            params![id, trimmed, source_app, source_title],
-        );
 
         Ok(Clip {
             id,
@@ -333,10 +343,9 @@ impl Database {
              FROM clips WHERE is_deleted = ?1
                 AND (?2 IS NULL OR clip_type = ?2 OR (?2 = 'capture' AND clip_type IN ('image','file')))
                 AND (?3 = 0 OR is_pinned = 1)
-                AND (?4 IS NULL OR instr(lower(COALESCE(text_content, '')), lower(?4)) > 0
-                    OR instr(lower(COALESCE(source_app, '')), lower(?4)) > 0
-                    OR instr(lower(COALESCE(source_title, '')), lower(?4)) > 0)
+                AND (?4 IS NULL OR {search})
              ORDER BY {order} LIMIT ?5 OFFSET ?6",
+            search = search_condition(4, &["text_content", "source_app", "source_title"]),
         );
 
         let mut stmt = conn.prepare(&query)?;
@@ -528,7 +537,6 @@ impl Database {
             .ok();
 
         conn.execute("DELETE FROM clips WHERE id = ?1", params![id])?;
-        let _ = conn.execute("DELETE FROM clips_fts WHERE id = ?1", params![id]);
 
         if let Some(h) = hash {
             // Check if any other clip shares this hash
@@ -565,10 +573,6 @@ impl Database {
         // 3. Batched atomic deletion from SQLite within transaction
         conn.execute("BEGIN IMMEDIATE TRANSACTION", [])?;
         let res = (|| -> Result<usize> {
-            let _ = conn.execute(
-                "DELETE FROM clips_fts WHERE id IN (SELECT id FROM clips WHERE is_deleted = 1)",
-                [],
-            );
             let count = conn.execute("DELETE FROM clips WHERE is_deleted = 1", [])?;
             Ok(count)
         })();
@@ -610,12 +614,6 @@ impl Database {
 
         conn.execute("BEGIN IMMEDIATE TRANSACTION", [])?;
         let res = (|| -> Result<usize> {
-            let _ = conn.execute(
-                "DELETE FROM clips_fts WHERE id IN (
-                    SELECT id FROM clips WHERE is_deleted = 1 AND deleted_at IS NOT NULL AND deleted_at < ?1
-                 )",
-                params![cutoff],
-            );
 
             let count = conn.execute(
                 "DELETE FROM clips WHERE is_deleted = 1 AND deleted_at IS NOT NULL AND deleted_at < ?1",
@@ -1036,6 +1034,32 @@ mod tests {
 
         drop(db);
         std::fs::remove_dir_all(temp_dir).unwrap();
+    }
+
+    #[test]
+    fn search_is_literal_unicode_case_insensitive_and_follows_edits_and_deletes() {
+        let root = test_directory();
+        let db = Database::new(&root.join("test.db"), &root.join("blobs")).unwrap();
+        let ecole = db.insert_text("Rendez-vous à l'ÉCOLE demain", ClipType::Text, Some("Notes".into()), Some("Plan".into())).unwrap();
+        let quote = db.insert_text(r#"say "hi" (100%_done)"#, ClipType::Text, None, None).unwrap();
+        let search = |q: &str| db.query_clips(&ClipFilter { search: Some(q.into()), ..Default::default() }).unwrap()
+            .into_iter().map(|clip| clip.id).collect::<Vec<_>>();
+        assert_eq!(search("école"), vec![ecole.id.clone()], "Unicode case folding");
+        assert_eq!(search("ndez-v"), vec![ecole.id.clone()], "mid-word substring with punctuation");
+        assert_eq!(search("plan"), vec![ecole.id.clone()], "source title");
+        assert_eq!(search(r#""hi""#), vec![quote.id.clone()], "quotes are literal");
+        assert_eq!(search("%_d"), vec![quote.id.clone()], "LIKE wildcards are literal");
+        assert_eq!(search("hi"), vec![quote.id.clone()], "short queries still scan");
+        db.delete_permanently(&quote.id).unwrap();
+        assert!(search(r#""hi""#).is_empty(), "deleted clips leave the index");
+        let next = db.insert_text("another école note", ClipType::Text, None, None).unwrap();
+        let mut found = search("ÉCOLE");
+        found.sort();
+        let mut expected = vec![ecole.id, next.id];
+        expected.sort();
+        assert_eq!(found, expected);
+        drop(db);
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

@@ -10,8 +10,9 @@
 //! - Keep each step additive where possible (new tables, columns with defaults, indexes).
 //! - Keep data paths and legacy identifiers (`com.omnicopy.app`, `OmniCopy`) unchanged.
 //!
-//! Before upgrading a database that already holds a versioned schema, a consistent copy is
-//! written beside it as `clips.db.before-v<N>.bak`, so an unexpected failure is recoverable.
+//! Before upgrading a database that already holds history (any version, including 1.x), a
+//! consistent copy is written beside it as `clips.db.before-v<N>.bak`, so an unexpected
+//! failure is recoverable.
 use rusqlite::{Connection, Result};
 use std::path::Path;
 
@@ -56,8 +57,44 @@ const BASELINE: &str = "
     );
 ";
 
+/// A literal, case-insensitive substring index for history search.
+///
+/// `search_key` is a stable integer per clip. The table's implicit rowid is not used,
+/// because VACUUM may renumber it; keys are only ever assigned, never reused.
+/// The trigram index is contentless: it stores no second copy of clip text, and it
+/// replaces the unused word index `clips_fts`, which did.
+const SEARCH_INDEX: &str = "
+    ALTER TABLE clips ADD COLUMN search_key INTEGER;
+    UPDATE clips SET search_key = rowid;
+    CREATE UNIQUE INDEX idx_clips_search_key ON clips(search_key);
+    CREATE VIRTUAL TABLE clips_search USING fts5(
+        text_content, source_app, source_title,
+        content = '', contentless_delete = 1, tokenize = 'trigram'
+    );
+    INSERT INTO clips_search (rowid, text_content, source_app, source_title)
+        SELECT search_key, text_content, source_app, source_title FROM clips;
+    CREATE TRIGGER clips_search_insert AFTER INSERT ON clips BEGIN
+        UPDATE clips SET search_key = (SELECT COALESCE(MAX(search_key), 0) + 1 FROM clips)
+            WHERE rowid = new.rowid;
+        INSERT INTO clips_search (rowid, text_content, source_app, source_title)
+            SELECT search_key, new.text_content, new.source_app, new.source_title FROM clips WHERE rowid = new.rowid;
+    END;
+    CREATE TRIGGER clips_search_update AFTER UPDATE OF text_content, source_app, source_title ON clips BEGIN
+        DELETE FROM clips_search WHERE rowid = old.search_key;
+        INSERT INTO clips_search (rowid, text_content, source_app, source_title)
+            VALUES (new.search_key, new.text_content, new.source_app, new.source_title);
+    END;
+    CREATE TRIGGER clips_search_delete AFTER DELETE ON clips BEGIN
+        DELETE FROM clips_search WHERE rowid = old.search_key;
+    END;
+    DROP TABLE IF EXISTS clips_fts;
+";
+
 /// Every schema step, in order. `version` must equal its position plus one.
-pub const MIGRATIONS: &[Migration] = &[Migration { version: 1, name: "baseline", sql: BASELINE }];
+pub const MIGRATIONS: &[Migration] = &[
+    Migration { version: 1, name: "baseline", sql: BASELINE },
+    Migration { version: 2, name: "trigram search index", sql: SEARCH_INDEX },
+];
 
 pub fn latest(migrations: &[Migration]) -> u32 {
     migrations.last().map_or(0, |step| step.version)
@@ -87,7 +124,9 @@ pub fn migrate(conn: &mut Connection, migrations: &[Migration], backup_dir: Opti
     if start == target {
         return Ok(start);
     }
-    if start >= 1 {
+    // Any existing history (versioned, or 1.x at version 0) is copied first; a fresh file is not.
+    let existing: bool = conn.query_row("SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table')", [], |row| row.get(0))?;
+    if existing {
         if let Some(dir) = backup_dir {
             let copy = dir.join(format!("clips.db.before-v{target}.bak"));
             let _ = std::fs::remove_file(&copy);
@@ -133,7 +172,9 @@ mod tests {
 
     #[test]
     fn unversioned_1x_history_is_adopted_unchanged() {
-        let mut conn = Connection::open_in_memory().unwrap();
+        let dir = temp_dir();
+        let path = dir.join("clips.db");
+        let mut conn = Connection::open(&path).unwrap();
         // A 1.x database: tables exist, user_version is 0.
         conn.execute_batch(BASELINE).unwrap();
         conn.execute(
@@ -141,25 +182,35 @@ mod tests {
             [],
         )
         .unwrap();
-        migrate(&mut conn, MIGRATIONS, None).unwrap();
+        migrate(&mut conn, MIGRATIONS, Some(&dir)).unwrap();
+        // 1.x history is copied before the first versioned upgrade changes it.
+        let backup = Connection::open(dir.join(format!("clips.db.before-v{}.bak", latest(MIGRATIONS)))).unwrap();
+        assert_eq!(current_version(&backup).unwrap(), 0);
+        drop(backup);
         let text: String = conn.query_row("SELECT text_content FROM clips WHERE id='legacy'", [], |r| r.get(0)).unwrap();
         assert_eq!(text, "kept");
-        assert_eq!(current_version(&conn).unwrap(), 1);
+        assert_eq!(current_version(&conn).unwrap(), latest(MIGRATIONS));
+        // Existing history is searchable after the upgrade.
+        let found: String = conn.query_row(
+            "SELECT id FROM clips WHERE search_key IN (SELECT rowid FROM clips_search WHERE clips_search MATCH '\"ept\"')", [], |r| r.get(0)).unwrap();
+        assert_eq!(found, "legacy");
+        drop(conn);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn upgrades_back_up_first_and_a_failed_step_keeps_the_previous_version() {
         let dir = temp_dir();
         let path = dir.join("clips.db");
+        let good = Migration { version: 2, name: "add column", sql: "ALTER TABLE settings ADD COLUMN note TEXT;" };
+        let bad = Migration { version: 3, name: "broken", sql: "ALTER TABLE missing_table ADD COLUMN x TEXT;" };
+        let steps = [Migration { version: 1, name: "baseline", sql: BASELINE }, good, bad];
         let mut conn = Connection::open(&path).unwrap();
-        migrate(&mut conn, MIGRATIONS, Some(&dir)).unwrap();
+        migrate(&mut conn, &steps[..1], Some(&dir)).unwrap();
         conn.execute("INSERT INTO settings (key,value) VALUES ('k','v')", []).unwrap();
         // No copy is made for a fresh database.
         assert!(!dir.join("clips.db.before-v1.bak").exists());
 
-        let good = Migration { version: 2, name: "add column", sql: "ALTER TABLE settings ADD COLUMN note TEXT;" };
-        let bad = Migration { version: 3, name: "broken", sql: "ALTER TABLE missing_table ADD COLUMN x TEXT;" };
-        let steps = [Migration { version: 1, name: "baseline", sql: BASELINE }, good, bad];
         assert!(migrate(&mut conn, &steps, Some(&dir)).is_err());
         // Step 2 committed; step 3 rolled back as a whole.
         assert_eq!(current_version(&conn).unwrap(), 2);

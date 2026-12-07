@@ -2,6 +2,7 @@
 
 ## 2.0.0 — in development
 
+- History search uses an index for queries of three or more characters, and now ignores case for all languages (for example `école` finds `ÉCOLE`). History cards re-render only when they change.
 - Dragging a Clip out starts sooner and shows its thumbnail under the pointer. The image is decoded only if the drop target asks for a bitmap.
 - Dragging a selection no longer repaints the whole screen each frame.
 - Screen snip is faster.
