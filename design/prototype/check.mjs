@@ -15,7 +15,7 @@ const out = resolve(args.out || "prototype-check");
 mkdirSync(out, { recursive: true });
 // With no --only, each group runs in its own fresh browser: one long headless session
 // sometimes stops painting after many pages, which makes later steps time out.
-const GROUPS = ["layout", "keyboard", "menu", "states", "motion", "perf", "forced", "snip", "r2layout", "libkeys", "edtext", "edperf", "libperf", "ext", "r2special"];
+const GROUPS = ["layout", "keyboard", "menu", "states", "motion", "perf", "forced", "snip", "r2layout", "libkeys", "libsafety", "edtext", "edperf", "libperf", "ext", "r2special"];
 if (!args.only) {
   const { readFileSync, existsSync } = await import("node:fs");
   const merged = { runs: [], failed: [] };
@@ -74,7 +74,12 @@ async function key(k, mods = 0, text) {
 }
 const CTRL = 2, SHIFT = 8;
 async function mouse(type, x, y, buttons = 0) { await cdp("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" ? "none" : "left", buttons, clickCount: type === "mouseMoved" ? 0 : 1 }); }
-async function shot(name) { const { data } = await cdp("Page.captureScreenshot", { format: "png" }); writeFileSync(join(out, name + ".png"), Buffer.from(data, "base64")); return name + ".png"; }
+// Polls a page expression until it is true or the time runs out; the caller records what it finds.
+async function until(expr, ms = 3000) { const end = Date.now() + ms; while (Date.now() < end) { if (await js(`!!(${expr})`).catch(() => false)) return true; await sleep(30); } return false; }
+async function shot(name) {
+  // Headless Edge sometimes stalls one capture; wake the page and try once more before failing.
+  let r; try { r = await cdp("Page.captureScreenshot", { format: "png" }); } catch { await cdp("Page.bringToFront").catch(() => {}); await sleep(200); r = await cdp("Page.captureScreenshot", { format: "png" }); }
+  const { data } = r; writeFileSync(join(out, name + ".png"), Buffer.from(data, "base64")); return name + ".png"; }
 async function setup({ w, h, dpr = 1, scheme = "light", forced = false, motion = "no-preference", cpu = 1 }) {
   await cdp("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: dpr, mobile: false });
   await cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }, { name: "forced-colors", value: forced ? "active" : "none" }, { name: "prefers-reduced-motion", value: motion }] });
@@ -341,6 +346,40 @@ async function r2Special(cfg) {
   log({ test: "round 2 forced colours and reduced motion", res, errors: pageErrors.splice(0) });
 }
 
+
+async function libSafety(cfg) {
+  await setup(cfg);
+  await open("", "#library");
+  await js(PROBES);
+  const L = `__proto.mods.library.state`;
+  const out = {};
+  await key("ArrowDown"); await key("Delete"); await sleep(6500);
+  out.undoToastAfter6s = await js(`document.querySelector(".toastmsg [data-undo]") ? "still there" : "gone"`);
+  await key("ArrowDown"); await key("Delete"); await sleep(60);
+  await js(`document.querySelector('[data-view="trash"]').click()`); await sleep(60);
+  out.trashCount = await js(`${L}.trash.length`);
+  await js(`document.querySelector("[data-emptytrash]").click()`); await until(`!!document.querySelector("dialog.confirm[open]")`);
+  out.dialog = await js(`(() => { const d = document.querySelector("dialog.confirm[open]"); return d ? { title: d.querySelector("h2").textContent, focus: __probe.focusDesc() } : null; })()`);
+  out.dialogShot = await shot(`r2-confirm-${cfg.label}`);
+  await key("Escape"); await until(`!document.querySelector("dialog.confirm")`);
+  out.afterEscape = { open: await js(`!!document.querySelector("dialog.confirm[open]")`), trash: await js(`${L}.trash.length`), focus: await js("__probe.focusDesc()") };
+  await js(`document.querySelector("[data-emptytrash]").click()`); await until(`!!document.querySelector("dialog.confirm[open]")`);
+  await js(`document.querySelector('dialog.confirm[open] [value="ok"]').click()`); await until(`${L}.trash.length === 0`);
+  out.afterConfirm = { trash: await js(`${L}.trash.length`), toast: await js(`document.querySelector(".toastmsg")?.textContent.trim()`) };
+  await js(`__proto.go("library", { settings: "privacy" })`); await sleep(60);
+  await js(`document.querySelector("[data-erase]").focus()`);
+  const before = await js(`__proto.CLIPS().length`);
+  await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", windowsVirtualKeyCode: 32, text: " " });
+  await until(`__proto.CLIPS().length === 0`, 4000);
+  await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
+  out.holdToEraseByKeyboard = { before, after: await js(`__proto.CLIPS().length`) };
+  await open("", "#editor"); await js(PROBES); await sleep(200);
+  await js(`document.querySelector("#edCv").focus()`);
+  await key("Tab"); await sleep(40);
+  out.editorAnnounces = await js(`document.querySelector("#edLive").textContent`);
+  log({ test: "library safety and announcements", label: cfg.label, ...out, errors: pageErrors.splice(0) });
+}
+
 // Scenarios -----------------------------------------------------------------
 const report = { page, browser, runs: [] };
 const log = (r) => { report.runs.push(r); console.log(JSON.stringify(r)); };
@@ -529,6 +568,8 @@ try {
   if (want("layout")) {
     for (const s of sizes) for (const v of [1, 2, 3]) await clipLayout(s.label + (s.scheme === "dark" ? "-dark" : ""), s, v);
     for (const dpr of [1.25, 1.5, 2]) await clipLayout(`1366-scale${dpr * 100}`, { w: 1366, h: 768, dpr }, 1);
+    await clipLayout("320", { w: 320, h: 640 }, 1);
+    await clipLayout("zoom200", { w: 683, h: 384, dpr: 2 }, 1);
     await clipLayout("1366-dark", { w: 1366, h: 768, scheme: "dark" }, 1);
   }
   if (want("keyboard")) await clipKeyboard({ w: 1366, h: 768 });
@@ -537,9 +578,12 @@ try {
   if (want("motion")) await reducedMotion({ w: 1366, h: 768 });
   if (want("perf")) await clipPerf({ label: "1366", w: 1366, h: 768 });
   if (want("forced")) await forced({ w: 1366, h: 768 });
-  const r2sizes = [...sizes, { label: "1366-scale150", w: 1366, h: 768, dpr: 1.5 }, { label: "1366-dark", w: 1366, h: 768, scheme: "dark" }];
+  // 320 px is the WCAG reflow width; 683 x 384 at 2x is a 1366 x 768 screen zoomed to 200%.
+  const extra = [{ label: "320", w: 320, h: 640 }, { label: "zoom200", w: 683, h: 384, dpr: 2 }];
+  const r2sizes = [...sizes, ...extra, { label: "1366-scale150", w: 1366, h: 768, dpr: 1.5 }, { label: "1366-dark", w: 1366, h: 768, scheme: "dark" }];
   if (want("r2layout")) for (const s of r2sizes) for (const name of Object.keys(R2)) await r2Layout(s.label + (s.scheme === "dark" && !s.label.endsWith("dark") ? "-dark" : ""), s, name);
   if (want("libkeys")) await libKeyboard({ w: 1366, h: 768 });
+  if (want("libsafety")) await libSafety({ label: "1366", w: 1366, h: 768 });
   if (want("edtext")) { await editorText({ label: "1366", w: 1366, h: 768 }); await editorText({ label: "390", w: 390, h: 844 }); }
   if (want("r2perf") || want("edperf")) await editorPerf({ label: "1366", w: 1366, h: 768 });
   if (want("r2perf") || want("libperf")) await libPerf({ label: "1366", w: 1366, h: 768 });

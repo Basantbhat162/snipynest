@@ -37,6 +37,7 @@
   --on-accent:light-dark(#ffffff,#000000);
   --accent-soft:light-dark(rgb(0 95 184/.09),rgb(96 205 255/.13));
   --danger:light-dark(#c42b1c,#ff99a4);
+  --danger-solid:#c42b1c;
   --field:light-dark(#ffffff,rgb(255 255 255/.05));
   --field-edge:light-dark(rgb(0 0 0/.12),rgb(255 255 255/.10));
   --field-line:light-dark(rgb(0 0 0/.5),rgb(255 255 255/.55));
@@ -80,17 +81,17 @@ kbd{font:600 11px/16px var(--font);padding:0 4px;border-radius:3px;background:va
 .taskbar{position:absolute;left:0;right:0;bottom:0;height:44px;background:var(--taskbar);border-top:1px solid var(--line);display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:0 16px 0 12px}
 .taskbar .clock{font-size:12px;color:var(--ink2);font-variant-numeric:tabular-nums}
 .tbtn{display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 10px;border:0;border-radius:var(--r1);background:transparent;color:var(--ink)}
-.tbtn:hover{background:var(--hover)}
+@media (hover:hover){.tbtn:hover{background:var(--hover)}}
 .win{position:absolute;left:50%;top:16px;width:min(760px,calc(100% - 24px));bottom:60px;translate:-50% 0;background:var(--layer);border-radius:var(--r2);box-shadow:0 0 0 1px var(--edge),0 16px 32px var(--shadow);display:flex;flex-direction:column;overflow:hidden}
 .wtitle{height:32px;flex:none;display:flex;align-items:center;padding-left:12px;font-size:12px;color:var(--ink2)}
 .wtitle span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wtitle i{width:46px;height:32px;display:grid;place-items:center;font:normal 10px/1 var(--icons);color:var(--ink2)}
 .wbar{display:flex;gap:8px;align-items:center;padding:4px 12px 8px}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:32px;padding:0 12px;border-radius:var(--r1);border:1px solid var(--line2);background:var(--card);color:var(--ink);white-space:nowrap}
-.btn:hover{background:color-mix(in srgb,var(--card) 94%,var(--ink))}
+@media (hover:hover){.btn:hover{background:color-mix(in srgb,var(--card) 94%,var(--ink))}}
 .btn:active{background:color-mix(in srgb,var(--card) 97%,var(--ink));color:var(--ink2)}
 .btn.primary{background:var(--accent);border-color:transparent;color:var(--on-accent)}
-.btn.primary:hover{background:var(--accent-h)}
+@media (hover:hover){.btn.primary:hover{background:var(--accent-h)}}
 .btn.danger{color:var(--danger)}
 .btn .ic{font-size:14px}
 .field{display:flex;gap:12px;padding:6px 16px;border-top:1px solid var(--line);font-size:13px}
@@ -114,25 +115,25 @@ kbd{font:600 11px/16px var(--font);padding:0 4px;border-radius:3px;background:va
 .search input{width:100%;height:32px;border:0;background:transparent;padding:0 32px 0 34px;outline:none}
 .search input::placeholder{color:var(--ink3)}
 .search .clear{position:absolute;right:2px;width:28px;height:28px;border:0;border-radius:var(--r1);background:transparent;color:var(--ink2)}
-.search .clear:hover{background:var(--hover)}
+@media (hover:hover){.search .clear:hover{background:var(--hover)}}
 .ib{position:relative;width:32px;height:32px;display:grid;place-items:center;border:0;border-radius:var(--r1);background:transparent;color:var(--ink2);flex:none}
-.ib:hover{background:var(--hover);color:var(--ink)}
+@media (hover:hover){.ib:hover{background:var(--hover);color:var(--ink)}}
 .ib:active{background:var(--press)}
 .ib[aria-pressed=true]{background:var(--accent-soft);color:var(--accent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 40%,transparent)}
 .chips{display:flex;flex-wrap:nowrap;gap:4px;padding:4px 8px 8px;overflow-x:auto;scrollbar-width:none}
 .chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:var(--r1);border:1px solid var(--line2);background:transparent;color:var(--ink);white-space:nowrap;flex:none}
-.chip:hover{background:var(--hover)}
+@media (hover:hover){.chip:hover{background:var(--hover)}}
 .chip[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 .chip .ic{font-size:13px}
 .banner{display:flex;align-items:center;gap:8px;margin:0 8px 8px;padding:8px 10px;border-radius:var(--r1);background:var(--kbd);font-size:13px}
 .banner .ic{color:var(--ink2)}
 .banner span{flex:1}
 .banner button{border:0;background:transparent;color:var(--accent);font-weight:600;padding:2px 4px;border-radius:var(--r1)}
-.banner button:hover{background:var(--hover)}
+@media (hover:hover){.banner button:hover{background:var(--hover)}}
 .lb{position:relative;flex:1;overflow-y:auto;overflow-x:hidden;outline:none;overscroll-behavior:contain}
 .lb .spacer{position:relative;width:100%}
 .row{position:absolute;left:4px;right:4px;top:0;display:flex;align-items:center;gap:10px;padding:0 6px 0 8px;border-radius:var(--r1);color:var(--ink);contain:layout paint}
-.row:hover{background:var(--hover)}
+@media (hover:hover){.row:hover{background:var(--hover)}}
 .row[aria-selected=true]{background:var(--sel)}
 .num{width:12px;flex:none;font-size:12px;color:var(--ink3);font-variant-numeric:tabular-nums;text-align:center}
 .lead{flex:none;display:grid;place-items:center;border-radius:var(--r1);background:var(--kbd);color:var(--ink2);overflow:hidden}
@@ -148,9 +149,9 @@ kbd{font:600 11px/16px var(--font);padding:0 4px;border-radius:3px;background:va
 .trail{flex:none;display:flex;align-items:center;gap:2px}
 .pinmark{color:var(--accent);font-size:13px}
 .rb{width:28px;height:28px;display:none;place-items:center;border:0;border-radius:var(--r1);background:transparent;color:var(--ink2)}
-.rb:hover{background:var(--hover);color:var(--ink)}
-.row:hover .rb{display:grid}
-.row:hover .pinmark{display:none}
+@media (hover:hover){.rb:hover{background:var(--hover);color:var(--ink)}}
+@media (hover:hover){.row:hover .rb{display:grid}}
+@media (hover:hover){.row:hover .pinmark{display:none}}
 .skel{position:absolute;left:12px;right:12px;display:flex;gap:10px;align-items:center}
 .skel i{display:block;background:var(--kbd);border-radius:var(--r1)}
 .state{padding:28px 24px;text-align:center;color:var(--ink2);font-size:13px}
@@ -163,7 +164,7 @@ kbd{font:600 11px/16px var(--font);padding:0 4px;border-radius:3px;background:va
 .foot .msg.error .ic{color:var(--danger)}
 .foot .msg.ok .ic{color:var(--accent)}
 .foot .act{border:0;background:transparent;color:var(--accent);font-weight:600;padding:2px 6px;border-radius:var(--r1);font-size:12px}
-.foot .act:hover{background:var(--hover)}
+@media (hover:hover){.foot .act:hover{background:var(--hover)}}
 
 /* variant: Native (Windows 11 layers) */
 .v-native .row[aria-selected=true]::before{content:"";position:absolute;left:0;top:50%;width:3px;height:16px;margin-top:-8px;border-radius:2px;background:var(--accent)}
@@ -174,7 +175,7 @@ kbd{font:600 11px/16px var(--font);padding:0 4px;border-radius:3px;background:va
 .v-quiet{background:var(--card)}
 .v-quiet .row{left:8px;right:8px;border-radius:6px;align-items:flex-start;padding:10px 8px}
 .v-quiet .row::after{content:"";position:absolute;left:8px;right:8px;bottom:0;border-bottom:1px solid var(--line)}
-.v-quiet .row:hover{background:transparent;box-shadow:inset 0 0 0 1px var(--line2)}
+@media (hover:hover){.v-quiet .row:hover{background:transparent;box-shadow:inset 0 0 0 1px var(--line2)}}
 .v-quiet .row[aria-selected=true]{background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent)}
 .v-quiet .row[aria-selected=true]::after,.v-quiet .row:hover::after{border-color:transparent}
 .v-quiet .lead{width:64px;height:44px;background:transparent;box-shadow:inset 0 0 0 1px var(--line)}
@@ -183,7 +184,7 @@ kbd{font:600 11px/16px var(--font);padding:0 4px;border-radius:3px;background:va
 .v-quiet .num{order:5;margin-top:2px}
 .v-quiet .meta{margin-top:2px}
 .v-quiet .fbtn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 8px;border:0;border-radius:var(--r1);background:transparent;color:var(--ink);white-space:nowrap}
-.v-quiet .fbtn:hover{background:var(--hover)}
+@media (hover:hover){.v-quiet .fbtn:hover{background:var(--hover)}}
 .v-quiet .fbtn .ic{font-size:10px;color:var(--ink2)}
 .v-quiet .foot{border-top-color:transparent}
 
@@ -286,7 +287,7 @@ kbd{font:600 11px/16px var(--font);padding:0 4px;border-radius:3px;background:va
 .tb .grp{display:flex;gap:2px}
 .tb .sep{width:1px;height:20px;margin:0 4px;background:var(--line2)}
 .tb .tool{width:36px;height:36px;display:grid;place-items:center;border:1px solid transparent;border-radius:var(--r1);background:transparent;color:var(--ink)}
-.tb .tool:hover{background:var(--hover)}
+@media (hover:hover){.tb .tool:hover{background:var(--hover)}}
 .tb .tool:disabled{color:var(--ink3);opacity:.6}
 .tb .tool[aria-pressed=true]{background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 55%,transparent);color:var(--accent)}
 .tb .tool .num1{width:18px;height:18px;border-radius:50%;border:1.5px solid currentColor;display:grid;place-items:center;font:600 11px/1 var(--font)}
@@ -349,7 +350,7 @@ kbd{font:600 11px/16px var(--font);padding:0 4px;border-radius:3px;background:va
 .proto-picker[data-ready] .proto-picker-highlight{transition:transform 250ms cubic-bezier(0.23,1,0.32,1),width 250ms cubic-bezier(0.23,1,0.32,1)}
 @media (prefers-reduced-motion:reduce){.proto-picker[data-ready] .proto-picker-highlight{transition:none}}
 .proto-picker-item{position:relative;display:flex;align-items:center;height:28px;padding:0 12px;border:0;border-radius:999px;background:transparent;color:rgba(255,255,255,0.55);font:inherit;cursor:pointer;transition:color 150ms ease-out}
-.proto-picker-item:hover{color:rgba(255,255,255,0.85)}
+@media (hover:hover){.proto-picker-item:hover{color:rgba(255,255,255,0.85)}}
 .proto-picker-item:active{transform:scale(0.97)}
 .proto-picker-item:focus-visible{outline:2px solid rgba(255,255,255,0.4);outline-offset:2px;box-shadow:none}
 .proto-picker-item[data-active]{color:#fff}
@@ -362,7 +363,7 @@ kbd{font:600 11px/16px var(--font);padding:0 4px;border-radius:3px;background:va
 <body>
 <div class="hx" id="hx">
   <b>SnipyNest prototype · round 2</b>
-  <div class="seg" role="group" aria-label="Screen">
+  <div class="seg" role="group" aria-label="Screen" style="max-width:100%;overflow-x:auto;scrollbar-width:thin;white-space:nowrap">
     <button id="goClip" data-go="clip" aria-current="true">Clipboard</button>
     <button id="goSnip" data-go="snip">Screen snip</button>
     <button data-go="library">Library</button>
@@ -378,7 +379,7 @@ kbd{font:600 11px/16px var(--font);padding:0 4px;border-radius:3px;background:va
   <span id="snipTools" hidden><button id="newSnip">New snip</button></span>
   <span id="libraryTools" hidden><select id="libState" aria-label="Library state"><option value="working">With clips</option><option value="welcome">First start</option><option value="empty">Nothing copied yet</option></select></span>
   <span id="editorTools" hidden><button id="edReset">Reset sample</button></span>
-  <span id="extensionTools" hidden><select id="extState" aria-label="Extension state"><option value="ready">Ready</option><option value="first">First full page (asks once)</option><option value="busy">Capturing</option><option value="done">Done</option><option value="offline">Desktop app closed</option><option value="blocked">Page can't be captured</option></select></span>
+  <span id="extensionTools" hidden><select id="extState" aria-label="Extension state"><option value="ready">Ready</option><option value="first">First full page (asks once)</option><option value="busy">Capturing</option><option value="done">Done</option><option value="offline">Desktop app closed</option><option value="blocked">Page can’t be captured</option></select></span>
   <span class="note">Sample content. Uses the Windows 11 fonts and icons.</span>
 </div>
 
@@ -391,7 +392,7 @@ kbd{font:600 11px/16px var(--font);padding:0 4px;border-radius:3px;background:va
     <div class="mail" id="mail" contenteditable="true" spellcheck="false" aria-label="Message body"><p>Hi Priya,</p><p>Here is the issue we talked about: <span id="caretMark"></span></p><p>The popup should open where you are typing, and Shift+Enter should paste plain text. Can you check the numbers before Thursday?</p><p>Thanks,<br>Ana</p></div>
   </section>
   <div class="taskbar"><button class="tbtn" id="openPop" type="button"><i class="ic" aria-hidden="true">&#xE77F;</i>Clipboard <kbd>Win+V</kbd></button><span class="clock">3:42 PM</span></div>
-  <p class="sample">Sample clips. The real app shows each program's own icon.</p>
+  <p class="sample">Sample clips. The real app shows each program’s own icon.</p>
 </main>
 
 <main class="scene" id="snipScene" aria-label="Sample desktop with a web page" hidden>
@@ -646,7 +647,7 @@ function drawRows(fromScroll) {
 const queueDraw = () => { if (!drawQueued) { drawQueued = true; requestAnimationFrame(() => { drawQueued = false; drawRows(true); }); } };
 function emptyHtml() {
   if (S.state === "empty") return `<div class="state"><h3>Nothing copied yet</h3><p>Copy text, a link or an image with Ctrl+C. It shows up here, and Win+V brings it back any time.</p></div>`;
-  if (S.state === "error") return `<div class="state"><h3>Couldn't load your clips</h3><p>The clipboard history file is busy. Your clips are safe.</p><button class="btn" type="button" data-retry>Try again</button></div>`;
+  if (S.state === "error") return `<div class="state"><h3>Couldn’t load your clips</h3><p>The clipboard history file is busy. Your clips are safe.</p><button class="btn" type="button" data-retry>Try again</button></div>`;
   if (S.qShown) return `<div class="state"><h3>No clips match “${esc(S.qShown)}”</h3><p>Search looks at the text and the app name.</p><button class="btn" type="button" data-clearq>Clear search <kbd>Esc</kbd></button></div>`;
   if (S.filter === "pinned") return `<div class="state"><h3>No pinned clips</h3><p>Pin a clip with Ctrl+P to keep it at hand. Pinned clips are never cleared.</p></div>`;
   return `<div class="state"><h3>No ${esc(FILTERS.find((f) => f.id === S.filter).label.toLowerCase())} yet</h3><p>They appear here as soon as you copy one.</p></div>`;
@@ -668,7 +669,8 @@ function say(text, opts = {}) {
   clearTimeout(msgTimer);
   S.msg = { text, ...opts };
   drawFoot();
-  msgTimer = setTimeout(() => { S.msg = null; S.undo = null; drawFoot(); }, opts.ms || 6000);
+  // A message that carries Undo stays until the next message or until the popup closes.
+  if (!opts.keep) msgTimer = setTimeout(() => { S.msg = null; drawFoot(); }, opts.ms || 6000);
 }
 function chipsHtml() {
   if (VARIANTS[S.v].name === "quiet") return "";
@@ -693,7 +695,7 @@ function openPopup() {
       <button class="ib" type="button" id="moreBtn" aria-haspopup="menu" aria-label="More options" title="More options">${ic("more")}</button>
     </div>
     ${chipsHtml()}
-    <div class="banner" id="pausedBanner" ${S.paused ? "" : "hidden"}>${ic("pause")}<span>Paused. New copies aren't saved.</span><button type="button" id="resume">Resume</button></div>
+    <div class="banner" id="pausedBanner" ${S.paused ? "" : "hidden"}>${ic("pause")}<span>Paused. New copies aren’t saved.</span><button type="button" id="resume">Resume</button></div>
     <div class="banner" id="confirmBanner" hidden></div>
     <div class="lb" id="lb" role="listbox" aria-label="Clips" tabindex="-1"><div class="spacer"></div></div>
     <div class="foot" role="status" aria-live="polite"></div>`;
@@ -725,7 +727,8 @@ function place() {
   const vw = innerWidth, vh = innerHeight, hx = $("#hx").offsetHeight;
   const W = Math.min(360, vw - 16);
   const reserve = 64;
-  const want = 460, minH = 280;
+  // On a short screen (or at 200% zoom) the popup shrinks to the room there is instead of running off the edge.
+  const room = vh - hx - 16, want = Math.min(460, room), minH = Math.min(280, room);
   const below = vh - reserve - (r.bottom + 6);
   const above = r.top - 6 - hx - 8;
   let top, h;
@@ -829,7 +832,7 @@ function headMenu(anchor) {
   const unpinned = CLIPS.filter((c) => !c.pinned).length;
   openMenu([
     { k: "lib", icon: "library", label: "Open Library", keys: "Ctrl+Shift+V", run: () => go("library") },
-    { k: "skip", icon: "shield", label: "Don't save the next copy", keys: "", run: () => say("The next thing you copy won't be saved.", { icon: "shield", kind: "ok" }) },
+    { k: "skip", icon: "shield", label: "Don’t save the next copy", keys: "", run: () => say("The next thing you copy won’t be saved.", { icon: "shield", kind: "ok" }) },
     { k: "clear", icon: "del", label: `Clear ${unpinned.toLocaleString("en-US")} unpinned clips…`, keys: "", run: () => confirmClear(unpinned) },
     "-",
     { k: "set", icon: "settings", label: "Settings", keys: "", run: () => go("library", { settings: "clipboard" }) },
@@ -881,7 +884,7 @@ function del(c) {
   S.undo = { c, at };
   refilter(); S.active = Math.max(0, Math.min(idx, S.list.length - 1)); drawRows();
   if (S.preview) openPreview();
-  say("Clip deleted.", { icon: "del", action: { label: "Undo", run: undo }, ms: 6000 });
+  say("Clip deleted.", { icon: "del", action: { label: "Undo", run: undo }, keep: true });
 }
 function undo() {
   if (!S.undo) return;
@@ -957,7 +960,7 @@ document.addEventListener("click", (e) => {
   if (t.closest("[data-retry]")) { S.state = "working"; $("#stateSel").value = "working"; refilter(); drawRows(); drawFoot(); input.focus(); return; }
   const chip = t.closest(".chip"); if (chip && pop?.contains(chip)) { setFilter(chip.dataset.f); input.focus(); return; }
   if (t.closest("#fbtn")) { filterMenu($("#fbtn")); return; }
-  if (t.closest("#pauseBtn") || t.closest("#resume")) { S.paused = !S.paused; openPopup(); say(S.paused ? "Paused. New copies won't be saved until you resume." : "Saving copies again.", { icon: S.paused ? "pause" : "play", kind: "ok" }); return; }
+  if (t.closest("#pauseBtn") || t.closest("#resume")) { S.paused = !S.paused; openPopup(); say(S.paused ? "Paused. New copies won’t be saved until you resume." : "Saving copies again.", { icon: S.paused ? "pause" : "play", kind: "ok" }); return; }
   if (t.closest("#moreBtn")) { headMenu($("#moreBtn")); return; }
   const cc = t.closest("[data-cc]"); if (cc) { const b = $("#confirmBanner", pop); b.hidden = true; if (cc.dataset.cc === "yes") { const n = CLIPS.filter((x) => !x.pinned).length; CLIPS = CLIPS.filter((x) => x.pinned); refilter(); drawRows(); say(`Moved ${n.toLocaleString("en-US")} clips to Trash.`, { icon: "del", action: { label: "Undo", run: () => { CLIPS = makeClipsKeepPins(); refilter(); drawRows(); say("Clips restored.", { icon: "undo", kind: "ok", ms: 3000 }); } } }); } input.focus(); return; }
   if (t.closest("[data-msgact]")) { S.msg?.action?.run(); return; }
@@ -1013,7 +1016,7 @@ items.forEach((el, i) => el.addEventListener("click", () => setVariant(i)));
 $("#theme").addEventListener("change", (e) => { if (e.target.value) document.documentElement.dataset.theme = e.target.value; else delete document.documentElement.dataset.theme; });
 $("#stateSel").addEventListener("change", (e) => { S.state = e.target.value; if (!S.open) openPopup(); refilter(); if (lb) lb.scrollTop = 0; drawRows(); drawFoot(); input?.focus(); });
 $("#blockChk").addEventListener("change", (e) => { S.blocked = e.target.checked; input?.focus(); });
-$("#secretBtn").addEventListener("click", () => { if (!S.open) openPopup(); say("1 private item wasn't saved. It looked like an API key.", { icon: "key", ms: 7000 }); input?.focus(); });
+$("#secretBtn").addEventListener("click", () => { if (!S.open) openPopup(); say("1 private item wasn’t saved. It looked like an API key.", { icon: "key", ms: 7000 }); input?.focus(); });
 addEventListener("resize", () => { moveHighlight(); if (S.open) { place(); drawRows(); if (S.preview) openPreview(); } if (screen === "snip") layoutSnip(); MODS[screen]?.resize?.(); });
 
 /* ---------- screens ---------- */

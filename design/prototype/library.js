@@ -71,7 +71,7 @@ function drawMain(keepScroll) {
   m.innerHTML = `
     <div class="lhead">
       <h1>${title}</h1><span class="count" id="lcount"></span>
-      <label class="search">${ic("search")}<input id="lq" type="text" placeholder="Search all clips" autocomplete="off" spellcheck="false" maxlength="200" value="${esc(L.q)}" aria-label="Search all clips"><button class="clear" type="button" data-lclear aria-label="Clear search" ${L.q ? "" : "hidden"}>${ic("close")}</button></label>
+      <label class="search">${ic("search")}<input id="lq" type="text" placeholder="${L.view === "trash" ? "Search Trash" : "Search all clips"}" autocomplete="off" spellcheck="false" maxlength="200" value="${esc(L.q)}" aria-label="${L.view === "trash" ? "Search Trash" : "Search all clips"}"><button class="clear" type="button" data-lclear aria-label="Clear search" ${L.q ? "" : "hidden"}>${ic("close")}</button></label>
       ${gridAllowed ? `<div class="segi" role="group" aria-label="View"><button type="button" data-mode="list" aria-pressed="${L.mode === "list"}" aria-label="List" title="List">${ic("hamburger")}</button><button type="button" data-mode="grid" aria-pressed="${L.mode === "grid"}" aria-label="Grid" title="Grid">${ic("grid")}</button></div>` : `<button class="btn danger" type="button" data-emptytrash ${L.trash.length ? "" : "disabled"}>${ic("del")}Empty Trash</button>`}
     </div>
     ${L.state === "welcome" ? welcomeHtml() : ""}
@@ -79,7 +79,7 @@ function drawMain(keepScroll) {
     <div class="lscroll" id="lscroll" tabindex="-1"><div id="lbody"></div><div class="more-sentinel" id="lmore"></div></div>
     <div id="lselbar"></div>`;
   refilter();
-  $("#lcount").textContent = L.list.length === 1 ? "1 clip" : L.list.length.toLocaleString("en-US") + " clips";
+  $("#lcount").textContent = clipsN(L.list.length);
   if (!L.list.length) { $("#lbody").innerHTML = emptyHtml(); }
   else appendChunk();
   io?.disconnect();
@@ -90,7 +90,7 @@ function drawMain(keepScroll) {
 }
 function welcomeHtml() {
   return `<section class="welcome" aria-label="Welcome">
-    <h2>Welcome to SnipyNest</h2><p>Three choices, then you're done. You can change them later in Settings.</p>
+    <h2>Welcome to SnipyNest</h2><p>Three choices, then you’re done. You can change them later in Settings.</p>
     <div class="opts">
       <div class="scard">${ic("keyboard")}<div class="st"><b>Open SnipyNest with Win+V</b><small>Replaces the Windows clipboard history. Ctrl+Alt+V always works too.</small></div><div class="ctl"><label class="tgl"><input type="checkbox" checked aria-label="Open SnipyNest with Win+V"></label></div></div>
       <div class="scard">${ic("play")}<div class="st"><b>Start with Windows</b><small>So copies are saved from the moment you sign in.</small></div><div class="ctl"><label class="tgl"><input type="checkbox" checked aria-label="Start with Windows"></label></div></div>
@@ -102,7 +102,7 @@ function welcomeHtml() {
 function emptyHtml() {
   if (L.state === "empty") return `<div class="lempty"><h3>Nothing copied yet</h3><p>Copy text, a link or an image with Ctrl+C and it appears here. Press Win+V to paste it anywhere.</p></div>`;
   if (L.qShown) return `<div class="lempty"><h3>No clips match “${esc(L.qShown)}”</h3><p>Search looks at the text and the app name.</p><button class="btn" type="button" data-lclear>Clear search</button></div>`;
-  if (L.view === "trash") return `<div class="lempty"><h3>Trash is empty</h3><p>Deleted clips wait here for 30 days, then they're gone for good.</p></div>`;
+  if (L.view === "trash") return `<div class="lempty"><h3>Trash is empty</h3><p>Deleted clips wait here for 30 days, then they’re gone for good.</p></div>`;
   if (L.view === "pinned") return `<div class="lempty"><h3>No pinned clips</h3><p>Pin a clip with Ctrl+P. Pinned clips are never cleared.</p></div>`;
   return `<div class="lempty"><h3>Nothing here yet</h3><p>Clips of this kind appear as soon as you copy one.</p></div>`;
 }
@@ -212,10 +212,10 @@ function settingsHtml(page) {
     <div class="sgroup"><h2>Opening</h2>${card("keyboard", "Open SnipyNest with Win+V", "Replaces the Windows clipboard history.", tgl("Open SnipyNest with Win+V", true))}${card("keyboard", "Shortcut", "Works even when Win+V is left to Windows.", kcaps("Ctrl", "Alt", "V") + `<button class="btn" type="button">Change</button>`)}</div>
     <div class="sgroup"><h2>Pasting</h2>${card("paste", "Paste as plain text by default", "Shift+Enter always pastes plain text.", tgl("Paste as plain text by default", false))}${card("code", "Text into terminals", "PowerShell, Windows Terminal, Command Prompt. Automatic picks the key each one accepts.", sel("Text into terminals", ["Automatic", "Ctrl+Shift+V", "Shift+Insert", "Ctrl+V"]))}${card("image", "Images into terminals", "Alt+V attaches the image in Claude Code and shows [Image #1].", sel("Images into terminals", ["Alt+V (Claude Code)", "Paste the file path"]))}${card("warn", "Apps running as administrator", "Windows blocks pasting into them from a normal app. SnipyNest copies the clip and tells you to press Ctrl+V.", `<span class="locked">${ic("info")}Explained when it happens</span>`)}</div>`;
   if (page === "privacy") return `
-    <div class="sgroup"><h2>What is never saved</h2>${card("key", "Passwords, keys and tokens", "Copies that look like an API key, a password or a private key are skipped. You see “1 private item wasn't saved”, never the content.", `<span class="locked">${ic("lock")}Always on</span>`)}${card("shield", "Copies marked private", "Password managers and Windows mark some copies as private. SnipyNest respects that.", `<span class="locked">${ic("lock")}Always on</span>`)}</div>
+    <div class="sgroup"><h2>What is never saved</h2>${card("key", "Passwords, keys and tokens", "Copies that look like an API key, a password or a private key are skipped. You see “1 private item wasn’t saved”, never the content.", `<span class="locked">${ic("lock")}Always on</span>`)}${card("shield", "Copies marked private", "Password managers and Windows mark some copies as private. SnipyNest respects that.", `<span class="locked">${ic("lock")}Always on</span>`)}</div>
     <div class="sgroup"><h2>Ignored apps</h2><div class="applist">${IGNORED.map((a) => card("lock", esc(a), "Nothing copied in this app is saved.", `<button class="btn" type="button" data-unignore aria-label="Stop ignoring ${esc(a)}">Remove</button>`)).join("")}${card("people", "Add an app", "Pick a running app or an .exe file.", `<button class="btn" type="button">Add app…</button>`)}</div></div>
-    <div class="sgroup"><h2>Details</h2>${card("page", "Save window titles", "Titles can contain email subjects and file names, so they're off by default.", tgl("Save window titles", false))}</div>
-    <div class="sgroup"><h2>Erase</h2>${card("del", "Erase all data", "Deletes every clip, image, draft and backup, and overwrites them so they can't be recovered.", `<button class="btn danger hold" type="button" data-erase><i class="fill"></i>${ic("del")}Hold to erase</button>`)}</div>`;
+    <div class="sgroup"><h2>Details</h2>${card("page", "Save window titles", "Titles can contain email subjects and file names, so they’re off by default.", tgl("Save window titles", false))}</div>
+    <div class="sgroup"><h2>Erase</h2>${card("del", "Erase all data", "Deletes every clip, image, draft and backup, and overwrites them so they can’t be recovered.", `<button class="btn danger hold" type="button" data-erase><i class="fill"></i>${ic("del")}Hold to erase</button>`)}</div>`;
   if (page === "capture") return `
     <div class="sgroup"><h2>Screen snip</h2>${card("snip", "Snip shortcut", "", kcaps("Ctrl", "Shift", "S") + `<button class="btn" type="button">Change</button>`)}${card("check", "After a snip", "", sel("After a snip", ["Copy, then show a preview", "Open in the editor", "Save to Library only"]))}${card("open", "Preview corner", "Where the preview appears after a capture.", sel("Preview corner", ["Bottom right", "Bottom left", "Top right", "Top left"]))}${card("select", "Include the mouse pointer", "", tgl("Include the mouse pointer", false))}</div>
     <div class="sgroup"><h2>Advanced</h2>${card("keyboard", "Single-key capture", "Press Print Screen alone to snip.", tgl("Single-key capture", false))}</div>`;
@@ -240,10 +240,31 @@ function say(text, undo) {
   $(".toastmsg", scene)?.remove();
   const t = document.createElement("div");
   t.className = "toastmsg"; t.setAttribute("role", "status");
-  t.innerHTML = `${ic(undo ? "del" : "check")}<span>${esc(text)}</span>${undo ? `<button type="button" data-undo>Undo</button>` : ""}`;
+  t.innerHTML = `${ic(undo ? "del" : "check")}<span>${esc(text)}</span>${undo ? `<button type="button" data-undo>Undo</button>` : ""}<button class="ib" type="button" data-tclose aria-label="Dismiss message" title="Dismiss">${ic("close")}</button>`;
   scene.appendChild(t);
   L.undo = undo || null;
-  toastTimer = setTimeout(() => { t.remove(); L.undo = null; }, 6000);
+  // A message with Undo stays until it is dismissed or replaced; others leave after 5 s, never while pointed at or focused.
+  const arm = () => { clearTimeout(toastTimer); if (!undo) toastTimer = setTimeout(() => t.remove(), 5000); };
+  t.addEventListener("pointerenter", () => clearTimeout(toastTimer));
+  t.addEventListener("pointerleave", arm);
+  t.addEventListener("focusin", () => clearTimeout(toastTimer));
+  t.addEventListener("focusout", arm);
+  arm();
+}
+const plural = new Intl.PluralRules("en-US");
+const clipsN = (n) => `${n.toLocaleString("en-US")} ${plural.select(n) === "one" ? "clip" : "clips"}`;
+function confirmPurge(n, run) {
+  // A closed dialog stays in the page until its close event runs; never let two exist at once.
+  scene.querySelectorAll("dialog.confirm").forEach((x) => { if (x.open) x.close(); x.remove(); });
+  const back = document.activeElement !== document.body ? document.activeElement : $("[data-emptytrash]", scene);
+  const d = document.createElement("dialog");
+  d.className = "confirm"; d.setAttribute("aria-labelledby", "cfTitle"); d.setAttribute("aria-describedby", "cfBody");
+  d.innerHTML = `<h2 id="cfTitle">Delete ${clipsN(n)} for good?</h2><p id="cfBody">${plural.select(n) === "one" ? "It" : "They"} can’t be recovered, even with Undo.</p><div class="acts"><button class="btn" type="button" value="cancel">Cancel</button><button class="btn danger-solid" type="button" value="ok">${ic("del")}Delete for good</button></div>`;
+  scene.appendChild(d);
+  d.addEventListener("click", (e) => { const b = e.target.closest("button[value]"); if (b) d.close(b.value); });
+  d.addEventListener("close", () => { const ok = d.returnValue === "ok"; d.remove(); if (ok) run(); if (!ok && back?.isConnected) back.focus(); else if (document.activeElement === document.body || !document.activeElement) (rowEl(L.active) || $("#lq"))?.focus(); });
+  d.showModal();
+  d.querySelector('[value="cancel"]').focus();
 }
 function deleteClips(ids) {
   const all = X.clips(), gone = all.filter((c) => ids.has(c.id));
@@ -266,7 +287,7 @@ function act(a) {
   else if (a === "edit" && c) X.go("editor", { img: c.img });
   else if (a === "open") say("Opens the link in your browser.");
   else if (a === "restore" && c) { L.trash = L.trash.filter((x) => x !== c); X.setClips([...X.clips(), c].sort((x, y) => x.m - y.m)); drawNav(); drawMain(true); say("Restored to your clips."); }
-  else if (a === "purge" && c) { L.trash = L.trash.filter((x) => x !== c); drawNav(); drawMain(true); say("Deleted for good."); }
+  else if (a === "purge" && c) confirmPurge(1, () => { L.trash = L.trash.filter((x) => x !== c); drawNav(); drawMain(true); setActive(L.active); say("Deleted for good."); });
   else if (a === "closeprev") { L.slide = false; drawPreview(); rowEl(L.active)?.focus(); }
 }
 function bulk(a) {
@@ -277,7 +298,7 @@ function bulk(a) {
   if (a === "pin") { X.clips().forEach((c) => { if (ids.has(c.id)) c.pinned = true; }); drawNav(); drawMain(true); say(`Pinned ${ids.size} clips.`); }
   if (a === "export") say(`Opens a folder picker to export ${ids.size} clips.`);
   if (a === "restore") { const back = L.trash.filter((c) => ids.has(c.id)); L.trash = L.trash.filter((c) => !ids.has(c.id)); X.setClips([...X.clips(), ...back].sort((x, y) => x.m - y.m)); L.checked.clear(); drawNav(); drawMain(true); say(`Restored ${back.length} clips.`); }
-  if (a === "purge") { L.trash = L.trash.filter((c) => !ids.has(c.id)); L.checked.clear(); drawNav(); drawMain(true); say(`Deleted ${ids.size} clips for good.`); }
+  if (a === "purge") confirmPurge(ids.size, () => { L.trash = L.trash.filter((c) => !ids.has(c.id)); L.checked.clear(); drawNav(); drawMain(true); say(`Deleted ${clipsN(ids.size)} for good.`); });
 }
 function setView(v) {
   L.view = v; L.checked.clear(); L.active = 0; L.slide = false;
@@ -294,11 +315,12 @@ scene.addEventListener("click", (e) => {
   if (t.closest("[data-undo]")) { const u = L.undo; L.undo = null; $(".toastmsg", scene)?.remove(); u?.(); return; }
   const pa = t.closest("[data-pact]"); if (pa) { act(pa.dataset.pact); return; }
   const bk = t.closest("[data-bulk]"); if (bk) { bulk(bk.dataset.bulk); return; }
-  if (t.closest("[data-emptytrash]")) { L.trash = []; drawNav(); drawMain(); say("Trash emptied."); return; }
+  if (t.closest("[data-emptytrash]")) { confirmPurge(L.trash.length, () => { L.trash = []; drawNav(); drawMain(); say("Trash emptied."); }); return; }
+  if (t.closest("[data-tclose]")) { clearTimeout(toastTimer); L.undo = null; $(".toastmsg", scene)?.remove(); return; }
   if (t.closest("[data-welcome]")) { L.state = "working"; $("#libState").value = "working"; $(".welcome", scene)?.remove(); say("All set. Press Win+V in any app."); return; }
   const pg = t.closest("[data-page]"); if (pg) { L.page = pg.dataset.page; drawSettings(); $(`#pt-${L.page}`).focus(); return; }
   if (t.closest("[data-goext]")) { X.go("extension"); return; }
-  if (t.closest("[data-unignore]")) { t.closest(".scard").remove(); say("That app's copies will be saved again."); return; }
+  if (t.closest("[data-unignore]")) { t.closest(".scard").remove(); say("That app’s copies will be saved again."); return; }
   const row = t.closest("#lbody [data-i]");
   if (row) {
     const i = +row.dataset.i;
@@ -318,7 +340,7 @@ scene.addEventListener("input", (e) => {
   L.qt = setTimeout(() => {
     L.qShown = L.q.trim();
     const body = $("#lbody"); refilter(); body.innerHTML = ""; L.shown = 0; L.active = 0;
-    $("#lcount").textContent = L.list.length === 1 ? "1 clip" : L.list.length.toLocaleString("en-US") + " clips";
+    $("#lcount").textContent = clipsN(L.list.length);
     if (!L.list.length) body.innerHTML = emptyHtml(); else appendChunk();
     $("#lscroll").scrollTop = 0; drawPreview();
   }, 40);
@@ -331,10 +353,21 @@ scene.addEventListener("pointerdown", (e) => {
 });
 const cancelHold = () => { clearTimeout(holdTimer); $$("[data-erase].go", scene).forEach((b) => b.classList.remove("go")); };
 scene.addEventListener("pointerup", cancelHold);
+scene.addEventListener("keydown", (e) => {
+  const b = e.target.closest?.("[data-erase]");
+  if (!b || (e.key !== " " && e.key !== "Enter")) return;
+  e.preventDefault(); e.stopPropagation();
+  if (e.repeat || b.classList.contains("go")) return;
+  b.classList.add("go");
+  holdTimer = setTimeout(() => { b.classList.remove("go"); X.setClips([]); L.trash = []; drawNav(); say("Everything was erased. SnipyNest starts fresh."); }, 1500);
+}, true);
+scene.addEventListener("keyup", (e) => { if (e.target.closest?.("[data-erase]")) cancelHold(); });
+scene.addEventListener("focusout", (e) => { if (e.target.closest?.("[data-erase]")) cancelHold(); });
 scene.addEventListener("pointerleave", cancelHold, true);
 
 function keys(e) {
   const ctrl = e.ctrlKey || e.metaKey, t = e.target;
+  if ($("dialog[open]", scene) || t.closest?.("[data-erase]")) return;
   if (ctrl && (e.key === "f" || e.key === "F")) { e.preventDefault(); $("#lq")?.focus(); return; }
   if (t.closest?.("[role=tab]")) {
     const tabs = $$("[role=tab]", scene), i = tabs.indexOf(t.closest("[role=tab]"));

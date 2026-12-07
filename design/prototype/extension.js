@@ -72,7 +72,7 @@ function body() {
       <div class="row2"><button type="button" data-x="area">${ic("crop")}Area</button><button type="button" data-x="element">${ic("select")}Element</button><button type="button" data-x="delay">${ic("clock")}In 3 seconds</button></div>
       <label class="opt"><span>Pause animations<small>Moving parts are captured still and complete.</small></span><span class="tgl"><input type="checkbox" data-x="freeze" ${P.freeze ? "checked" : ""} aria-label="Pause animations"></span></label>
     </details>
-    ${s === "offline" ? `<div class="xbody" style="padding-top:8px"><div class="note">${ic("info")}<span>Open SnipyNest to send captures straight to your clipboard history. Until then they're saved as files.</span></div><div class="btns"><button class="btn" type="button" data-x="launch">${ic("open")}Open SnipyNest</button></div></div>` : ""}
+    ${s === "offline" ? `<div class="xbody" style="padding-top:8px"><div class="note">${ic("info")}<span>Open SnipyNest to send captures straight to your clipboard history. Until then they’re saved as files.</span></div><div class="btns"><button class="btn" type="button" data-x="launch">${ic("open")}Open SnipyNest</button></div></div>` : ""}
     <div class="xfoot"><span>Captures go to your clipboard and Library.</span><button class="ib" type="button" data-x="settings" aria-label="Extension settings" title="Extension settings">${ic("settings")}</button></div>`;
   if (s === "first") return head("Connected to SnipyNest") + `<div class="xbody">
     <h3>Capture whole pages exactly</h3>
@@ -85,12 +85,12 @@ function body() {
     <div class="btns"><button class="btn" type="button" data-x="cancel">Cancel</button></div></div>`;
   if (s === "done") return head("Copied to your clipboard") + `<div class="xbody">
     <div class="xthumb" aria-label="Preview of the captured page">${thumb()}</div>
-    <p>Full page · 1,440 × 4,812 px · 1.8 MB. It's in your Library too.</p>
+    <p>Full page · 1,440 × 4,812 px · 1.8 MB. It’s in your Library too.</p>
     <div class="btns"><button class="btn primary" type="button" data-x="edit">${ic("edit")}Edit</button><button class="btn" type="button" data-x="png">${ic("save")}Save PNG</button><button class="btn" type="button" data-x="savepdf">${ic("doc")}PDF</button></div></div>
     <div class="xfoot"><span>Not right? </span><button class="btn" type="button" data-x="back">Capture again</button></div>`;
-  if (s === "blocked") return head("Can't capture this page", true) + `<div class="xbody">
+  if (s === "blocked") return head("Can’t capture this page", true) + `<div class="xbody">
     <h3>Browsers protect this page</h3>
-    <p>Settings pages, the extension store and new tabs can't be captured by any extension.</p>
+    <p>Settings pages, the extension store and new tabs can’t be captured by any extension.</p>
     <div class="btns"><button class="btn primary" type="button" data-x="snip">${ic("snip")}Use Screen snip instead</button></div>
     <p style="margin:10px 0 0;font-size:12px">Screen snip works on anything on your screen: Ctrl+Shift+S.</p></div>`;
 }
@@ -142,7 +142,7 @@ function startPick(mode) {
   const layer = document.createElement("div"); layer.className = "pagepick"; layer.id = "xPick";
   const top = site.offsetTop;
   layer.style.top = top + "px";
-  layer.innerHTML = `<div class="hint" role="status">${ic(mode === "area" ? "crop" : "select")}<span>${mode === "area" ? "Drag over the part you want." : "Point at a part of the page, then click."}</span><kbd>Esc</kbd></div><div class="box" hidden></div>`;
+  layer.innerHTML = `<div class="hint" role="status">${ic(mode === "area" ? "crop" : "select")}<span>${mode === "area" ? "Drag over the part you want, or press Enter for what you see." : "Point at a part of the page, then click. Enter captures the whole page."}</span><kbd>Esc</kbd></div><div class="box" hidden></div>`;
   host.appendChild(layer);
   P.pick = { mode, layer, start: null };
   const box = $(".box", layer);
@@ -189,7 +189,11 @@ scene.addEventListener("change", (e) => { if (e.target.matches('[data-x="freeze"
 scene.addEventListener("toggle", (e) => { if (e.target.matches(".xmore")) P.more = e.target.open; }, true);
 
 function keys(e) {
-  if (P.pick) { if (e.key === "Escape") { e.preventDefault(); endPick(); openPop(); } return; }
+  if (P.pick) {
+    if (e.key === "Escape") { e.preventDefault(); endPick(); openPop(); }
+    else if (e.key === "Enter") { e.preventDefault(); endPick(); P.state = "done"; P.open = true; draw(); }
+    return;
+  }
   if (e.altKey && e.shiftKey && (e.key === "S" || e.key === "s")) { e.preventDefault(); P.open ? closePop() : openPop(); return; }
   if (!P.open) return;
   const pop = $("#xPop");

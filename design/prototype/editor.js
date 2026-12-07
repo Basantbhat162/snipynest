@@ -103,7 +103,7 @@ function frame() {
       </div>
       <div class="rail" role="toolbar" aria-label="Tools" aria-orientation="vertical" id="edRail"></div>
       <div class="ctx" id="edCtx" role="toolbar" aria-label="Tool options"></div>
-      <div class="cv" id="edCv" tabindex="0" aria-label="Image. Use the tools to mark it up."><div class="wrap" id="edWrap"><div class="clipper"><div class="stage" id="edStage"></div></div><div class="hl" id="edHl"></div></div></div>
+      <p class="sr" role="status" id="edLive"></p><div class="cv" id="edCv" tabindex="0" aria-label="Image. Use the tools to mark it up. Tab moves between marks."><div class="wrap" id="edWrap"><div class="clipper"><div class="stage" id="edStage"></div></div><div class="hl" id="edHl"></div></div></div>
     </div>
   </section>
   <div class="taskbar plain"><span class="clock">3:42 PM</span></div>`;
@@ -113,7 +113,15 @@ function frame() {
 
 /* ---------- rendering ---------- */
 function zoomFit() { const cv = $("#edCv"), v = vis(), pad = 2 * parseFloat(getComputedStyle(cv).paddingLeft) + 8; return Math.min(1, (cv.clientWidth - pad) / v.w, (cv.clientHeight - pad) / v.h); }
-function renderAll() { renderRail(); renderCtx(); render(); renderTitle(); }
+function renderAll() { renderRail(); renderCtx(); render(); renderTitle(); announce(); }
+const NAMES = { text: "Text label", box: "Box", ellipse: "Ellipse", arrow: "Arrow", line: "Line", pen: "Drawing", highlight: "Highlight", hide: "Hidden area", step: "Step" };
+let lastSaid = "";
+function announce() {
+  const live = $("#edLive"); if (!live) return;
+  const sel = selected(), tool = TOOLS.find((t) => t !== "-" && t.k === E.tool);
+  let msg = E.editing != null ? "Editing text. Esc finishes." : sel.length > 1 ? `${sel.length} marks selected` : sel.length ? `${NAMES[sel[0].t]}${sel[0].t === "step" ? " " + stepNo(sel[0]) : sel[0].t === "text" ? ": " + sel[0].text : ""} selected. Arrows move it.` : `${tool.label} tool`;
+  if (msg !== lastSaid) { live.textContent = msg; lastSaid = msg; }
+}
 function renderTitle() {
   const v = vis();
   $("#edTitle").innerHTML = `<b>${E.name}</b> · ${Math.round(v.w).toLocaleString("en-US")} × ${Math.round(v.h).toLocaleString("en-US")}${E.objs.length ? ` · ${E.objs.length} mark${E.objs.length === 1 ? "" : "s"}` : ""}`;
@@ -475,7 +483,7 @@ function keys(e) {
   if (e.key === "Escape") { e.preventDefault(); if (E.sel.size) E.sel.clear(); else E.tool = "select"; renderAll(); return; }
   if (e.key === "Enter") { const s = selected(); if (s.length === 1 && s[0].t === "text") { e.preventDefault(); editText(s[0], true); } return; }
   if (e.key.startsWith("Arrow") && E.sel.size) { e.preventDefault(); const st = e.shiftKey ? 10 : 1; nudge(e.key === "ArrowLeft" ? -st : e.key === "ArrowRight" ? st : 0, e.key === "ArrowUp" ? -st : e.key === "ArrowDown" ? st : 0); return; }
-  if (e.key === "Tab" && E.objs.length && t.closest?.("#edCv")) { e.preventDefault(); const cur = selected()[0], i = cur ? E.objs.indexOf(cur) : -1, n = E.objs[(i + (e.shiftKey ? -1 : 1) + E.objs.length) % E.objs.length]; E.sel = new Set([n.id]); renderCtx(); renderHl(); return; }
+  if (e.key === "Tab" && E.objs.length && t.closest?.("#edCv")) { e.preventDefault(); const cur = selected()[0], i = cur ? E.objs.indexOf(cur) : -1, n = E.objs[(i + (e.shiftKey ? -1 : 1) + E.objs.length) % E.objs.length]; E.sel = new Set([n.id]); renderCtx(); renderHl(); announce(); return; }
   if (e.key === "]") { arrange(1); return; } if (e.key === "[") { arrange(-1); return; }
   if (!ctrl && !e.altKey && e.key.length === 1) { const tool = TOOLS.find((x) => x !== "-" && x.key === e.key.toUpperCase()); if (tool) { e.preventDefault(); setTool(tool.k); } }
 }

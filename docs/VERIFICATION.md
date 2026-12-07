@@ -1,3 +1,22 @@
+# Verification: redesign prototype, design-skills review pass, December 8, 2026
+
+- **What changed:** the round 2 prototype (`design/prototype/`, not app code) was reviewed against public design skills, read from their sources and not installed into the repository:
+  - Used: Jakub Krehel's interface skills (better UI, typography, colours, accessibility), Emil Kowalski's animation standards, transitions.dev's open/close guidance, and aiforui's break-UI, layout-shift and animation reviews.
+  - Not used: tasteskill and stageshow, which target landing pages and marketing layouts rather than tool windows.
+- **Fixes from the review:**
+  - Deleting a clip shows an Undo toast that stays until it is used or dismissed; other toasts leave after 5 s and pause while hovered or focused, and every toast has a Dismiss button.
+  - Deleting for good (one clip, several, or Empty Trash) asks first in a modal dialog that starts on Cancel and returns focus to where it came from. A stale dialog can no longer linger behind a new one.
+  - "Hold to erase all" works by holding Space or Enter, and stops on release or focus loss.
+  - Hover styles apply only on devices that can hover. Small handles have a larger hit area. Headings and paragraphs use balanced wrapping. Interface text uses typographic apostrophes; counts use proper plurals.
+  - The editor announces the selected mark to screen readers. Extension Area mode: Enter captures the visible area, and the hint says so.
+  - The clipboard popup fits short screens (it was cut off at 200% zoom). Library thumbnails were invisible and the editor's number fields were 14 px wide; both fixed. Narrow sidebars, tabs and the tool rail scroll with thin scrollbars instead of clipping.
+- **Checks in headless Edge** (`node design/prototype/check.mjs`, each group in a fresh browser): 53 layout runs with no overflow, off-screen or clipped content and no text below WCAG AA contrast, now also at 320 px and 200% zoom. The new safety group checks the persistent Undo toast, the confirm dialog (Escape keeps the Trash, confirm empties it), keyboard hold-to-erase and the editor announcement.
+  - CPU slowed 4x: editor drag worst frame 50 ms (1 of 65 over 34 ms); clipboard search typing had one 103 ms long task; library scroll through 1,000 clips had 8 of 160 frames over 34 ms (worst 50 ms), and typing a library search one 137 ms long task. The groups that had failed on timing passed when run again alone.
+  - Fixed waits in the checks were replaced by waits for the expected state, and a stalled screenshot is retried once, because a full run on a busy machine failed three groups on timing alone.
+- **Not checked:** Brave, Firefox, Narrator, touch, real mixed-DPI monitors, and the real app (nothing in `src/` changed).
+
+## Earlier verification
+
 # Verification: redesign Phase 1 prototype, round 2, December 8, 2026
 
 - **What changed:** the design prototype (`design/prototype/`, not app code) gained the Library with Settings, the Editor and the browser extension popup. The snip preview's Edit button and the clipboard's Edit, Library and Settings items now open those screens.
