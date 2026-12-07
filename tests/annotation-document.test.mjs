@@ -218,3 +218,40 @@ test("label text sits on a filled box in the markup colour with readable text", 
   drawAnnotation(ctx, { ...action, background: false });
   assert.deepEqual(calls.map(call => call[0]), ["text", "text"], "plain text draws no box");
 });
+
+test("Select moves, restyles and deletes an annotation as undoable steps", () => {
+  const editor = new AnnotationDocument(image());
+  const box = { tool: "redact", points: [{ x: 0, y: 0 }, { x: 1, y: 1 }], color: "#f00", width: 2 };
+  editor.commit(box);
+  const pixels = () => JSON.parse(editor.exportPng()).pixels;
+  assert.equal(pixels()[0], "#111111");
+  assert.equal(editor.hitTest({ x: 0.5, y: 0.5 }, 0), 0);
+  assert.equal(editor.hitTest({ x: 3.5, y: 2.5 }, 0), null, "empty image areas select nothing");
+  const moved = { ...box, points: [{ x: 2, y: 1 }, { x: 3, y: 2 }] };
+  assert.equal(editor.replace(0, moved), 0);
+  assert.equal(pixels()[0], "p0", "the old place shows the image again");
+  assert.equal(pixels()[1 * 4 + 2], "#111111", "the block is drawn at its new place");
+  editor.undo();
+  assert.equal(pixels()[0], "#111111");
+  assert.equal(pixels()[1 * 4 + 2], "p6");
+  editor.redo();
+  assert.equal(pixels()[0], "p0");
+  assert.equal(editor.replace(0, null), null);
+  assert.deepEqual(pixels(), image().pixels, "deleting removes the block");
+  assert.equal(editor.hitTest({ x: 2.5, y: 1.5 }, 0), null, "a deleted annotation cannot be selected");
+  editor.undo();
+  assert.equal(pixels()[1 * 4 + 2], "#111111", "undo brings a deleted annotation back");
+});
+
+test("annotations before a crop cannot be selected, and dragging hides only the original", () => {
+  const editor = new AnnotationDocument(image());
+  editor.commit({ tool: "redact", points: [{ x: 0, y: 0 }, { x: 1, y: 1 }], color: "#f00", width: 2 });
+  editor.commit({ tool: "crop", crop: { x: 0, y: 0, width: 3, height: 3 }, points: [], color: "#fff", width: 2 });
+  assert.equal(editor.hitTest({ x: 0.5, y: 0.5 }, 0), null);
+  editor.commit({ tool: "redact", points: [{ x: 2, y: 2 }, { x: 3, y: 3 }], color: "#f00", width: 2 });
+  assert.equal(editor.hitTest({ x: 2.5, y: 2.5 }, 0), 2);
+  editor.previewWithout(2);
+  assert.equal(JSON.parse(editor.exportPng()).pixels[8], "p10");
+  editor.previewWithout(null);
+  assert.equal(JSON.parse(editor.exportPng()).pixels[8], "#111111");
+});

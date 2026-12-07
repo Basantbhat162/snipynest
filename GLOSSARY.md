@@ -56,6 +56,10 @@ _Avoid_: Full page screenshot, scrolling capture, web grab
 The inline, windowed or fullscreen image workspace for cropping, highlighting, drawing, text, numbered steps, opaque redaction and pixelation; saving creates a new Clip while keeping the original.
 _Avoid_: Editor, paint tool, markup screen
 
+**Select tool**:
+The Annotator tool that picks up an earlier annotation to move, restyle or delete it. Each change is an undoable edit record; annotations made before the last crop cannot be selected.
+_Avoid_: Move tool, pointer
+
 **Pixelate**:
 An Annotator tool that blurs an area into blocks. It hides detail but is not redaction: pixelated text can sometimes be recovered.
 _Avoid_: Blur, Mosaic

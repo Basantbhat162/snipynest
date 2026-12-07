@@ -1,5 +1,5 @@
 import {
-  ArrowRight, Circle, Crop, Grid3x3, Hand, Hash, Highlighter, Minus, Pen, Shield, Square, Type,
+  ArrowRight, Circle, Crop, Grid3x3, Hand, Hash, Highlighter, Minus, MousePointer2, Pen, Shield, Square, Type,
 } from "lucide-react";
 import type { AnnotationTool } from "../../annotation/document";
 import type { CropEdge } from "../../annotation/crop";
@@ -12,6 +12,7 @@ export type CropMode = "adjust" | "draw";
 /** Editor tools in toolbar order. `key` is the single-letter shortcut (no modifier). */
 export const tools = [
   { id: "crop", label: "Crop", icon: Crop, key: "C" },
+  { id: "select", label: "Select", icon: MousePointer2, key: "S" },
   { id: "pen", label: "Pen", icon: Pen, key: "P" },
   { id: "arrow", label: "Arrow", icon: ArrowRight, key: "A" },
   { id: "line", label: "Line", icon: Minus, key: "L" },
@@ -67,6 +68,7 @@ export function toolHint(tool: AnnotationTool, crop: Rectangle | null, quickCrop
     case "text": return "Enter text, then click the image to place it.";
     case "step": return `Click to place step ${nextStep}.`;
     case "pan": return "Zoom in, then drag to move around the image.";
+    case "select": return "Click a drawing to select it. Drag or use arrow keys to move it, pick a colour or stroke to restyle it, and press Delete to remove it.";
     case "redact": return "Drag a solid block over information to remove it.";
     case "pixelate": return "Drag over an area to blur it into blocks. Pixelation can sometimes be reversed; use Redact for passwords and secrets.";
     default: return "Drag on the image to annotate. Ctrl+Z undoes.";

@@ -114,6 +114,7 @@
   scrollbar-width: thin;
 }
 .annotator-canvas-container { position: relative; margin: auto; flex-shrink: 0; }
+.annotator-stage.is-select .annotator-canvas-container canvas { cursor: default; }
 .annotator-canvas-container canvas { position: sticky; top: 0; left: 0; display: block; touch-action: none; cursor: crosshair; background: #fff; box-shadow: var(--shadow-2); }
 .annotator-stage.is-pan canvas { cursor: grab; }
 .annotator-stage.is-pan canvas:active { cursor: grabbing; }

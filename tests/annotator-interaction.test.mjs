@@ -7,6 +7,7 @@ import * as geometry from "../src/annotation/geometry.ts";
 import * as regionLayout from "../src/annotation/region-layout.ts";
 import * as markupStyle from "../src/annotation/markup-style.ts";
 import * as pixelRatio from "../src/lib/pixelRatio.ts";
+import * as hitTest from "../src/annotation/hit-test.ts";
 
 // Run the production component, its production child components and its handlers.
 // Canvas drawing and native IPC are adapters; document pixel correctness has its own
@@ -66,6 +67,7 @@ function editorHarness(quickCrop = false, regionCapture) {
     "../annotation/region-layout": regionLayout,
     "../annotation/markup-style": markupStyle,
     "../lib/pixelRatio": pixelRatio,
+    "../annotation/hit-test": hitTest,
     "./RegionToolbar": {RegionToolbar: function RegionToolbar() {}},
     "lucide-react": new Proxy({}, {get: (_target, name) => name}),
     "./Annotator.css": {},
@@ -303,7 +305,7 @@ test("Quick crop closes with Escape without a discard prompt", async () => {
 test("Quick crop exposes markup tools and keeps its pending crop when switching tools", async () => {
   const editor = editorHarness(true); await editor.load();
   const tool = label => editor.find(node => node.type === "button" && node.props.children?.[1]?.props?.children === label);
-  for (const label of ["Crop", "Pen", "Arrow", "Line", "Box", "Ellipse", "Highlight", "Redact", "Pixelate", "Text", "Step", "Pan"])
+  for (const label of ["Crop", "Pen", "Arrow", "Line", "Box", "Ellipse", "Highlight", "Redact", "Pixelate", "Text", "Step", "Pan", "Select"])
     assert.ok(tool(label), `Quick crop must offer ${label}`);
   editor.key("ArrowRight", "w", true); editor.render();
   const selection = editor.crop().props.style;

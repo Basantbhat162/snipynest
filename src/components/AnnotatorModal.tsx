@@ -7,6 +7,7 @@ import type { Clip } from "../types/clip";
 import { AnnotationDocument, drawAnnotation } from "../annotation/document";
 import { loadMarkupStyle, saveMarkupStyle, type MarkupStyle } from "../annotation/markup-style";
 import { currentPixelRatio, previewPixelRatio, subscribePixelRatio } from "../lib/pixelRatio";
+import { translateAction } from "../annotation/hit-test";
 import type { AnnotationAction, AnnotationTool } from "../annotation/document";
 import { adjustCrop, initialCrop, cropChangesImage } from "../annotation/crop";
 import type { CropEdge } from "../annotation/crop";
@@ -73,6 +74,8 @@ export function AnnotatorModal({
     clientY: number;
     scrollLeft: number;
     scrollTop: number;
+    /** Select tool: the annotation being moved, its original and where the drag began. */
+    move?: { index: number; original: AnnotationAction; from: { x: number; y: number } };
   } | null>(null);
   const frameRef = useRef<number | null>(null);
   const [tool, setTool] = useState<AnnotationTool>("crop");
@@ -82,6 +85,13 @@ export function AnnotatorModal({
   const [width, setWidth] = useState(storedStyle.current.width);
   useEffect(() => saveMarkupStyle({ color, width }), [color, width]);
   const [textBackground, setTextBackground] = useState(false);
+  // The Select tool's chosen annotation, by its index in the document history.
+  const [selected, setSelectedState] = useState<number | null>(null);
+  // Painting runs in animation frames scheduled by earlier renders, so it reads these refs.
+  const selectedRef = useRef<number | null>(null);
+  const setSelected = (value: number | null) => { selectedRef.current = value; setSelectedState(value); };
+  const toolRef = useRef(tool);
+  toolRef.current = tool;
   // The next step placed starts again at 1; later steps count on from it.
   const [restartSteps, setRestartSteps] = useState(false);
   const [text, setText] = useState("");
@@ -131,6 +141,7 @@ export function AnnotatorModal({
 
   const selectTool = (id: AnnotationTool) => {
     setTool(id);
+    setSelected(null);
     if (quickCrop) {
       if (id === "crop" && !crop && image) setCrop(initialCrop(image.width, image.height, aspect));
     } else setCrop(id === "crop" && image ? initialCrop(image.width, image.height, aspect) : null);
@@ -271,6 +282,16 @@ export function AnnotatorModal({
       gesture.action.tool !== "pan"
     )
       drawAnnotation(ctx, gesture.action, current);
+    const chosen = selectedRef.current;
+    const outlined = gesture?.move ? gesture.action : chosen !== null ? documentRef.current?.actionAt(chosen) : undefined;
+    const box = toolRef.current === "select" && outlined ? documentRef.current?.boundsOf(outlined) : null;
+    if (box) {
+      const pixel = current.width / Math.max(1, displayWidth);
+      ctx.lineWidth = 1.5 * pixel;
+      ctx.setLineDash([4 * pixel, 3 * pixel]);
+      ctx.strokeStyle = getComputedStyle(canvas).getPropertyValue("--accent").trim() || "#116b66";
+      ctx.strokeRect(box.x - 3 * pixel, box.y - 3 * pixel, box.width + 6 * pixel, box.height + 6 * pixel);
+    }
     ctx.restore();
   };
   // Re-size the preview when the window moves to a monitor with another display scale.
@@ -298,6 +319,8 @@ export function AnnotatorModal({
     previewHeight,
     loading,
     pixelRatio,
+    selected,
+    tool,
   ]);
   useEffect(
     () => () => {
@@ -310,6 +333,7 @@ export function AnnotatorModal({
     if (busyRef.current || gestureRef.current || !documentRef.current?.canUndo)
       return;
     documentRef.current.undo();
+    setSelected(null);
     if (!quickCrop) setCrop(null);
     setStatus("");
     setRevision((value) => value + 1);
@@ -341,6 +365,7 @@ export function AnnotatorModal({
   const cancelGesture = () => {
     const gesture = gestureRef.current;
     gestureRef.current = null;
+    if (gesture?.move) documentRef.current?.previewWithout(null);
     if (gesture && previewRef.current?.hasPointerCapture(gesture.id))
       previewRef.current.releasePointerCapture(gesture.id);
     setDrawing(false);
@@ -427,7 +452,8 @@ export function AnnotatorModal({
           const wasCrop = gestureRef.current.action.tool === "crop";
           cancelGesture();
           if (wasCrop) setCrop(null);
-        } else if (quickCrop) close();
+        } else if (selected !== null) setSelected(null);
+        else if (quickCrop) close();
         else if (crop) setCrop(null);
         else if (mode === "fullscreen") void switchMode("window");
         else close();
@@ -451,6 +477,21 @@ export function AnnotatorModal({
       if (!editing && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "p") { event.preventDefault(); event.stopImmediatePropagation(); void exportImage("pdf"); }
       if (!editing && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "c") { event.preventDefault(); event.stopImmediatePropagation(); void exportImage("copy"); }
       if (!editing && event.ctrlKey && ["0","1"].includes(event.key) && !busyRef.current && !gestureRef.current && !cropDrag.current && !closePrompt) { event.preventDefault(); setZoom(event.key === "0" ? null : 1); }
+      if (!editing && tool === "select" && selected !== null && !event.ctrlKey && !event.altKey && !event.metaKey) {
+        if (event.key === "Delete" || event.key === "Backspace") {
+          event.preventDefault();
+          editSelected(() => null);
+          return;
+        }
+        if (event.key.startsWith("Arrow")) {
+          event.preventDefault();
+          const step = event.shiftKey ? 10 : 1;
+          const dx = event.key === "ArrowLeft" ? -step : event.key === "ArrowRight" ? step : 0;
+          const dy = event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0;
+          editSelected(action => translateAction(action, dx, dy));
+          return;
+        }
+      }
       const shortcut = editing || event.repeat ? null : toolForKey(event);
       if (shortcut && image && !closePrompt && !busyRef.current && !gestureRef.current && !cropDrag.current && (!regionCapture || crop)) {
         event.preventDefault();
@@ -536,6 +577,21 @@ export function AnnotatorModal({
     setStatus("");
     setError("");
     const point = pointFor(event);
+    if (tool === "select" && !spaceHeld.current) {
+      const doc = documentRef.current;
+      // About 6 screen pixels of reach at any zoom.
+      const hit = doc.hitTest(point, 6 * doc.canvas.width / Math.max(1, displayWidth));
+      setSelected(hit);
+      const original = hit === null ? undefined : doc.actionAt(hit);
+      if (hit === null || !original) { requestPaint(); return; }
+      doc.previewWithout(hit);
+      const stage = stageRef.current!;
+      gestureRef.current = { id: event.pointerId, action: original, clientX: event.clientX, clientY: event.clientY, scrollLeft: stage.scrollLeft, scrollTop: stage.scrollTop, move: { index: hit, original, from: point } };
+      setDrawing(true);
+      event.currentTarget.setPointerCapture(event.pointerId);
+      requestPaint();
+      return;
+    }
     const action: AnnotationAction = { tool: spaceHeld.current ? "pan" : tool, points: [point], color, width };
     if (action.tool === "text" || action.tool === "step") {
       if (action.tool === "text" && !text.trim()) {
@@ -573,8 +629,13 @@ export function AnnotatorModal({
       stage.scrollTop = gesture.scrollTop - (event.clientY - gesture.clientY);
       return;
     }
-    const point = pointFor(event),
-      action = gesture.action;
+    const point = pointFor(event);
+    if (gesture.move) {
+      gesture.action = translateAction(gesture.move.original, point.x - gesture.move.from.x, point.y - gesture.move.from.y);
+      requestPaint();
+      return;
+    }
+    const action = gesture.action;
     if (action.tool === "pen" || action.tool === "highlight") {
       const last = action.points[action.points.length - 1];
       if (Math.hypot(point.x - last.x, point.y - last.y) < 0.5) return;
@@ -597,7 +658,12 @@ export function AnnotatorModal({
     updateGesture(event);
     gestureRef.current = null;
     setDrawing(false);
-    if (gesture.action.tool !== "crop" && gesture.action.tool !== "pan") {
+    if (gesture.move) {
+      const moved = gesture.action.points[0], from = gesture.move.original.points[0];
+      if (Math.hypot(moved.x - from.x, moved.y - from.y) >= 0.5) setSelected(documentRef.current!.replace(gesture.move.index, gesture.action));
+      else documentRef.current!.previewWithout(null);
+      setRevision((value) => value + 1);
+    } else if (gesture.action.tool !== "crop" && gesture.action.tool !== "pan") {
       const first = gesture.action.points[0],
         last = gesture.action.points[gesture.action.points.length - 1];
       if (
@@ -667,7 +733,16 @@ export function AnnotatorModal({
     setAspect(next);
     if (crop) { const fitted = initialCrop(crop.width, crop.height, next); setCrop({...fitted, x: crop.x + fitted.x, y: crop.y + fitted.y}); }
   };
-  const redo = () => { documentRef.current?.redo(); setRevision(value => value + 1); };
+  const redo = () => { documentRef.current?.redo(); setSelected(null); setRevision(value => value + 1); };
+  /** Applies a change to the selected annotation as one undoable step. */
+  const editSelected = (change: (action: AnnotationAction) => AnnotationAction | null) => {
+    const doc = documentRef.current, action = selected === null ? undefined : doc?.actionAt(selected);
+    if (!doc || !action || selected === null || busyRef.current || gestureRef.current) return;
+    setSelected(doc.replace(selected, change(action)));
+    setRevision(value => value + 1);
+  };
+  const chooseColor = (value: string) => { setColor(value); if (tool === "select") editSelected(action => ({ ...action, color: value })); };
+  const chooseWidth = (value: number) => { setWidth(value); if (tool === "select") editSelected(action => ({ ...action, width: value })); };
   return (
     <div
       className={`annotator${regionCapture ? " is-region" : ""}${crop ? " has-selection" : ""}`}
@@ -697,11 +772,11 @@ export function AnnotatorModal({
         hint={toolHint(tool, crop, quickCrop, restartSteps ? 1 : documentRef.current?.nextStep ?? 1)}
         textBackground={textBackground} onTextBackground={setTextBackground}
         canRestartSteps={!restartSteps && (documentRef.current?.nextStep ?? 1) > 1} onRestartSteps={() => setRestartSteps(true)}
-        onTool={selectTool} onColor={setColor} onWidth={setWidth} onText={setText} onCropMode={changeCropMode}
+        onTool={selectTool} onColor={chooseColor} onWidth={chooseWidth} onText={setText} onCropMode={changeCropMode}
         onZoom={changeZoom} onZoomToggle={() => setZoom(zoom === null ? 1 : null)}/>
       </div>}
       <div
-        className={`annotator-stage ${tool === "pan" ? "is-pan" : ""}`}
+        className={`annotator-stage ${tool === "pan" ? "is-pan" : tool === "select" ? "is-select" : ""}`}
         ref={stageRef}
         onScroll={() => {requestPaint(); if (regionCapture) updateRegionBounds();}}
       >
@@ -767,7 +842,7 @@ export function AnnotatorModal({
       {closePrompt && <ClosePrompt promptRef={promptRef} onContinue={() => setClosePrompt(false)} onKeep={() => void keepDraft()}
         onDiscard={() => {closingRef.current=true;void discardDraft(clip?.id).then(finishClose).catch(e=>{closingRef.current=false;setError(messageOf(e));});}}/>}
       {regionCapture && <RegionToolbar selection={regionBounds} viewport={viewport} screens={captureScreens} tools={tools} tool={tool} onTool={selectTool}
-        color={color} onColor={setColor} width={width} onWidth={setWidth} text={text} onText={setText}
+        color={color} onColor={chooseColor} width={width} onWidth={chooseWidth} text={text} onText={setText}
         disabled={!ready || !!busy || drawing} canUndo={!!documentRef.current?.canUndo} canRedo={!!documentRef.current?.canRedo}
         onUndo={undo} onRedo={redo}
         onZoom={changeZoom} onFit={() => setZoom(null)} onExport={action => {void exportImage(action);}} onClose={close}/>}

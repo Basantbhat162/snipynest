@@ -4,6 +4,7 @@ import {
   trimUndoHistory,
 } from "./geometry.ts";
 import type { Point, Rectangle } from "./geometry.ts";
+import { actionBounds, hitsAction, isMovable } from "./hit-test.ts";
 
 export type AnnotationTool =
   | "crop"
@@ -17,7 +18,17 @@ export type AnnotationTool =
   | "pixelate"
   | "text"
   | "step"
-  | "pan";
+  | "pan"
+  | "select"
+  | "edit";
+
+/** An undoable change to an earlier annotation: moved, restyled or deleted (`after` null). */
+export interface AnnotationEdit {
+  /** Position in the whole history, including actions merged into the baseline. */
+  index: number;
+  before: AnnotationAction;
+  after: AnnotationAction | null;
+}
 export interface AnnotationAction {
   tool: AnnotationTool;
   points: Point[];
@@ -28,6 +39,10 @@ export interface AnnotationAction {
   background?: boolean;
   number?: number;
   crop?: Rectangle;
+  /** A deleted annotation keeps its place so later edits still point at the right one. */
+  hidden?: boolean;
+  /** Only on "edit" records. */
+  edit?: AnnotationEdit;
 }
 export const MAX_IMAGE_PIXELS = 40_000_000;
 const UNDO_BYTES = 4 * 1024 * 1024;
@@ -100,7 +115,7 @@ export function drawAnnotation(
   source: PixelSource = ctx.canvas,
 ) {
   const start = action.points[0];
-  if (!start) return;
+  if (!start || action.hidden) return;
   const end = action.points[action.points.length - 1];
   const rectangle = boundedRectangle(start, end, Infinity, Infinity);
   ctx.save();
@@ -237,15 +252,19 @@ export class AnnotationDocument {
   private baselineStep = 1;
   private undone: AnnotationAction[] = [];
   private baselineReady = false;
+  /** Actions merged into the baseline by the undo limit; edit records count from here. */
+  private trimmed = 0;
+  /** An annotation left out of the canvas while the Select tool drags its copy. */
+  private hiddenIndex: number | null = null;
   hasEdits = false;
   get canRedo() { return this.undone.length > 0; }
-  snapshot() { this.ensureBaseline(); return { version: 1, baseline: this.baseline.toDataURL("image/png"), actions: this.actions, undone: this.undone, baselineStep: this.baselineStep }; }
+  snapshot() { this.ensureBaseline(); return { version: 1, baseline: this.baseline.toDataURL("image/png"), actions: this.actions, undone: this.undone, baselineStep: this.baselineStep, trimmed: this.trimmed }; }
   static async restore(snapshot: ReturnType<AnnotationDocument["snapshot"]>) {
     if (snapshot.version !== 1 || snapshot.actions.length + snapshot.undone.length > 256) throw new Error("Draft format is unsupported");
     const image = new Image();
     await new Promise<void>((resolve, reject) => { image.onload = () => resolve(); image.onerror = () => reject(new Error("Draft image could not load")); image.src = snapshot.baseline; });
     const result = new AnnotationDocument(image);
-    result.actions = snapshot.actions; result.undone = snapshot.undone; result.baselineStep = snapshot.baselineStep; result.rebuild(); return result;
+    result.actions = snapshot.actions; result.undone = snapshot.undone; result.baselineStep = snapshot.baselineStep; result.trimmed = snapshot.trimmed ?? 0; result.rebuild(); return result;
   }
   constructor(image: HTMLImageElement, lazyBaseline = false) {
     const width = image.naturalWidth,
@@ -269,7 +288,7 @@ export class AnnotationDocument {
     return this.actions.length > 0;
   }
   get nextStep() {
-    return nextStepNumber(this.actions, this.baselineStep);
+    return nextStepNumber(this.actions.filter(action => !action.hidden), this.baselineStep);
   }
   commit(action: AnnotationAction) {
     this.ensureBaseline();
@@ -280,6 +299,7 @@ export class AnnotationDocument {
       [...this.actions, action],
       (item) => 256 + item.points.length * 64 + (item.text?.length ?? 0) * 2,
       (item) => {
+        this.trimmed++;
         applyAction(this.baseline, item);
         if (item.tool === "step")
           this.baselineStep = (item.number ?? this.baselineStep) + 1;
@@ -291,12 +311,55 @@ export class AnnotationDocument {
   }
   undo() {
     const action = this.actions.pop();
-    if(action) this.undone.push(action);
+    if (action) {
+      if (action.edit) this.setEdited(action.edit, action.edit.before);
+      this.undone.push(action);
+    }
+    this.hiddenIndex = null;
     this.rebuild();
   }
   redo() {
     const action = this.undone.pop();
-    if (action) { this.actions.push(action); applyAction(this.canvas, action); }
+    if (!action) return;
+    this.actions.push(action);
+    if (action.edit) {
+      this.setEdited(action.edit, action.edit.after ?? { ...action.edit.before, hidden: true });
+      this.rebuild();
+    } else applyAction(this.canvas, action);
+  }
+  /** The topmost annotation under `point` that Select can move, or null. */
+  hitTest(point: Point, tolerance: number): number | null {
+    const measure = this.measure();
+    for (let index = this.actions.length - 1; index > this.lastCropIndex(); index--)
+      if (hitsAction(this.actions[index], point, tolerance, measure)) return index;
+    return null;
+  }
+  actionAt(index: number): AnnotationAction | undefined {
+    const action = this.actions[index];
+    return action && index > this.lastCropIndex() && isMovable(action) ? action : undefined;
+  }
+  boundsOf(action: AnnotationAction) {
+    return actionBounds(action, this.measure());
+  }
+  /** Leaves one annotation out of the canvas while its moved copy is previewed; null restores it. */
+  previewWithout(index: number | null) {
+    if (this.hiddenIndex === index) return;
+    this.hiddenIndex = index;
+    this.rebuild();
+  }
+  /** Moves, restyles or (with null) deletes an annotation as one undoable step. */
+  /** Returns the annotation's index afterwards (the undo limit can shift it), or null. */
+  replace(index: number, after: AnnotationAction | null): number | null {
+    const before = this.actionAt(index);
+    this.hiddenIndex = null;
+    if (!before) { this.rebuild(); return null; }
+    const trimmed = this.trimmed;
+    const edit: AnnotationEdit = { index: index + trimmed, before, after };
+    this.actions[index] = after ?? { ...before, hidden: true };
+    this.commit({ tool: "edit", points: [], color: "", width: 0, edit });
+    this.rebuild();
+    const shifted = index - (this.trimmed - trimmed);
+    return after && shifted >= 0 ? shifted : null;
   }
   exportPng(crop?: Rectangle | null) {
     if (!crop) return this.canvas.toDataURL("image/png");
@@ -325,7 +388,21 @@ export class AnnotationDocument {
     this.canvas.width = this.baseline.width;
     this.canvas.height = this.baseline.height;
     this.canvas.getContext("2d")!.drawImage(this.baseline, 0, 0);
-    this.actions.forEach((action) => applyAction(this.canvas, action));
+    this.actions.forEach((action, index) => { if (index !== this.hiddenIndex) applyAction(this.canvas, action); });
+  }
+  private setEdited(edit: AnnotationEdit, value: AnnotationAction) {
+    const index = edit.index - this.trimmed;
+    // An edit whose target was merged into the baseline by the undo limit cannot be reverted.
+    if (index >= 0 && index < this.actions.length) this.actions[index] = value;
+  }
+  private lastCropIndex() {
+    for (let index = this.actions.length - 1; index >= 0; index--) if (this.actions[index].tool === "crop") return index;
+    return -1;
+  }
+  private measure() {
+    const ctx = this.canvas.getContext("2d");
+    if (!ctx || typeof ctx.measureText !== "function") return undefined;
+    return (text: string, font: string) => { ctx.save(); ctx.font = font; const width = ctx.measureText(text).width; ctx.restore(); return width; };
   }
   private ensureBaseline() {
     if (this.baselineReady) return;

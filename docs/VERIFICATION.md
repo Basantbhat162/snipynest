@@ -1,3 +1,26 @@
+# Verification — SnipyNest 2.0 editor Select tool, December 7, 2026
+
+- **Model (`src/annotation/document.ts`, `hit-test.ts`):**
+  - Annotations keep their place in the history. A move, restyle or delete replaces the annotation in place and adds an `edit` record holding the before and after. Undo and redo swap them back and forth and redraw.
+  - A delete leaves a hidden placeholder, so later indices stay stable.
+  - Edit records count positions across history merged into the baseline by the undo limit. If an edit's target was merged, it can no longer be reverted.
+  - Drafts save that offset.
+  - Only annotations after the last crop can be selected, because earlier ones are in pre-crop coordinates.
+  - Hit testing: strokes (pen, highlight, line, arrow) by distance to the stroke; shapes, labels and steps by their area. Reach is about 6 screen pixels at any zoom.
+- **Editor:**
+  - While dragging, the original is left out of the canvas and its moved copy is drawn on the preview.
+  - The dashed accent outline is drawn on the preview canvas only. It reads the selection through refs, so an animation frame from an earlier render cannot erase it.
+  - Delete and Backspace remove the selection, and arrow keys nudge it (Shift for ten pixels). Colour or stroke changes restyle it. Escape clears it before closing anything.
+  - Changing tool, undo and redo all clear the selection. The shortcut is S.
+- **Tests:**
+  - New document tests cover move, undo, redo, delete and undoing a delete with real pixel results, plus no selection before a crop and hiding only the dragged original.
+  - New hit-test tests cover strokes versus areas, bounds and copying on move.
+  - The frontend suite passed 179 tests, and the type check and build passed.
+- **Visual check:** in headless Edge, a box was drawn in the Quick edit fixture, then selected, dragged and recoloured with synthetic pointer events. The box moved, the outline showed in light and dark, and the colour changed.
+- **Not verified:** pen and touch input on a real device, and very long histories near the 256-action limit.
+
+## Earlier verification
+
 # Verification — SnipyNest 2.0 accessibility and display-scale pass, December 7, 2026
 
 - **Contrast:** a new test (`tests/contrast.test.mjs`) reads `tokens.css` and `extension/popup.css` and requires 4.5:1 in light and dark for:
@@ -12,8 +35,6 @@
 - **Display scale:** the editor preview used to cap its backing store at 2×, so it was blurry at 250% and 300%. It now uses the real scale, bounded to 4096 × 4096 backing pixels (`src/lib/pixelRatio.ts`). A `matchMedia` resolution listener resizes the preview when the window moves to a monitor with another scale.
 - **Tests:** the frontend suite passed 174 tests, including new tests for the pixel budget and for re-subscribing after a scale change. The type check passed.
 - **Not verified:** Narrator walkthroughs, a real move between 100% and 200% monitors, and forced colours on Windows.
-
-## Earlier verification
 
 # Verification — SnipyNest 2.0 shortcut conflict messages, December 7, 2026
 

@@ -81,7 +81,15 @@ Select clips using their checkboxes. Open **Select** for **Select this page** an
 
 Crop opens with a full-image guide. Drag any edge or corner, or choose **Draw area** to draw a new selection. Focus a handle and use arrow keys for one-pixel adjustments (Shift for ten pixels), then choose **Apply crop**. **Open maximized window** gives the editor the full working area of its current monitor. Originals stay unchanged. **Ctrl+plus/minus** and **Ctrl+mouse wheel** zoom the image; **Ctrl+0** fits and **Ctrl+1** shows actual pixels.
 
-Each tool has a one-letter shortcut, shown in its tooltip: **C** Crop, **P** Pen, **A** Arrow, **L** Line, **B** Box, **E** Ellipse, **H** Highlight, **R** Redact, **X** Pixelate, **T** Text, **N** Step and **V** Pan. Letters type normally in text fields. **Pixelate** blurs an area into blocks; larger strokes make larger blocks. Pixelated text can sometimes be guessed, so use **Redact** for passwords and other secrets. Beside the five preset colours, the colour picker chooses any colour. The last colour and stroke are remembered for the next edit. With Text, **Label background** places the text on a filled label in the markup colour, with black or white text, whichever reads better. With Step, **Restart numbering at 1** makes the next step 1 again.
+Each tool has a one-letter shortcut, shown in its tooltip: **C** Crop, **S** Select, **P** Pen, **A** Arrow, **L** Line, **B** Box, **E** Ellipse, **H** Highlight, **R** Redact, **X** Pixelate, **T** Text, **N** Step and **V** Pan. Letters type normally in text fields. **Pixelate** blurs an area into blocks; larger strokes make larger blocks. Pixelated text can sometimes be guessed, so use **Redact** for passwords and other secrets. Beside the five preset colours, the colour picker chooses any colour. The last colour and stroke are remembered for the next edit. With Text, **Label background** places the text on a filled label in the markup colour, with black or white text, whichever reads better. With Step, **Restart numbering at 1** makes the next step 1 again.
+
+**Select** picks up anything you drew since the last crop.
+
+- Drag it, or use the arrow keys (Shift moves ten pixels), to move it.
+- Choose a colour or stroke to restyle it.
+- Press **Delete** to remove it, and **Escape** to clear the selection.
+- Each change is one undo step.
+- The dashed outline is never part of the exported image.
 
 For a faster crop, use the small **Quick crop** button on Capture Pad. Quick edit starts on Crop and also includes Pen, Arrow, Line, Box, Ellipse, Highlight, Redact, Pixelate, Text and Step tools. Resize the guide, add markup, then press **Ctrl+C** to copy the selected area with your annotations. Switching tools keeps the crop. **Ctrl+S** saves a new image in history. **Save PDF** or **Ctrl+P** exports the selected area and markup as a PDF in history and Capture Pad, ready to drag into another app. It preserves the source pixels with lossless compression, splitting long images into A4 pages; raster text is not selectable. Neither image nor PDF export in Quick edit needs Apply crop first. Escape or Close leaves the original unchanged and closes without a discard prompt. Quick edit leaves unfinished regular-editor drafts alone.
 
