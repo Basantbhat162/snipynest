@@ -1,6 +1,5 @@
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
-use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use tauri_plugin_opener::OpenerExt;
@@ -113,26 +112,6 @@ pub async fn open_clip_file(
 }
 
 #[tauri::command]
-pub fn get_clip_file_path(
-    state: State<'_, AppState>,
-    id: String,
-) -> Result<Option<String>, String> {
-    if let Some(clip) = state.db.get_clip(&id).map_err(|e| e.to_string())? {
-        if matches!(clip.clip_type, ClipType::Image | ClipType::File) {
-            let path = if clip.clip_type == ClipType::File {
-                state.db.get_blob_store().get_pdf_path(&clip.hash)
-            } else {
-                state.db.get_blob_store().get_blob_path(&clip.hash)
-            };
-            if path.exists() {
-                return Ok(Some(path.to_string_lossy().to_string()));
-            }
-        }
-    }
-    Ok(None)
-}
-
-#[tauri::command]
 pub fn toggle_clip_pin(state: State<'_, AppState>, id: String) -> Result<bool, String> {
     state.db.toggle_pin(&id).map_err(|e| e.to_string())
 }
@@ -233,6 +212,17 @@ pub async fn copy_image_base64_to_clipboard(data_base64: String) -> Result<bool,
         .map_err(|e| e.to_string())
 }
 
+const EDITOR_SOURCE: &str = "SnipyNest Annotator";
+
+/// The title of an edited copy: where the original came from, kept across repeated edits.
+fn edited_title(app: Option<&str>, title: Option<&str>) -> String {
+    match (app, title) {
+        (Some(EDITOR_SOURCE), Some(title)) => title.to_string(),
+        (Some(app), _) if app != EDITOR_SOURCE && !app.trim().is_empty() => format!("Edited from {app}"),
+        _ => "Annotated Capture".to_string(),
+    }
+}
+
 #[tauri::command]
 pub async fn save_annotated_image(
     app: AppHandle,
@@ -242,7 +232,9 @@ pub async fn save_annotated_image(
 ) -> Result<Clip, String> {
     let db = state.db.clone();
     let clip = tauri::async_runtime::spawn_blocking(move || {
-        let _ = original_id; // Saves a new clip; the original remains recoverable.
+        // Saves a new clip, so the original stays in history. The copy keeps the
+        // original's source so it reads as "edited from" that app.
+        let original = original_id.as_deref().and_then(|id| db.get_clip(id).ok().flatten());
         if data_base64.len() > crate::storage::blob::MAX_ENCODED_IMAGE_BYTES * 4 / 3 + 128 {
             return Err("Image payload exceeds the 64 MB limit".into());
         }
@@ -253,10 +245,11 @@ pub async fn save_annotated_image(
         };
 
         let bytes = BASE64.decode(clean_b64).map_err(|e| e.to_string())?;
+        let title = edited_title(original.as_ref().and_then(|o| o.source_app.as_deref()), original.as_ref().and_then(|o| o.source_title.as_deref()));
         db.insert_image(
             &bytes,
-            Some("SnipyNest Annotator"),
-            Some("Annotated Capture"),
+            Some(EDITOR_SOURCE),
+            Some(&title),
         )
         .map_err(|e| e.to_string())
     })
@@ -289,22 +282,6 @@ pub async fn save_image_pdf(app: AppHandle, window: WebviewWindow, state: State<
         }).map_err(|e| e.to_string())?;
     }
     Ok(clip)
-}
-
-#[tauri::command]
-pub fn prepare_drag_drop(
-    state: State<'_, AppState>,
-    clip_ids: Vec<String>,
-) -> Result<Vec<String>, String> {
-    let paths = state
-        .stager
-        .prepare_drag_files(&state.db, &clip_ids)
-        .map_err(|e| e.to_string())?;
-
-    Ok(paths
-        .into_iter()
-        .map(|p| p.to_string_lossy().to_string())
-        .collect())
 }
 
 #[tauri::command]
@@ -616,19 +593,6 @@ fn update_preferences_core(
 }
 
 #[tauri::command]
-pub fn export_clips(
-    state: State<'_, AppState>,
-    clip_ids: Vec<String>,
-    target_dir: String,
-) -> Result<usize, String> {
-    let target_path = PathBuf::from(target_dir);
-    state
-        .stager
-        .export_clips_to_dir(&state.db, &clip_ids, &target_path)
-        .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
 pub fn toggle_sidebar(app: AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window("main") {
         toggle_window_visibility(&window);
@@ -704,4 +668,16 @@ pub fn get_shortcut_error(state: State<'_, AppState>) -> Option<String> {
         .read()
         .as_ref()
         .and_then(|l| l.shortcut_error.lock().clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn edited_copies_name_their_source_and_keep_it_across_edits() {
+        assert_eq!(edited_title(Some("Paint"), Some("drawing.png")), "Edited from Paint");
+        assert_eq!(edited_title(Some(EDITOR_SOURCE), Some("Edited from Paint")), "Edited from Paint");
+        assert_eq!(edited_title(None, None), "Annotated Capture");
+        assert_eq!(edited_title(Some(" "), None), "Annotated Capture");
+    }
 }

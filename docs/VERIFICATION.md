@@ -1,3 +1,19 @@
+# Verification — SnipyNest 2.0 clipboard and history bug fixes, December 7, 2026
+
+- **Excel and OneNote copies:** these also carry a picture of the selection, so they were saved as images.
+  - When the clipboard has a document or spreadsheet marker (`Csv`, `Biff12`, `Biff8`, `XML Spreadsheet` or `Rich Text Format`) and non-blank Unicode text, the text is now saved.
+  - "HTML Format" is excluded on purpose, because browsers add it to copied images.
+  - A new live-clipboard test using a synthetic Excel-style copy is included, but it is ignored by default and was not run.
+- **Code detection:** detection now needs several independent signals (`clipboard/classify.rs`). Before, any `{…}`, `fn ` or `const ` made a clip Code. Tests cover code in Rust, JS, Python, SQL, JSON, C and HTML, and sentences, notes and addresses that must stay text.
+- **Storage stats:** PDFs are no longer counted as text, and a separate `file_clips` count appears in Housekeeping when there are any.
+- **Trash text:** the empty Trash message now shows the configured retention period, not a fixed "30 days".
+- **Edited images:** these now keep their origin: "Edited from Paint", kept across repeated edits.
+- **Removed commands:** the unused IPC commands `export_clips` (wrote to any folder the WebView named), `prepare_drag_drop` and `get_clip_file_path` were removed. Export still uses the folder picker.
+- **Tests:** Rust passed 93 tests (5 ignored: 4 live-clipboard tests and 1 benchmark). The frontend suite passed 149 tests.
+- **Not verified:** real copies from Excel, OneNote, Word, PowerPoint or Firefox's Copy image.
+
+## Earlier verification
+
 # Verification — SnipyNest 2.0 history rendering and search, December 7, 2026
 
 - **History cards:** `ClipCard` is memoised, and App passes it stable handlers (`useStableHandlers`). Cards now re-render only when their own data changes.

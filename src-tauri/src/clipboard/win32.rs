@@ -199,6 +199,20 @@ fn read_snapshot(expected:Option<u32>) -> Option<ClipboardItem> {
             });
         }
 
+        // Spreadsheet and document copies (Excel cells, OneNote or Word text) also offer a
+        // picture of the selection. When such a copy carries real text, the text is the clip.
+        let markers = TEXT_DOCUMENT_FORMATS.iter().copied().filter(|name| {
+            let wide: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
+            let format = RegisterClipboardFormatW(wide.as_ptr());
+            format != 0 && IsClipboardFormatAvailable(format) != 0
+        }).count();
+        if markers > 0 {
+            if let Some(text) = read_unicode_text() {
+                CloseClipboard();
+                return Some(ClipboardItem { pdf: None, text: Some(text), image_png: None, source_app, source_title });
+            }
+        }
+
         // Priority 1: Check for registered PNG ("image/png" for Chrome/Brave/Edge and "PNG" for Office/Photoshop)
         let png_fmt_names = ["image/png\0", "PNG\0"];
         for name in &png_fmt_names {
@@ -254,34 +268,10 @@ fn read_snapshot(expected:Option<u32>) -> Option<ClipboardItem> {
             }
         }
 
-        // Priority 3: Check for Unicode Text (CF_UNICODETEXT)
-        if item.is_none() && IsClipboardFormatAvailable(CF_UNICODETEXT) != 0 {
-            let handle = GetClipboardData(CF_UNICODETEXT);
-            if !handle.is_null() {
-                let ptr = GlobalLock(handle as HGLOBAL);
-                if !ptr.is_null() {
-                    let wide_ptr = ptr as *const u16;
-                    let mut len = 0;
-                    let max_len = (GlobalSize(handle as HGLOBAL) / 2).min(2 * 1024 * 1024);
-                    while len < max_len && *wide_ptr.add(len) != 0 {
-                        len += 1;
-                    }
-
-                    let slice = std::slice::from_raw_parts(wide_ptr, len);
-                    let text = String::from_utf16_lossy(slice);
-
-                    GlobalUnlock(handle as HGLOBAL);
-
-                    if !text.trim().is_empty() {
-                        item = Some(ClipboardItem {
-                            pdf: None,
-                            text: Some(text),
-                            image_png: None,
-                            source_app,
-                            source_title,
-                        });
-                    }
-                }
+        // Priority 3: Unicode text.
+        if item.is_none() {
+            if let Some(text) = read_unicode_text() {
+                item = Some(ClipboardItem { pdf: None, text: Some(text), image_png: None, source_app, source_title });
             }
         }
 
@@ -289,6 +279,36 @@ fn read_snapshot(expected:Option<u32>) -> Option<ClipboardItem> {
     }
 
     item
+}
+
+/// Formats that mark a copy as a document or spreadsheet selection rather than a picture.
+/// Pictures copied on their own (Paint, Snipping Tool, a browser's Copy image) carry none of
+/// these, and a lone picture copied from Word carries only blank text, so both stay images.
+/// "HTML Format" is deliberately absent: browsers add it, with text, to copied images.
+pub const TEXT_DOCUMENT_FORMATS: [&str; 5] = ["Csv", "Biff12", "Biff8", "XML Spreadsheet", "Rich Text Format"];
+
+/// Non-blank CF_UNICODETEXT, bounded to 2 Mi characters. Caller holds the clipboard.
+unsafe fn read_unicode_text() -> Option<String> {
+    if IsClipboardFormatAvailable(CF_UNICODETEXT) == 0 {
+        return None;
+    }
+    let handle = GetClipboardData(CF_UNICODETEXT);
+    if handle.is_null() {
+        return None;
+    }
+    let ptr = GlobalLock(handle as HGLOBAL);
+    if ptr.is_null() {
+        return None;
+    }
+    let wide_ptr = ptr as *const u16;
+    let max_len = (GlobalSize(handle as HGLOBAL) / 2).min(2 * 1024 * 1024);
+    let mut len = 0;
+    while len < max_len && *wide_ptr.add(len) != 0 {
+        len += 1;
+    }
+    let text = String::from_utf16_lossy(std::slice::from_raw_parts(wide_ptr, len));
+    GlobalUnlock(handle as HGLOBAL);
+    (!text.trim().is_empty()).then_some(text)
 }
 
 // Caller already holds the clipboard; all allocation sizes are checked before copying.
@@ -572,7 +592,7 @@ pub fn set_clipboard_pixels_if(png: &[u8], width: u32, height: u32, bgra: &[u8],
     unsafe {
         EmptyClipboard();
         // Registered "PNG" keeps alpha and compression for modern apps.
-        let png_fmt_name: Vec<u16> = "PNG ".encode_utf16().collect();
+        let png_fmt_name: Vec<u16> = "PNG\0".encode_utf16().collect();
         let cf_png = RegisterClipboardFormatW(png_fmt_name.as_ptr());
         if cf_png != 0 {
             set_any |= set_global(cf_png, &[png]);
@@ -594,6 +614,28 @@ mod tests {
     use std::io::Cursor;
 
     static CLIPBOARD_TEST_LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
+    #[test]
+    #[ignore = "Mutates the live Windows clipboard; run explicitly in a disposable desktop session"]
+    fn spreadsheet_copies_with_a_picture_are_saved_as_text() {
+        let _guard = CLIPBOARD_TEST_LOCK.lock();
+        // Synthetic Excel-style copy: cell text, a CSV marker and a picture of the cells.
+        let owner = ClipboardOwner::new();
+        assert!(open_clipboard_with_retry(owner.0, 5));
+        unsafe {
+            EmptyClipboard();
+            let csv: Vec<u16> = "Csv\0".encode_utf16().collect();
+            let text: Vec<u8> = "a\tb\r\n1\t2\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+            let (v5, _) = dib_headers(1, 1);
+            assert!(set_global(RegisterClipboardFormatW(csv.as_ptr()), &[b"a,b\r\n1,2\r\n"]));
+            assert!(set_global(CF_UNICODETEXT, &[&text]));
+            assert!(set_global(CF_DIBV5, &[header_bytes(&v5), &[255, 255, 255, 255]]));
+            CloseClipboard();
+        }
+        let item = read_clipboard_content().unwrap();
+        assert_eq!(item.text.as_deref(), Some("a\tb\r\n1\t2"));
+        assert!(item.image_png.is_none());
+    }
 
     #[test]
     fn dib_rows_flip_bottom_up_and_headers_match_the_bmp_layout() {

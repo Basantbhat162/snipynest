@@ -641,45 +641,25 @@ impl Database {
     pub fn get_stats(&self) -> Result<StorageStats> {
         let conn = self.conn.lock();
 
-        let total_clips: usize = conn.query_row(
-            "SELECT COUNT(*) FROM clips WHERE is_deleted = 0",
+        // One pass. Text counts text, links and code; images and PDFs are counted separately.
+        let (total_clips, text_clips, image_clips, file_clips, pinned_clips, trash_clips, total_bytes) = conn.query_row(
+            "SELECT COALESCE(SUM(is_deleted = 0), 0),
+                    COALESCE(SUM(is_deleted = 0 AND clip_type NOT IN ('image', 'file')), 0),
+                    COALESCE(SUM(is_deleted = 0 AND clip_type = 'image'), 0),
+                    COALESCE(SUM(is_deleted = 0 AND clip_type = 'file'), 0),
+                    COALESCE(SUM(is_deleted = 0 AND is_pinned = 1), 0),
+                    COALESCE(SUM(is_deleted = 1), 0),
+                    COALESCE(SUM(byte_size), 0)
+             FROM clips",
             [],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?)),
         )?;
-
-        let text_clips: usize = conn.query_row(
-            "SELECT COUNT(*) FROM clips WHERE is_deleted = 0 AND clip_type != 'image'",
-            [],
-            |row| row.get(0),
-        )?;
-
-        let image_clips: usize = conn.query_row(
-            "SELECT COUNT(*) FROM clips WHERE is_deleted = 0 AND clip_type = 'image'",
-            [],
-            |row| row.get(0),
-        )?;
-
-        let pinned_clips: usize = conn.query_row(
-            "SELECT COUNT(*) FROM clips WHERE is_deleted = 0 AND is_pinned = 1",
-            [],
-            |row| row.get(0),
-        )?;
-
-        let trash_clips: usize = conn.query_row(
-            "SELECT COUNT(*) FROM clips WHERE is_deleted = 1",
-            [],
-            |row| row.get(0),
-        )?;
-
-        let total_bytes: usize =
-            conn.query_row("SELECT COALESCE(SUM(byte_size), 0) FROM clips", [], |row| {
-                row.get(0)
-            })?;
 
         Ok(StorageStats {
             total_clips,
             text_clips,
             image_clips,
+            file_clips,
             pinned_clips,
             trash_clips,
             total_bytes,
@@ -1058,6 +1038,19 @@ mod tests {
         let mut expected = vec![ecole.id, next.id];
         expected.sort();
         assert_eq!(found, expected);
+        drop(db);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn stats_count_pdfs_separately_from_text() {
+        let root = test_directory();
+        let db = Database::new(&root.join("test.db"), &root.join("blobs")).unwrap();
+        db.insert_text("plain words", ClipType::Text, None, None).unwrap();
+        db.insert_text("https://example.com", ClipType::Link, None, None).unwrap();
+        db.insert_pdf(b"%PDF-1.4\nsynthetic\n%%EOF\n", None, None, None).unwrap();
+        let stats = db.get_stats().unwrap();
+        assert_eq!((stats.total_clips, stats.text_clips, stats.image_clips, stats.file_clips), (3, 2, 0, 1));
         drop(db);
         let _ = std::fs::remove_dir_all(root);
     }

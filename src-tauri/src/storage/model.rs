@@ -66,6 +66,8 @@ pub struct StorageStats {
     pub total_clips: usize,
     pub text_clips: usize,
     pub image_clips: usize,
+    /// Saved webpage PDFs.
+    pub file_clips: usize,
     pub pinned_clips: usize,
     pub trash_clips: usize,
     pub total_bytes: usize,

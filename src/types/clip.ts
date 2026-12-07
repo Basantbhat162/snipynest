@@ -31,6 +31,7 @@ export interface StorageStats {
   total_clips: number;
   text_clips: number;
   image_clips: number;
+  file_clips: number;
   pinned_clips: number;
   trash_clips: number;
   total_bytes: number;

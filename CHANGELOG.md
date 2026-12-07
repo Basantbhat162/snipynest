@@ -2,6 +2,13 @@
 
 ## 2.0.0 — in development
 
+- Fixed:
+  - Excel and OneNote copies are saved as text, not as a picture of the cells.
+  - Sentences containing "const", "fn" or braces are no longer marked as Code.
+  - PDFs are no longer counted as text in storage stats.
+  - The Trash message shows your retention setting.
+  - Edited images say where they came from.
+- Removed three unused internal commands, including one that could write exports to any folder.
 - History search uses an index for queries of three or more characters, and now ignores case for all languages (for example `école` finds `ÉCOLE`). History cards re-render only when they change.
 - Dragging a Clip out starts sooner and shows its thumbnail under the pointer. The image is decoded only if the drop target asks for a bitmap.
 - Dragging a selection no longer repaints the whole screen each frame.

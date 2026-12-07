@@ -156,20 +156,7 @@ pub fn run() {
                     item.source_title.as_deref(),
                 )
             } else if let Some(text) = item.text {
-                let candidate = text.trim();
-                let clip_type = if (candidate.starts_with("http://")
-                    || candidate.starts_with("https://"))
-                    && !candidate.chars().any(char::is_whitespace)
-                {
-                    ClipType::Link
-                } else if text.contains('{') && text.contains('}')
-                    || text.contains("fn ")
-                    || text.contains("const ")
-                {
-                    ClipType::Code
-                } else {
-                    ClipType::Text
-                };
+                let clip_type = crate::clipboard::classify::classify_text(&text);
 
                 db_for_listener.insert_text(
                     &text,
@@ -603,7 +590,6 @@ pub fn run() {
             commands::get_clips,
             commands::locate_clip_in_history,
             commands::get_clip_by_id,
-            commands::get_clip_file_path,
             commands::open_clip_file,
             commands::toggle_clip_pin,
             commands::trash_clip,
@@ -616,8 +602,6 @@ pub fn run() {
             commands::copy_image_base64_to_clipboard,
             commands::save_annotated_image,
             commands::save_image_pdf,
-            commands::prepare_drag_drop,
-            commands::export_clips,
             commands::toggle_sidebar,
             commands::set_sidebar_pinned,
             commands::get_sidebar_pinned,

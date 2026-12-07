@@ -163,6 +163,10 @@ export function HousekeepingModal({
               <dt>Images</dt>
               <dd>{stats.image_clips.toLocaleString()}</dd>
             </div>
+            {stats.file_clips > 0 && <div>
+              <dt>PDFs</dt>
+              <dd>{stats.file_clips.toLocaleString()}</dd>
+            </div>}
             <div>
               <dt>Pinned clips</dt>
               <dd>{stats.pinned_clips.toLocaleString()}</dd>

@@ -561,7 +561,7 @@ export function App({suspended=false}:{suspended?:boolean} = {}) {
                   {search
                     ? "Try another word or clear your search."
                     : category === "trash"
-                      ? "Clips you delete can be restored here for 30 days."
+                      ? `Clips you delete can be restored here for ${preferences?.trashRetentionDays ?? 30} days.`
                       : category === "pinned"
                         ? "Pin a clip to find it quickly in this view."
                         : page > 0
