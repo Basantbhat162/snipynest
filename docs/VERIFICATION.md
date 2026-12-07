@@ -1,3 +1,11 @@
+# Verification: redesign Phase 2, step 3: Erase all data, December 8, 2026
+
+- **What changed:** Settings › Privacy › Erase all data (hold 1.5 s by pointer, Space or Enter) deletes every clip and stored file, rebuilds the database file, shreds dragged files and upgrade backups, clears the WebView's cache and storage (drafts, theme), hides the Pad and keeps settings. The uninstaller's checkbox now reads "Also delete my clipboard history and settings" and also removes the legacy data folder where history lives (it previously removed only the bundle folders, so history stayed).
+- **Checks:** `cargo test --locked` passed 117 tests (5 ignored), including a new test that erases text, Trash and an image, then checks the raw database and log bytes, the empty image folder and the kept settings. `pnpm check` and `pnpm test` (185 tests, including the hold timing: early release cancels, key repeat does not restart) passed.
+- **Not checked:** the button on screen, clearing WebView data in the running app, and the uninstaller (the installer was not rebuilt in this step).
+
+## Earlier verification
+
 # Verification: redesign Phase 2, step 2: real deletion, December 8, 2026
 
 - **What changed:** ADR 0023. Secure delete in SQLite and the search index, incremental vacuum and a log checkpoint after deletes, overwrite-then-delete for images, PDFs, previews, upgrade backups and dragged files, and `no-store` for clip images.

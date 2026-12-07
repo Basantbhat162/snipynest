@@ -212,6 +212,13 @@ impl BlobStore {
         result
     }
 
+    /// Shreds every stored original, preview and PDF, then recreates the empty folder.
+    pub fn erase_all(&self) -> std::io::Result<usize> {
+        let count = super::erase::shred_tree(&self.base_dir)?;
+        fs::create_dir_all(&self.base_dir)?;
+        Ok(count)
+    }
+
     /// Delete blob file if it exists
     pub fn delete_blob(&self, hash: &str) -> std::io::Result<()> {
         if is_valid_hash(hash) {

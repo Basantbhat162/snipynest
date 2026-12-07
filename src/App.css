@@ -43,6 +43,12 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .button.primary:active:not(:disabled) { background: var(--accent-hover); color: var(--on-accent); opacity: .9; }
 .button.destructive { background: #c42b1c; border-color: #a52617; color: #fff; }
 .button.destructive:hover:not(:disabled) { background: #a52617; }
+.hold-button { position: relative; overflow: hidden; isolation: isolate; }
+.hold-button > span:last-child { position: relative; }
+.hold-fill { position: absolute; inset: 0; z-index: -1; background: #7d1b11; transform: scaleX(0); transform-origin: left; }
+.hold-button.holding .hold-fill { transform: scaleX(1); transition: transform 1500ms linear; }
+.hold-how { display: block; margin-top: 6px; color: var(--muted); font-size: 12px; }
+@media (prefers-reduced-motion: reduce) { .hold-button.holding .hold-fill { transition: none; transform: scaleX(0); } }
 /* Subtle: no fill until hover. */
 .text-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; padding: 4px 10px; border: 0; border-radius: var(--radius-s); background: transparent; color: var(--text); font-size: 12px; font-weight: 500; white-space: nowrap; }
 .text-button:hover:not(:disabled) { background: var(--hover-fill); }

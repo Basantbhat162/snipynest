@@ -6,6 +6,8 @@ The current desktop and Companion have no project-operated upload service, analy
 
 The desktop retains the legacy OmniCopy application-data location for upgrade compatibility. Settings provides storage information. Pause monitoring before copying sensitive information. Supported clipboard privacy flags are respected, but applications may omit those flags. Moving a clip to Trash is reversible. Deleting for good (or emptying Trash) zeroes the clip's text in the database, its log and the search index, and overwrites its image files before deleting them; images are not kept in the app's web cache. Dragged files are overwritten five minutes after the drop, and upgrade backups at the next start. On SSDs the drive itself may keep old blocks for a while, and Windows backups or File History copies are outside the app's control.
 
+**Erase all data** (Settings › Privacy, press and hold) deletes every clip including Trash, all stored images, previews and PDFs, upgrade backups, dragged files, unfinished edits and the app's web cache and storage, using the same overwrite-then-delete steps. Your settings and ignore rules are kept. Uninstalling with "Also delete my clipboard history and settings" ticked removes the whole data folder (`%APPDATA%\omnicopy\OmniCopy`) without overwriting it first.
+
 Before a copy is stored, SnipyNest checks it (Settings › Privacy):
 
 - Copies from password managers (1Password, Bitwarden, KeePass, KeePassXC, Dashlane, Keeper, LastPass, Proton Pass, Enpass, RoboForm, NordPass and the Windows credential prompt) are never stored, nor are copies from apps or window-title words you list.

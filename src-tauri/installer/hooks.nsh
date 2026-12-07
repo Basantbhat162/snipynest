@@ -39,5 +39,11 @@
     ${Loop}
     FindClose $0
     RMDir "$APPDATA\omnicopy\OmniCopy\data\browser-control"
+    ; "Also delete my clipboard history": history lives in the legacy OmniCopy folder, not
+    ; in the bundle folders the template removes, so remove it here. Updates never do this.
+    ${If} $DeleteAppDataCheckboxState = 1
+      RMDir /r "$APPDATA\omnicopy\OmniCopy"
+      RMDir "$APPDATA\omnicopy"
+    ${EndIf}
   ${EndIf}
 !macroend

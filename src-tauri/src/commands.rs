@@ -606,6 +606,50 @@ fn update_preferences_core(
     Ok(preferences)
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EraseSummary {
+    pub clips: usize,
+    pub files: usize,
+    /// Whether the WebView's cache, local storage and editor drafts were cleared too.
+    pub browser_data_cleared: bool,
+}
+
+/// Settings › Privacy › Erase all data: clips, Trash, images, upgrade backups, dragged
+/// files, editor drafts and the WebView's cache and storage. Settings are kept.
+#[tauri::command]
+pub async fn erase_all_data(app: AppHandle) -> Result<EraseSummary, String> {
+    let state = app.state::<AppState>();
+    let db = state.db.clone();
+    let stager = state.stager.clone();
+    let data_dir = state.data_dir.clone();
+    let arrivals = state.image_arrivals.clone();
+    let (clips, files) = tauri::async_runtime::spawn_blocking(move || {
+        crate::privacy::ignore_next_copy(false);
+        let erased = db.erase_all().map_err(|e| format!("History could not be erased: {e}"))?;
+        stager.cleanup_old_sessions(std::time::Duration::ZERO);
+        crate::storage::db::remove_upgrade_backups(&data_dir);
+        *arrivals.lock() = Default::default();
+        Ok::<_, String>(erased)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    state.pad_unread.store(0, Ordering::Relaxed);
+    // One profile serves every window; clearing it removes drafts (IndexedDB), the web
+    // cache and local storage such as the theme choice.
+    let browser_data_cleared = app
+        .webview_windows()
+        .values()
+        .map(|window| window.clear_all_browsing_data().is_ok())
+        .fold(true, |all, ok| all && ok);
+    let _ = crate::window::hide_pad_native(&app);
+    let _ = app.emit("ignore-next-copy", false);
+    let _ = app.emit("pad-read", ());
+    let _ = app.emit("pad-updated", ());
+    let _ = app.emit("history-erased", ());
+    Ok(EraseSummary { clips, files, browser_data_cleared })
+}
+
 /// "Ignore next copy": the next clipboard change is not stored. Calling it again with
 /// `false` cancels it. Returns whether the next copy will be ignored.
 #[tauri::command]

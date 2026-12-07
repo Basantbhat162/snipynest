@@ -23,12 +23,14 @@ export function HousekeepingModal({
   onPreferencesChange,
   onClose,
   onEmptyTrash,
+  onEraseAll,
 }: {
   stats: StorageStats | null;
   preferences: Preferences | null;
   onPreferencesChange: (value: Preferences) => Promise<void>;
   onClose: () => void;
   onEmptyTrash: () => Promise<void>;
+  onEraseAll: () => Promise<string>;
 }) {
   const [draft, updateDraft] = useState<Preferences | null>(preferences);
   const dirty=useRef(false);
@@ -185,7 +187,7 @@ export function HousekeepingModal({
             </fieldset>
             </div>
             <div data-page="privacy" hidden={page !== "privacy"}>
-            <PrivacySettings draft={draft} onChange={value=>{setDraft(value);setSaved(false);}}/>
+            <PrivacySettings draft={draft} onChange={value=>{setDraft(value);setSaved(false);}} onEraseAll={onEraseAll}/>
             </div>
             <div data-page="shortcuts" hidden={page !== "shortcuts"}>
             <fieldset className="settings-section" disabled={busy}>

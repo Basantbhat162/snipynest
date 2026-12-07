@@ -113,7 +113,7 @@ Try **Visible area** for one screen, **Feed** for bounded loaded content, or **S
 
 ## Privacy, help and contributing
 
-History is local and is not encrypted. Copies that look like passwords or keys, and copies from password managers, are not saved; Settings › Privacy has ignore rules, "Ignore next copy" (also in the tray menu) and the window-title switch. Read [Privacy](PRIVACY.md) before use or sharing diagnostics.
+History is local and is not encrypted. Copies that look like passwords or keys, and copies from password managers, are not saved; Settings › Privacy has ignore rules, "Ignore next copy" (also in the tray menu), the window-title switch and **Erase all data** (press and hold for 1.5 seconds). Uninstalling can also delete the history. Read [Privacy](PRIVACY.md) before use or sharing diagnostics.
 
 - [Report a bug or request a feature](https://github.com/Basantbhat162/snipynest/issues/new/choose).
 - [Contribute code or documentation](CONTRIBUTING.md); pull requests are reviewed by maintainers.

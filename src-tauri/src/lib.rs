@@ -654,6 +654,7 @@ pub fn run() {
             commands::get_preferences,
             commands::update_preferences,
             commands::ignore_next_copy,
+            commands::erase_all_data,
             commands::ignoring_next_copy,
         ])
         .run(tauri::generate_context!())

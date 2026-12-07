@@ -45,7 +45,7 @@ function fixture(save) {
   const preferences = { capturePaused: false, startAtLogin: false, trashRetentionDays: 30, snipShortcut: "Ctrl+Alt+Q", historyShortcut: "Ctrl+Alt+V", quickCaptureShortcut: "Ctrl+Alt+A", quickClipboardShortcut: "Ctrl+Alt+C" };
   const render = () => {
     cursor = 0;
-    tree = exports.HousekeepingModal({ preferences, stats: null, onPreferencesChange: save, onClose() {}, onEmptyTrash: async () => {} });
+    tree = exports.HousekeepingModal({ preferences, stats: null, onPreferencesChange: save, onClose() {}, onEmptyTrash: async () => {}, onEraseAll: async () => "" });
     effects.splice(0).forEach(effect => effect());
   };
   const nodes = () => {

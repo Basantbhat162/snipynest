@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { Preferences } from "../types/clip";
 import { parseList } from "../lib/privacy";
+import { createHold, holdKey, type Hold } from "../lib/hold";
 
 type ListKey = "ignoredApps" | "ignoredTitleWords" | "secretAllowedApps";
 
@@ -35,7 +36,59 @@ function ListField({ id, label, hint, value, placeholder, onChange }: { id: stri
   );
 }
 
-export function PrivacySettings({ draft, onChange }: { draft: Preferences; onChange: (draft: Preferences) => void }) {
+const HOLD_MS = 1500;
+
+/** "Erase all data": nothing happens until the button has been held for 1.5 seconds. */
+function EraseAll({ onErase }: { onErase: () => Promise<string> }) {
+  const [holding, setHolding] = useState(false);
+  const [working, setWorking] = useState(false);
+  const [status, setStatus] = useState("");
+  const [error, setError] = useState("");
+  const hold = useRef<Hold | null>(null);
+  const run = useRef(() => {});
+  run.current = () => {
+    setWorking(true);
+    setError("");
+    setStatus("Erasing…");
+    void onErase()
+      .then(setStatus)
+      .catch(reason => { setStatus(""); setError(String(reason)); })
+      .finally(() => setWorking(false));
+  };
+  if (!hold.current) hold.current = createHold(HOLD_MS, () => run.current(), setHolding);
+  useEffect(() => () => hold.current?.cancel(), []);
+  const cancel = () => hold.current?.cancel();
+  return (
+    <fieldset className="settings-section">
+      <legend>Erase all data</legend>
+      <p className="settings-description" id="erase-all-hint">
+        Deletes every clip, Trash, stored images, unfinished edits and the app’s web cache from this computer. Settings are kept. This can’t be undone.
+      </p>
+      <button
+        type="button"
+        className={"button destructive hold-button" + (holding ? " holding" : "")}
+        aria-describedby="erase-all-hint erase-all-how"
+        disabled={working}
+        onPointerDown={event => { if (event.button === 0) { event.currentTarget.setPointerCapture?.(event.pointerId); hold.current?.start(); } }}
+        onPointerUp={cancel}
+        onPointerCancel={cancel}
+        onLostPointerCapture={cancel}
+        onKeyDown={event => { if (holdKey(event.key)) { event.preventDefault(); if (!event.repeat) hold.current?.start(); } }}
+        onKeyUp={event => { if (holdKey(event.key)) cancel(); }}
+        onBlur={cancel}
+        onClick={event => event.preventDefault()}
+      >
+        <span className="hold-fill" aria-hidden="true" />
+        <span>{working ? "Erasing…" : holding ? "Keep holding…" : "Hold to erase all data"}</span>
+      </button>
+      <small className="hold-how" id="erase-all-how">Press and hold for 1.5 seconds, with the mouse, Space or Enter.</small>
+      <p role="status" className="settings-description">{status}</p>
+      {error && <p role="alert" className="error-text">{error}</p>}
+    </fieldset>
+  );
+}
+
+export function PrivacySettings({ draft, onChange, onEraseAll }: { draft: Preferences; onChange: (draft: Preferences) => void; onEraseAll: () => Promise<string> }) {
   const [ignoring, setIgnoring] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -84,6 +137,7 @@ export function PrivacySettings({ draft, onChange }: { draft: Preferences; onCha
         <ListField id="ignored-title-words" label="Ignored window words" hint="One word per line. Copies from a window whose title contains a word are never saved." placeholder="Bank" value={list("ignoredTitleWords")} onChange={setList("ignoredTitleWords")} />
         <ListField id="secret-allowed-apps" label="Apps allowed to save keys" hint="One app per line. In these apps, text that looks like a key or password is saved anyway." placeholder="Code.exe" value={list("secretAllowedApps")} onChange={setList("secretAllowedApps")} />
       </fieldset>
+      <EraseAll onErase={onEraseAll} />
     </>
   );
 }

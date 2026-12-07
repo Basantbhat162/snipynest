@@ -35,7 +35,8 @@ export function QuickClipboard({session,controller}:{session:QuickSession;contro
   useEffect(()=>{
     controller.open();search.current?.focus();
     const sub=listen("new-clip",()=>setChanged(true));
-    return()=>{controller.close();void sub.then(fn=>fn());};
+    const erased=listen("history-erased",()=>setChanged(true));
+    return()=>{controller.close();void sub.then(fn=>fn());void erased.then(fn=>fn());};
   },[controller]);
   useEffect(()=>{
     if(!opened.current){

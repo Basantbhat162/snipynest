@@ -29,7 +29,7 @@ import { MultiDropBar } from "./components/MultiDropBar";
 import { HousekeepingModal } from "./components/HousekeepingModal";
 import { AnnotatorModal } from "./components/AnnotatorModal";
 import { selectionAfterDrop, selectRange } from "./lib/selection";
-import { skipMessage, type SkipReason } from "./lib/privacy";
+import { eraseMessage, skipMessage, type SkipReason } from "./lib/privacy";
 import { readDraft } from "./annotation/drafts";
 import { Dialog } from "./components/Dialog";
 import { HistoryController, PAGE_SIZE } from "./lib/history";
@@ -693,6 +693,11 @@ export function App({suspended=false}:{suspended?:boolean} = {}) {
             await invoke("empty_trash");
             await refresh();
             setNotice({ message: "Trash emptied" });
+          }}
+          onEraseAll={async () => {
+            const result = await invoke<{ clips: number; files: number; browserDataCleared: boolean }>("erase_all_data");
+            await refresh();
+            return eraseMessage(result.clips, result.browserDataCleared);
           }}
         />
       )}

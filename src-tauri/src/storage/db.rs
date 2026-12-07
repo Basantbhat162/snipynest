@@ -47,7 +47,7 @@ fn release_deleted(conn: &Connection) {
     let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
 }
 
-fn remove_upgrade_backups(dir: &Path) {
+pub(crate) fn remove_upgrade_backups(dir: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for entry in entries.flatten() {
         let name = entry.file_name();
@@ -114,6 +114,20 @@ impl Database {
             release_deleted(&conn);
         }
         Ok(cleared)
+    }
+
+    /// Erase all data: every clip (Trash included) and every stored image, preview and PDF.
+    /// The database file is rebuilt so no deleted page remains; settings are kept.
+    /// Returns the number of clips and files removed.
+    pub fn erase_all(&self) -> Result<(usize, usize)> {
+        let conn = self.conn.lock();
+        let clips = conn.execute("DELETE FROM clips", [])?;
+        conn.execute("INSERT INTO clips_search(clips_search) VALUES('optimize')", [])?;
+        conn.execute_batch("VACUUM;")?;
+        release_deleted(&conn);
+        // Files go while the lock is held, so a copy arriving now cannot lose its image.
+        let files = self.blob_store.erase_all().map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+        Ok((clips, files))
     }
 
     fn title_to_store<'a>(&self, title: Option<&'a str>) -> Option<&'a str> {
@@ -813,6 +827,33 @@ mod tests {
         }
         let mode: i64 = db.conn.lock().query_row("PRAGMA auto_vacuum", [], |row| row.get(0)).unwrap();
         assert_eq!(mode, 2, "incremental auto-vacuum");
+        drop(db);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn erase_all_removes_every_clip_and_image_but_keeps_settings() {
+        let dir = test_directory();
+        let db = Database::new(&dir.join("test.db"), &dir.join("blobs")).unwrap();
+        let mut preferences = crate::preferences::Preferences::default();
+        preferences.ignored_apps = vec!["Signal.exe".into()];
+        db.save_preferences(&preferences).unwrap();
+        let marker = "synthetic-erase-all-marker-ZK4";
+        db.insert_text(marker, ClipType::Text, None, None).unwrap();
+        let trashed = db.insert_text("in the trash", ClipType::Text, None, None).unwrap();
+        db.move_to_trash(&trashed.id).unwrap();
+        let mut png = Vec::new();
+        image::RgbaImage::from_pixel(8, 8, image::Rgba([200, 30, 30, 255])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        db.insert_image(&png, None, None).unwrap();
+        let (clips, files) = db.erase_all().unwrap();
+        assert_eq!(clips, 3);
+        assert!(files >= 1);
+        assert_eq!(db.get_stats().unwrap().total_clips + db.get_stats().unwrap().trash_clips, 0);
+        assert_eq!(std::fs::read_dir(dir.join("blobs")).unwrap().count(), 0);
+        for file in ["test.db", "test.db-wal"] {
+            assert!(!file_contains(&dir.join(file), marker.as_bytes()), "{file} still holds erased text");
+        }
+        assert_eq!(db.load_preferences().unwrap().ignored_apps, vec!["Signal.exe".to_string()]);
         drop(db);
         let _ = std::fs::remove_dir_all(dir);
     }

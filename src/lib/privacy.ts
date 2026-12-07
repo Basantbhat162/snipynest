@@ -16,6 +16,12 @@ export function parseList(text: string): string[] {
   return entries;
 }
 
+/** The result line after "Erase all data". */
+export function eraseMessage(clips: number, browserDataCleared: boolean): string {
+  const erased = clips === 1 ? "Erased 1 clip and its files." : `Erased ${clips.toLocaleString("en-US")} clips and their files.`;
+  return browserDataCleared ? erased : `${erased} The web cache could not be cleared; restart SnipyNest and try again.`;
+}
+
 /** What to tell the user about a copy that was not stored. Never includes the content. */
 export function skipMessage(reason: SkipReason): string | null {
   if (reason === "secret") return "That copy looked like a password or key, so it wasn’t saved.";
