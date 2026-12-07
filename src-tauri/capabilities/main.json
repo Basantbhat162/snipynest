@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "The main window: history, Quick Clipboard, the editor and Settings.",
+  "description": "The main window: History, the editor and Settings.",
   "windows": [
     "main"
   ],
@@ -17,7 +17,6 @@
     "allow-copy-selected-text",
     "allow-delete-clip-permanently",
     "allow-disarm",
-    "allow-dismiss-quick-clipboard",
     "allow-empty-trash",
     "allow-erase-all-data",
     "allow-export-clips-with-picker",
@@ -26,8 +25,6 @@
     "allow-get-clips",
     "allow-get-interaction-status",
     "allow-get-preferences",
-    "allow-get-quick-clips",
-    "allow-get-quick-session",
     "allow-get-shortcut-error",
     "allow-get-sidebar-pinned",
     "allow-get-storage-stats",
@@ -38,8 +35,6 @@
     "allow-locate-clip-in-history",
     "allow-move-utility-window",
     "allow-open-clip-file",
-    "allow-open-quick-workspace",
-    "allow-paste-quick-clip",
     "allow-perf-enabled",
     "allow-perf-mark",
     "allow-prepare-clip-batch",
@@ -52,7 +47,6 @@
     "allow-set-interaction-active",
     "allow-set-sidebar-pinned",
     "allow-set-window-appearance",
-    "allow-show-quick-clipboard",
     "allow-show-region-capture",
     "allow-single-key-status",
     "allow-start-native-drag",

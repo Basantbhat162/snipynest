@@ -53,7 +53,7 @@ const granted = (window) => new Set(capabilities[window].permissions.filter((p) 
 
 // The shell every window loads: theme, accent and timing marks.
 const shell = invoked([join(root, "src/lib/appearance.ts"), join(root, "src/lib/perf.ts")]);
-const windows = { main: "src/components/MainWorkspace.tsx", "capture-pad": "src/components/CapturePad.tsx", "capture-overlay": "src/components/RegionCapture.tsx" };
+const windows = { main: "src/components/MainWorkspace.tsx", clipboard: "src/clipboard/main.tsx", "capture-pad": "src/components/CapturePad.tsx", "capture-overlay": "src/components/RegionCapture.tsx" };
 
 test("the command manifest lists exactly the registered commands", () => {
   assert.deepEqual([...manifest].sort(), [...registered].sort());
@@ -79,6 +79,15 @@ test("the Pad and the snip overlay cannot delete history, erase data or change s
   for (const window of ["capture-pad", "capture-overlay"]) {
     assert.deepEqual(sensitive.filter((command) => granted(window).has(command)), [], window);
   }
+});
+
+test("the clipboard popup cannot delete permanently, erase data, change settings or capture", () => {
+  const sensitive = ["erase_all_data", "empty_trash", "delete_clip_permanently", "update_preferences", "install_browser_control", "capture_screen", "start_native_drag", "save_annotated_image"];
+  assert.deepEqual(sensitive.filter((command) => granted("clipboard").has(command)), []);
+});
+
+test("the main window no longer runs the paste session", () => {
+  assert.deepEqual(["paste_quick_clip", "get_quick_session", "dismiss_quick_clipboard"].filter((command) => granted("main").has(command)), []);
 });
 
 test("the release CSP allows no localhost development server", () => {

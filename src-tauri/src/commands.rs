@@ -664,6 +664,38 @@ pub fn ignoring_next_copy() -> bool {
     crate::privacy::ignoring_next_copy()
 }
 
+/// Pauses or resumes saving copies, from the clipboard popup. Same effect as the setting.
+#[tauri::command]
+pub fn set_capture_paused(app: AppHandle, state: State<'_, AppState>, paused: bool) -> Result<bool, String> {
+    let mut current = state.preferences.write();
+    if current.capture_paused != paused {
+        let mut next = current.clone();
+        next.capture_paused = paused;
+        state.db.save_preferences(&next).map_err(|e| e.to_string())?;
+        state.capture_paused.store(paused, Ordering::Relaxed);
+        *current = next;
+        let _ = app.emit("preferences-changed", &*current);
+    }
+    Ok(paused)
+}
+
+/// The web address a link Clip holds, when it is one a browser should open.
+pub fn openable_link(text: &str) -> Option<&str> {
+    let text = text.trim();
+    let lower = text.get(..8).unwrap_or(text).to_ascii_lowercase();
+    let web = lower.starts_with("https://") || lower.starts_with("http://");
+    (web && text.len() <= 4096 && !text.chars().any(|c| c.is_whitespace() || c.is_control())).then_some(text)
+}
+
+/// Opens a link Clip in the default browser. Only http and https addresses are opened.
+#[tauri::command]
+pub fn open_clip_link(app: AppHandle, state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let clip = state.db.get_clip(&id).map_err(|e| e.to_string())?.ok_or("This Clip no longer exists")?;
+    let text = clip.text_content.unwrap_or_default();
+    let url = openable_link(&text).ok_or("Only web links can be opened")?;
+    app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub fn toggle_sidebar(app: AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window("main") {
@@ -673,13 +705,8 @@ pub fn toggle_sidebar(app: AppHandle) -> Result<(), String> {
 }
 
 pub fn toggle_window_visibility(window: &WebviewWindow) {
-    if crate::quick_clipboard::active(window.app_handle()) {
-        let _ = crate::quick_clipboard::dismiss(window.app_handle(), None);
-        reposition_sidebar_to_active_display(window);
-        let _ = window.show();
-        let _ = window.set_focus();
-        return;
-    }
+    // The History shortcut replaces an open clipboard popup.
+    let _ = crate::quick_clipboard::dismiss(window.app_handle(), None);
     if window
         .state::<AppState>()
         .editor_expanded
@@ -740,6 +767,18 @@ pub fn get_shortcut_error(state: State<'_, AppState>) -> Option<String> {
         .read()
         .as_ref()
         .and_then(|l| l.shortcut_error.lock().clone())
+}
+
+#[cfg(test)]
+mod link_tests {
+    #[test]
+    fn only_plain_web_links_open() {
+        assert_eq!(super::openable_link(" https://example.com/a?b=1 "), Some("https://example.com/a?b=1"));
+        assert_eq!(super::openable_link("HTTP://example.com"), Some("HTTP://example.com"));
+        for text in ["file:///C:/Windows/System32/calc.exe", "javascript:alert(1)", "ms-settings:", "https://a.example/ b", "https://a\nb", "example.com"] {
+            assert_eq!(super::openable_link(text), None, "{text}");
+        }
+    }
 }
 
 #[cfg(test)]

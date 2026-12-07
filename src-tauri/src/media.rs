@@ -15,7 +15,7 @@ use tauri::http::{header, Method, Request, Response, StatusCode};
 pub const SCHEME: &str = "snipy";
 
 /// Windows that load SnipyNest's own UI.
-const WINDOWS: [&str; 3] = ["main", "capture-pad", "capture-overlay"];
+const WINDOWS: [&str; 4] = ["main", "capture-pad", "capture-overlay", crate::quick_clipboard::LABEL];
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum MediaRequest {

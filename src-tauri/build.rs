@@ -8,7 +8,6 @@ const COMMANDS: &[&str] = &[
     "perf_enabled",
     "perf_mark",
     "get_quick_session",
-    "show_quick_clipboard",
     "dismiss_quick_clipboard",
     "open_quick_workspace",
     "get_quick_clips",
@@ -69,6 +68,8 @@ const COMMANDS: &[&str] = &[
     "ignore_next_copy",
     "erase_all_data",
     "ignoring_next_copy",
+    "set_capture_paused",
+    "open_clip_link",
 ];
 
 fn main() {

@@ -8,6 +8,12 @@ const host = process.env.TAURI_DEV_HOST;
 // https://vite.dev/config/
 export default defineConfig(() => ({
   plugins: [react(), tailwindcss()],
+  // One page per window: the clipboard popup loads its own small bundle (ADR 0026).
+  build: {
+    rollupOptions: {
+      input: { main: "index.html", clipboard: "clipboard.html" },
+    },
+  },
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //

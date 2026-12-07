@@ -54,7 +54,7 @@ pub async fn start(app: tauri::AppHandle) -> Result<(), String> {
             if overlay.outer_position().ok() != Some(position) { overlay.set_position(position).map_err(|e| e.to_string())?; }
             if overlay.inner_size().ok() != Some(size) { overlay.set_size(size).map_err(|e| e.to_string())?; }
             // Only a visible SnipyNest window needs the compositor to catch up before capture.
-            let covered = ["main", "capture-pad"].iter().any(|label| handle.get_webview_window(label).is_some_and(|window| window.is_visible().unwrap_or(false)));
+            let covered = ["main", "capture-pad", crate::quick_clipboard::LABEL].iter().any(|label| handle.get_webview_window(label).is_some_and(|window| window.is_visible().unwrap_or(false)));
             crate::quick_clipboard::dismiss(&handle, None)?;
             if let Some(main) = handle.get_webview_window("main") { crate::commands::hide_history_window(&main)?; }
             crate::window::hide_pad_native(&handle)?;

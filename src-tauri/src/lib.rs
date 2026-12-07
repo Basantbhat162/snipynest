@@ -513,6 +513,9 @@ pub fn run() {
                 }
             }
 
+            if let Some(popup) = app.get_webview_window(quick_clipboard::LABEL) {
+                window::prepare_popup(&popup);
+            }
             let _ = window::ensure_pad(app.handle());
             if app.state::<AppState>().preferences.read().pad_mode == "always" {
                 let _ = window::show_capture_pad(app.handle().clone());
@@ -539,15 +542,16 @@ pub fn run() {
                 }
                 return;
             }
-            if window.label() != "main" {
-                return;
-            }
-            if quick_clipboard::active(window.app_handle()) {
+            if window.label() == quick_clipboard::LABEL {
                 match event {
                     tauri::WindowEvent::CloseRequested { api, .. } => { api.prevent_close(); let _ = quick_clipboard::dismiss(window.app_handle(), None); }
-                    tauri::WindowEvent::Focused(false) if quick_clipboard::presented(window.app_handle()) && !window::has_native_focus(window) => { let _ = quick_clipboard::dismiss(window.app_handle(), None); }
+                    // Clicking anywhere else closes the popup, like the Windows clipboard.
+                    tauri::WindowEvent::Focused(false) if quick_clipboard::active(window.app_handle()) && !window::has_native_focus(window) => { let _ = quick_clipboard::dismiss(window.app_handle(), None); }
                     _ => {}
                 }
+                return;
+            }
+            if window.label() != "main" {
                 return;
             }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -595,7 +599,6 @@ pub fn run() {
             perf::perf_enabled,
             perf::perf_mark,
             quick_clipboard::get_quick_session,
-            quick_clipboard::show_quick_clipboard,
             quick_clipboard::dismiss_quick_clipboard,
             quick_clipboard::open_quick_workspace,
             quick_clipboard::get_quick_clips,
@@ -656,6 +659,8 @@ pub fn run() {
             commands::ignore_next_copy,
             commands::erase_all_data,
             commands::ignoring_next_copy,
+            commands::set_capture_paused,
+            commands::open_clip_link,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

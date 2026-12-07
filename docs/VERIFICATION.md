@@ -1,3 +1,19 @@
+# Verification: redesign Phases 3–4: the clipboard popup, December 8, 2026
+
+- **What changed:** ADR 0026. Quick Clipboard is now its own `clipboard` window with its own page (`clipboard.html`, `src/clipboard/`). It loads hidden at start, keeps its list current while hidden, and opens below the text cursor (or at the pointer) without a resize or remount. The UI is the approved prototype's Native list: search, filter chips (All, Text, Images, Links, Files, Pinned), 48 px rows, preview, row and header menus, pause, "Don't save the next copy", Clear unpinned with Undo, Delete with Undo, and the key map in README. The main window no longer hosts it. New commands: `set_capture_paused`, `open_clip_link` (http and https only). `show_quick_clipboard` is gone. The "Text" filter now includes code, and "Files" is new.
+- **Checks:** `pnpm check`, `pnpm test` (203), `pnpm build` and `cargo test --locked` (125 passed, 5 ignored) passed.
+  - New tests: `tests/clipboard-popup.test.mjs` (13) covers single-flight paste, stale-search protection, copy-only sessions, the key map (IME, repeated Enter, Ctrl+C on selected search text, Alt+1–9, preview arrows), Escape layering, Clear and Delete with Undo, reset on close, and failures. Rust tests cover placement below and above the cursor, scaling and negative mixed-DPI work areas, the "Text" filter, and which links may open. `tests/capabilities.test.mjs` now includes the `clipboard` window and checks that it cannot delete permanently, erase data, change settings or capture.
+  - The old `tests/quick-clipboard-interaction.test.mjs` was removed with the component it tested; its cases moved to the new test file.
+- **Browser check:** headless Edge drove the UI harness (`tests/ui-harness.html?surface=quick`, synthetic clips) at 360 × 460 and 1×, 1.25×, 1.5× and 2× scale, light and dark, forced colours, and a short 360 × 340 window. Nothing overflowed and there were no page errors. Keyboard: focus starts in the search, arrows move the selection and `aria-activedescendant` follows, → and Escape open and close the preview, search highlights the match, Escape clears the search, Ctrl+K opens the row menu with focus inside it, Escape returns to the search, ⋯ on the last visible row opens a menu next to it and inside the window, Tab stays inside the popup, Clear asks first and Undo restores, and Enter pastes once. Empty and error states show.
+- **Speed (production build, CPU slowed 4×):** ArrowDown median 9.9 ms, p95 16.8 ms of work; scrolling two rows median 15.3 ms, p95 34.1 ms. A first development-build run measured 114 ms per arrow; rows are now memoised and the date formatter is cached.
+- **Bundle:** the popup's own code is 25.3 KB (8.3 KB gzip). With React and the Tauri API, shared with the main page, it loads 251.5 KB (79.7 KB gzip) of JavaScript, over the plan's 120 KB target; React DOM alone is most of it.
+- **Not checked:**
+  - The installed app: the hotkey-to-visible time (`quick: start → shown → first_paint`, `SNIPYNEST_PERF_LOG`), idle memory with the extra WebView, caret placement in real apps (Notepad, Word, Chrome, Windows Terminal), blur closing, mixed-DPI moves between monitors, and paste from the new window. The owner checks these by hand.
+  - The forced-colours screenshot predates the search-box border fix.
+  - Narrator.
+
+## Earlier verification
+
 # Verification: redesign Phase 2b: paste everywhere, December 8, 2026
 
 - **What changed:** ADR 0025. Quick Clipboard picks paste keys by destination and clip, can paste a stored file's path into terminals, refuses to send keys to apps running as administrator and says so, and waits for focus with one `AttachThreadInput` retry. Settings › Shortcuts › Paste has "Images in terminals" and per-app keys.

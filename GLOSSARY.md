@@ -115,7 +115,7 @@ An opt-in Windows hotkey reservation for selected spare keys. Each assigned bare
 The optional Companion Native Messaging connection to a per-user local helper. It routes capture actions to the focused, ready browser session using bounded Windows control messages; captured content continues through the clipboard bridge.
 
 **Quick Clipboard**:
-The compact clipboard-only surface for finding a Clip and pasting it into the app where the user was working. The detailed Sidebar remains the full workspace.
+The clipboard popup: a small window, opened by a shortcut at the text cursor, for finding a Clip and pasting it into the app where the user was working. It has its own window and stays loaded while hidden. The detailed Sidebar remains the full workspace.
 
 **Paste Session**:
 The temporary association between an open Quick Clipboard and its original destination, allowing one chosen Clip to be delivered once or left copied for manual paste.

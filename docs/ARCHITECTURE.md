@@ -8,11 +8,12 @@ One Rust process (`omnicopy.exe`, legacy name kept on purpose) owns everything. 
 
 | WebView label | Created | React root (`src/main.tsx`) | Purpose |
 | --- | --- | --- | --- |
-| `main` | `tauri.conf.json`, hidden | `MainWorkspace` → `App` or `QuickClipboard` | Sidebar history, settings, Annotator (inline/window/fullscreen), and the compact Quick Clipboard view. One WebView; Quick Clipboard temporarily resizes and repositions it and restores bounds on dismiss. |
+| `main` | `tauri.conf.json`, hidden | `MainWorkspace` → `App` | Sidebar history, settings, Annotator (inline/window/fullscreen). |
+| `clipboard` | `tauri.conf.json`, hidden, loads `clipboard.html` | `src/clipboard/main.tsx` → `ClipboardPopup` | The clipboard popup (Quick Clipboard). Stays loaded while hidden; Rust moves it to the text cursor and shows it (ADR 0026). |
 | `capture-overlay` | `tauri.conf.json`, hidden | `RegionCapture` → `AnnotatorModal` (`regionCapture`) | Screen snip over the whole virtual desktop. |
 | `capture-pad` | `window::ensure_pad`, lazily | `CapturePad` | Latest image/PDF thumbnail, unread badge, Quick edit, history, dismiss. Excluded from capture via display affinity. |
 
-The window label, not the URL, selects the React surface. Utility windows are tool windows (no taskbar button), always on top, with DWM transitions disabled (`window/motion.rs`).
+The window label, not the URL, selects the React surface in `index.html`; the clipboard popup has its own page. Utility windows are tool windows (no taskbar button), always on top, with DWM transitions disabled (`window/motion.rs`).
 
 ## Startup (`src-tauri/src/lib.rs::run`)
 
@@ -67,7 +68,7 @@ Shortcut syntax is `Ctrl|Alt|Shift + one letter or digit` and must include Ctrl 
 | `perf.rs` | Opt-in latency marks written only when `SNIPYNEST_PERF_LOG` is set; see docs/PERFORMANCE.md. |
 | `region_capture.rs` | Screen snip session: virtual-desktop frame, binary BMP transport to the overlay, native crop copy, archive queue, 15 s orphan timeout. |
 | `screen_capture.rs` | GDI capture, 32 MP bound, virtual desktop/monitor geometry, taskbar trimming, quick monitor capture, global `CaptureGuard`. |
-| `quick_clipboard.rs` | Quick Clipboard session (destination window, placement, restore), paste flow with focus/clipboard guards. |
+| `quick_clipboard.rs` | Clipboard popup session (destination window, caret placement, show/hide of the `clipboard` window, hand-off to `main`), paste flow with focus/clipboard guards. |
 | `paste.rs` | `Destination` identity and the single guarded Ctrl+V dispatch (`dispatch_once`). |
 | `win_v.rs`, `quick_keys.rs` | Win+V chord state machine and hook; Quick Clipboard hotkey thread. |
 | `keyboard.rs` | Spare-key bindings, validation, registration, recording. |
@@ -83,7 +84,7 @@ Shortcut syntax is `Ctrl|Alt|Shift + one letter or digit` and must include Ctrl 
 - `components/MainWorkspace.tsx` switches between `App` (Sidebar) and `QuickClipboard` on `quick-clipboard-changed`; App is kept mounted but suspended.
 - `App.tsx` owns history state (`lib/history.ts` controller, 100 per page, newest request wins), selection (`lib/selection.ts`), reveal-in-history, notices, dialogs, batch Trash, drag, export, settings (`HousekeepingModal` with General, Capture, Shortcuts and Storage pages, `KeyboardSettings`, `ThemeChoice`; `lib/shortcuts.ts` mirrors the native shortcut parser for checks while typing).
 - `AnnotatorModal.tsx` is the single editor implementation: existing images, Pad Quick edit (`quickCrop`) and Screen snip (`regionCapture`, compact `RegionToolbar`). It owns state, gestures, keyboard and export. Its hook-free parts are in `components/annotator/`: `model` (tools, palette, hints), `AnnotatorHeader`, `ToolOptions`, `CropOverlay`, `CropActions`, `EditorFooter`/`EditorFeedback` and `Dialogs`. Model in `annotation/document.ts` (baseline + bounded undo, in-place `edit` records for the Select tool per ADR 0020, off-thread PNG encoding), hit testing in `annotation/hit-test.ts`, remembered colour and stroke in `annotation/markup-style.ts`, display-scale handling in `lib/pixelRatio.ts`, the Screen snip magnifier in `annotator/Loupe.tsx`, crop math in `annotation/crop.ts`, geometry, drafts (IndexedDB, 64 MiB, 7 days) and region toolbar layout.
-- `lib/quickClipboard.ts` serializes Quick Clipboard queries (40 per page, 200 cap); `lib/dragGesture.ts` and `useNativeDrag.ts` separate click from native drag; `media.ts` builds `snipy:` image URLs, rendered by `components/ClipThumb.tsx`.
+- `lib/quickClipboard.ts` serializes Quick Clipboard queries (40 per page, 200 cap); `clipboard/model.ts` holds the popup's state, actions and key map, and `clipboard/Popup.tsx` draws it; `lib/dragGesture.ts` and `useNativeDrag.ts` separate click from native drag; `media.ts` builds `snipy:` image URLs, rendered by `components/ClipThumb.tsx`.
 - Styling: `src/styles/tokens.css` holds every colour, radius, elevation and motion token; `App.css` defines the shared Windows 11 control classes; each surface has its own sheet. `extension/popup.css` mirrors the tokens for the Companion (ADR 0019, checked by `tests/contrast.test.mjs`).
 
 ## Companion (`extension`)
@@ -95,7 +96,7 @@ MV3 service worker `background.js` wires commands and messages to `capture-core.
 - **Command permissions**: `build.rs` lists every app command; `capabilities/<window>.json` grants each window (main, capture-pad, capture-overlay) only the commands its interface calls (ADR 0024, checked by tests/capabilities.test.mjs).
 - **Clipboard ingestion**: listener signal → reader snapshot (exclusion markers, `CanIncludeInClipboardHistory`, sequence check) → bounded queue → privacy check (`privacy::check`: ignore next copy, ignored apps and title words, secret detection; a skip emits `clip-skipped` with a reason only, ADR 0022) → `insert_pdf`/`insert_text`/`insert_image` (window titles dropped unless `saveWindowTitles`) (dedup bumps `created_at`) → `new-clip` → Pad arrival and sound for image/file only, unless the arrival cache marks it as a restore. Own writes carry `Clipboard Viewer Ignore` and are not re-ingested.
 - **Screen snip**: hotkey → `region_capture::start` hides surfaces, waits 40 ms, GDI-captures the virtual desktop → `region-start` → overlay fetches BMP bytes → decode → `show_region_capture`. Copy: unannotated selections crop natively; annotated ones send a PNG. Clipboard success closes the overlay, then history archiving runs on its worker. Escape, close, focus loss and right-click Cancel call `cancel`.
-- **Quick Clipboard**: hotkey → record foreground `Destination` → resize `main`, emit session → UI calls `show_quick_clipboard` → choose a Clip → `paste_quick_clip` copies only while the popup is active and foreground, waits for keys to be released, dismisses, restores focus, then sends one Ctrl+V if destination, foreground, modifiers and clipboard sequence still match. Any failure leaves the Clip copied and reopens a copy-only session with the message.
+- **Quick Clipboard**: hotkey → record foreground `Destination` → move the hidden `clipboard` window to the caret (or pointer), show and focus it, emit `clipboard-opened` → choose a Clip → `paste_quick_clip` copies only while the popup is active and foreground, waits for keys to be released, dismisses, restores focus, then sends one Ctrl+V if destination, foreground, modifiers and clipboard sequence still match. Any failure leaves the Clip copied and reopens a copy-only session with the message.
 - **Native drag**: `start_native_drag` stages independent files or full text, runs `DoDragDrop` on the UI thread inside `DragPresentation` (fade/hide surfaces), and emits `native-drag-end`.
 - **Editor save**: `save_annotated_image` always creates a new Clip; `save_image_pdf` creates a PDF file Clip. Originals are never rewritten.
 

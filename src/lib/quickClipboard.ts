@@ -1,5 +1,5 @@
 import type {Clip} from "../types/clip.ts";
-export type QuickKind = "all" | "image" | "text" | "code" | "link";
+export type QuickKind = "all" | "text" | "image" | "link" | "file";
 export type QuickQuery = {search:string; kind:QuickKind; pinned:boolean; offset:number};
 export type QuickSnapshot = {clips:Clip[]; loading:boolean; error:string|null; query:QuickQuery; hasMore:boolean};
 const initialQuery: QuickQuery = {search:"",kind:"all",pinned:false,offset:0};
@@ -21,6 +21,12 @@ export class QuickClipboardController {
     this.load(initialQuery,false,this.cache.length>0);
   }
   close(){this.revision++;this.pending=null;}
+  /** Reloads the current view after new or changed clips, keeping the rows on screen meanwhile. */
+  refresh(){this.load({...this.state.query,offset:0},false,true);}
+  remove(id:string){
+    this.cache=this.cache.filter(clip=>clip.id!==id);
+    this.publish({...this.state,clips:this.state.clips.filter(clip=>clip.id!==id)});
+  }
   updatePin(id:string,pinned:boolean){
     const update=(clip:Clip)=>clip.id===id?{...clip,is_pinned:pinned}:clip;
     this.cache=this.cache.map(update);

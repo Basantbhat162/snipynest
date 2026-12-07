@@ -75,11 +75,17 @@ mockWindows(isPad ? "capture-pad" : "main");
 mockIPC(
   async (command, payload: any) => {
     switch (command) {
-      case "show_quick_clipboard": document.body.dataset.quickShown="true";return;
+      case "get_quick_session": return isQuick?{id:"fixture-quick",can_paste:true,paused:false}:null;
       case "dismiss_quick_clipboard": document.body.dataset.closed="true";return;
-      case "open_quick_workspace": document.body.dataset.workspace=payload.clipId??"all";return;
+      case "open_quick_workspace": document.body.dataset.workspace=`${payload.action??"reveal"}:${payload.clipId??"all"}`;return;
+      case "set_capture_paused": preferences={...preferences,capturePaused:payload.paused};return payload.paused;
+      case "ignore_next_copy": document.body.dataset.ignoreNext=String(payload.on);return payload.on;
+      case "open_clip_link": document.body.dataset.opened=payload.id;return;
+      case "get_clip_by_id": return clips.find(c=>c.id===payload.id)??null;
       case "get_quick_clips": {
-        const result=clips.filter(c=>!c.is_deleted&&(!payload.pinned||c.is_pinned)&&(!payload.kind||c.clip_type===payload.kind)&&(!payload.search||(c.text_content||"").toLowerCase().includes(payload.search.toLowerCase())));
+        if(new URLSearchParams(location.search).get("state")==="error")throw "The clipboard history file is busy.";
+        if(new URLSearchParams(location.search).get("state")==="empty")return [];
+        const result=clips.filter(c=>!c.is_deleted&&(!payload.pinned||c.is_pinned)&&(!payload.kind||c.clip_type===payload.kind||(payload.kind==="text"&&c.clip_type==="code"))&&(!payload.search||(c.text_content||"").toLowerCase().includes(payload.search.toLowerCase())));
         return result.slice(payload.offset,payload.offset+40).map(c=>({...c,thumbnail:undefined,file_path:undefined}));
       }
       case "paste_quick_clip": {
@@ -189,11 +195,17 @@ mockIPC(
 const { App } = await import("../src/App");
 const { CapturePad } = await import("../src/components/CapturePad");
 const { AnnotatorModal } = await import("../src/components/AnnotatorModal");
-const { QuickClipboard } = await import("../src/components/QuickClipboard");
-const { QuickClipboardController } = await import("../src/lib/quickClipboard");
+const { ClipboardPopup } = await import("../src/clipboard/Popup");
+const { PopupModel } = await import("../src/clipboard/model");
+if (isQuick) { await import("../src/clipboard/popup.css"); document.documentElement.dataset.frame = ""; }
 function QuickFixture(){
-  const [controller]=React.useState(()=>new QuickClipboardController(q=>import("@tauri-apps/api/core").then(({invoke})=>invoke<Clip[]>("get_quick_clips",{...q,kind:q.kind==="all"?null:q.kind}))));
-  return <QuickClipboard session={{id:"fixture-quick",can_paste:true}} controller={controller}/>;
+  const [model]=React.useState(()=>{
+    const model=new PopupModel((command,args)=>import("@tauri-apps/api/core").then(({invoke})=>invoke(command,args)));
+    model.start();
+    setTimeout(()=>model.opened({id:"fixture-quick",can_paste:true,paused:false}),0);
+    return model;
+  });
+  return <ClipboardPopup model={model}/>;
 }
 function PdfFixture() {
   const [url,setUrl] = React.useState("");

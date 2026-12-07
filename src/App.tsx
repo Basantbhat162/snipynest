@@ -261,6 +261,11 @@ export function App({suspended=false}:{suspended?:boolean} = {}) {
     const subscription=listen<string>("reveal-clip",event=>{void reveal(event.payload,false);});
     return()=>{void subscription.then(fn=>fn());};
   });
+  // Settings, chosen from the clipboard popup's menu.
+  useEffect(()=>{
+    const subscription=listen("open-settings",()=>setShowStorage(true));
+    return()=>{void subscription.then(fn=>fn());};
+  },[]);
   useEffect(() => {
     const target = pendingReveal.current;
     if (!target || loading || search || target.page !== page || target.category !== category || view?.search !== "" || view.page !== page || view.category !== category) return;
