@@ -7,7 +7,7 @@ const code = ts.transpileModule(readFileSync(new URL("../src/components/ClipCard
 function card(type="image", extra={}) {
   let opened=0, dragged=0;
   const jsx=(type,props)=>({type,props});
-  const modules={react:{useRef:value=>({current:value})},"react/jsx-runtime":{jsx,jsxs:jsx},"lucide-react":new Proxy({},{get:(_,key)=>key}),"../lib/format":{formatBytes:()=>"10 KB",clipDate:()=>"now"},"./ClipThumb":{ClipThumb:"img"},"../lib/useNativeDrag":{useNativeDrag:start=>({onPointerMove:start})}};
+  const modules={react:{memo:component=>component,useRef:value=>({current:value})},"react/jsx-runtime":{jsx,jsxs:jsx},"lucide-react":new Proxy({},{get:(_,key)=>key}),"../lib/format":{formatBytes:()=>"10 KB",clipDate:()=>"now"},"./ClipThumb":{ClipThumb:"img"},"../lib/useNativeDrag":{useNativeDrag:start=>({onPointerMove:start})}};
   const exports={};new Function("require","exports",code)(name=>modules[name],exports);
   const tree=exports.ClipCard({clip:{id:"fixture",clip_type:type,char_count:100,created_at:new Date().toISOString()},onOpenPreview:()=>opened++,onNativeDrag:()=>dragged++,...extra});
   const nodes=[];const walk=n=>{if(Array.isArray(n))n.forEach(walk);else if(n&&typeof n==="object"){nodes.push(n);walk(n.props?.children);}};walk(tree);

@@ -7,6 +7,7 @@ import {
 } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { useStableHandlers } from "./lib/useStableHandlers";
 import { perfMark } from "./lib/perf";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
@@ -341,6 +342,23 @@ export function App({suspended=false}:{suspended?:boolean} = {}) {
       setSelectedIds(current => selectionAfterDrop(current, selectionAtStart, ids, dropped));
     }).catch(report).finally(() => { dragPending.current = false; });
   }
+  // Stable identities let memoised cards skip re-rendering when only other cards change.
+  const cardActions = useStableHandlers({
+    onSelect: (...args: Parameters<typeof select>) => select(...args),
+    onReveal: (id: string) => void reveal(id),
+    onCopy: (clip: Clip) => void copy(clip),
+    onTogglePin: (id: string) => void mutate("toggle_clip_pin", id),
+    onTrash: (id: string) => void trash([id]),
+    onRestore: (id: string) => void restore([id]),
+    onPermanentDelete: (id: string) => setDeleteId(id),
+    onOpenAnnotator: (clip: Clip) => setAnnotatingClip(clip),
+    onOpenPreview: (clip: Clip) => {
+      if (clip.clip_type === "image") { setQuickCrop(false); setAnnotatingClip(clip); }
+      else void run(async () => { await invoke("open_clip_file", {id:clip.id}); });
+    },
+    onNativeDrag: (id: string) => startDrag(selectedIds.has(id) ? [...selectedIds] : [id]),
+  });
+  const { onReveal: _reveal, ...cardHandlers } = cardActions;
   async function exportSelected() {
     await run(async () => {
       const count = await invoke<number | null>("export_clips_with_picker", {
@@ -593,21 +611,8 @@ export function App({suspended=false}:{suspended?:boolean} = {}) {
                         : undefined
                     }
                     busy={busy}
-                    onSelect={select}
-                    onReveal={search.trim() ? id => void reveal(id) : undefined}
-                    onCopy={(clip) => void copy(clip)}
-                    onTogglePin={(id) => void mutate("toggle_clip_pin", id)}
-                    onTrash={(id) => void trash([id])}
-                    onRestore={(id) => void restore([id])}
-                    onPermanentDelete={setDeleteId}
-                    onOpenAnnotator={setAnnotatingClip}
-                    onOpenPreview={clip => {
-                      if (clip.clip_type === "image") { setQuickCrop(false); setAnnotatingClip(clip); }
-                      else void run(async () => { await invoke("open_clip_file", {id:clip.id}); });
-                    }}
-                    onNativeDrag={(id) =>
-                      startDrag(selectedIds.has(id) ? [...selectedIds] : [id])
-                    }
+                    onReveal={search.trim() ? cardActions.onReveal : undefined}
+                    {...cardHandlers}
                     isTrashView={category === "trash"}
                   />
                 </div>

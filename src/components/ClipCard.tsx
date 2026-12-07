@@ -15,7 +15,7 @@ import type { Clip } from "../types/clip";
 import { formatBytes, clipDate } from "../lib/format";
 import { useNativeDrag } from "../lib/useNativeDrag";
 import { ClipThumb } from "./ClipThumb";
-import { useRef } from "react";
+import { memo, useRef } from "react";
 interface Props {
   clip: Clip;
   isSelected: boolean;
@@ -34,7 +34,8 @@ interface Props {
   onNativeDrag: (id: string) => void;
   isTrashView?: boolean;
 }
-export function ClipCard({
+/** One history card. Memoised: it re-renders only when its own props change. */
+export const ClipCard = memo(function ClipCard({
   clip,
   isSelected,
   isFocused = false,
@@ -216,4 +217,4 @@ export function ClipCard({
       </div>
     </article>
   );
-}
+});
