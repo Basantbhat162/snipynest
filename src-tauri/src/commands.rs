@@ -342,10 +342,19 @@ pub async fn start_native_drag(
         drop(presentation);
         if !matches!(result, Ok(true)) {
             stager_for_drag.discard_session(&paths);
+        } else {
+            // A drop target may read the files after the drop (an upload, a slow copy), so
+            // a dropped session is shredded after a grace period instead of at once.
+            let stager = stager_for_drag.clone();
+            let dropped = paths.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(crate::drag_drop::DROP_GRACE);
+                stager.discard_session(&dropped);
+            });
         }
         // Expired sessions are swept after the drag, off the path that starts it.
         let sweeper = stager_for_drag.clone();
-        std::thread::spawn(move || sweeper.cleanup_old_sessions());
+        std::thread::spawn(move || sweeper.cleanup_old_sessions(crate::drag_drop::DROP_GRACE));
         busy.store(false, Ordering::SeqCst);
         let state = app_for_drag.state::<AppState>();
         if state.pad_unread.load(Ordering::Relaxed) > unread_before

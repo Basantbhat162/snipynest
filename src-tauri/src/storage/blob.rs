@@ -215,17 +215,21 @@ impl BlobStore {
     /// Delete blob file if it exists
     pub fn delete_blob(&self, hash: &str) -> std::io::Result<()> {
         if is_valid_hash(hash) {
+            // Originals, previews and PDFs are overwritten before they are deleted.
             for size in ThumbSize::ALL {
-                let _ = fs::remove_file(self.base_dir.join(format!("{hash}.{}", size.cache_suffix())));
+                let cached = self.base_dir.join(format!("{hash}.{}", size.cache_suffix()));
+                if cached.exists() {
+                    let _ = super::erase::shred_file(&cached);
+                }
             }
             let pdf = self.get_pdf_path(hash);
             if pdf.exists() {
-                fs::remove_file(pdf)?;
+                super::erase::shred_file(&pdf)?;
             }
         }
         let path = self.get_blob_path(hash);
         if path.exists() {
-            fs::remove_file(path)?;
+            super::erase::shred_file(&path)?;
         }
         Ok(())
     }

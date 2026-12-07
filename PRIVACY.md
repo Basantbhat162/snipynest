@@ -4,7 +4,7 @@ SnipyNest stores clipboard text, source application metadata and images locally 
 
 The current desktop and Companion have no project-operated upload service, analytics or account system. The extension captures pixels from the active page, composes the PNG locally and copies it to the Windows clipboard or downloads it. Other applications and clipboard sync services may read clipboard contents; SnipyNest does not control them.
 
-The desktop retains the legacy OmniCopy application-data location for upgrade compatibility. Settings provides storage information. Pause monitoring before copying sensitive information. Supported clipboard privacy flags are respected, but applications may omit those flags. Moving a clip to Trash is reversible; emptying Trash removes it from the app, not necessarily from backups or storage recovery tools.
+The desktop retains the legacy OmniCopy application-data location for upgrade compatibility. Settings provides storage information. Pause monitoring before copying sensitive information. Supported clipboard privacy flags are respected, but applications may omit those flags. Moving a clip to Trash is reversible. Deleting for good (or emptying Trash) zeroes the clip's text in the database, its log and the search index, and overwrites its image files before deleting them; images are not kept in the app's web cache. Dragged files are overwritten five minutes after the drop, and upgrade backups at the next start. On SSDs the drive itself may keep old blocks for a while, and Windows backups or File History copies are outside the app's control.
 
 Before a copy is stored, SnipyNest checks it (Settings › Privacy):
 

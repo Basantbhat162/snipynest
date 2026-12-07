@@ -1,3 +1,12 @@
+# Verification: redesign Phase 2, step 2: real deletion, December 8, 2026
+
+- **What changed:** ADR 0023. Secure delete in SQLite and the search index, incremental vacuum and a log checkpoint after deletes, overwrite-then-delete for images, PDFs, previews, upgrade backups and dragged files, and `no-store` for clip images.
+- **Regression first:** a new test writes a synthetic marker, empties Trash and searches the raw `test.db` and `test.db-wal` bytes. With secure delete turned off it failed; with the change it passes.
+- **Checks:** `cargo test --locked` passed 116 tests (5 ignored), including the deletion test, the backup clean-up test, the drag-session sweep test and two erase tests.
+- **Not checked:** an installed upgrade from 2.0.0 (the one-time `VACUUM` time on a large history), drops into real apps within the five-minute grace period, and SSD behaviour.
+
+## Earlier verification
+
 # Verification: redesign Phase 2, step 1: privacy check before storage, December 8, 2026
 
 - **What changed:** copies are checked before they are stored (ADR 0022): ignore next copy, password managers and user ignore rules, and secret detection. Window titles are off by default and turning them off clears stored titles. Settings has a Privacy page; the tray has "Ignore next copy".

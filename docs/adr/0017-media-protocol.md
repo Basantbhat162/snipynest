@@ -18,7 +18,7 @@ A custom asynchronous URI scheme, `snipy`, serves Clip images to SnipyNest's own
   - A PDF Clip, or an image whose original is missing, serves the preview stored at capture time.
 - **`full/<clip id>`** returns the stored original PNG of an image Clip. The editor loads it with `crossOrigin="anonymous"` so the canvas stays exportable. The response allows only SnipyNest's own page origins: `tauri.localhost`, plus the Vite dev server in debug builds.
 - **Security boundaries.** Requests name a Clip ID, never a path. Malformed IDs, path separators, unknown routes, unknown sizes and non-GET methods fail with a bare status code. Text Clips and PDF bytes never resolve. Only the `main`, `capture-pad` and `capture-overlay` webviews are answered. The CSP adds only `http://snipy.localhost` to `img-src`.
-- **Caching.** URLs carry the image hash (`v=`), so the response is marked immutable for the WebView cache.
+- **Caching.** URLs carry the image hash (`v=`). Responses were first marked immutable; since ADR 0022's privacy work they are `no-store`, so a deleted clip's image is not kept in the WebView's disk cache. Images shown on the same page are still reused from memory.
 - **Smaller IPC payloads.** `get_clips` no longer returns base64 previews or absolute blob paths. Internal Rust callers keep both.
 - **Removed commands.** `get_clip_preview`, `get_quick_preview` and `get_clip_full_image` are gone.
 

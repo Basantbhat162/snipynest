@@ -114,7 +114,7 @@ pub fn run() {
         eprintln!("Stored window titles could not be removed: {error}");
     }
     let stager = Arc::new(DragDropStager::new(data_dir.join("drops")));
-    stager.cleanup_old_sessions();
+    stager.cleanup_old_sessions(std::time::Duration::ZERO);
     let is_pinned = Arc::new(AtomicBool::new(false));
     let interaction_active = Arc::new(AtomicBool::new(false));
     let native_drag_active = Arc::new(AtomicBool::new(false));

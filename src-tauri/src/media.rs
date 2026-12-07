@@ -132,7 +132,7 @@ pub fn respond(db: &Database, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
                 .header(header::CONTENT_TYPE, "image/png")
                 .header("X-Content-Type-Options", "nosniff")
                 // URLs carry the image hash (`v=`), so a URL's bytes never change.
-                .header(header::CACHE_CONTROL, "private, max-age=31536000, immutable");
+                .header(header::CACHE_CONTROL, "no-store"); // deleted clips must not linger in the WebView disk cache
             if let Some(origin) = origin {
                 builder = builder
                     .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin)

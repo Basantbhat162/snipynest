@@ -102,6 +102,20 @@ mod tests {
         drop(db);
         fs::remove_dir_all(root).unwrap();
     }
+
+    #[test]
+    fn start_up_sweep_shreds_every_session_and_later_sweeps_keep_recent_drops() {
+        let root = std::env::temp_dir().join(format!("snipynest-sweep-{}", Uuid::new_v4()));
+        let session = root.join(Uuid::new_v4().to_string());
+        fs::create_dir_all(&session).unwrap();
+        fs::write(session.join("clip.png"), b"synthetic").unwrap();
+        let stager = DragDropStager::new(root.clone());
+        stager.cleanup_old_sessions(crate::drag_drop::DROP_GRACE);
+        assert!(session.exists(), "a drop target may still be reading a recent session");
+        stager.cleanup_old_sessions(std::time::Duration::ZERO);
+        assert!(!session.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
 }
 
 impl DragDropStager {
@@ -267,12 +281,14 @@ impl DragDropStager {
                     .and_then(|n| n.to_str())
                     .is_some_and(|name| Uuid::parse_str(name).is_ok())
             {
-                let _ = fs::remove_dir_all(session);
+                let _ = crate::storage::erase::shred_tree(session);
             }
         }
     }
 
-    pub fn cleanup_old_sessions(&self) {
+    /// Shreds staged sessions older than `max_age`. At start-up nothing is being dropped,
+    /// so every session goes; after a drag, recent sessions a target may still read stay.
+    pub fn cleanup_old_sessions(&self, max_age: std::time::Duration) {
         if let Ok(entries) = fs::read_dir(&self.temp_root) {
             for entry in entries.flatten() {
                 if !entry
@@ -287,9 +303,9 @@ impl DragDropStager {
                     .and_then(|m| m.modified())
                     .ok()
                     .and_then(|time| time.elapsed().ok())
-                    .is_some_and(|age| age > std::time::Duration::from_secs(24 * 60 * 60));
+                    .is_some_and(|age| age >= max_age);
                 if expired {
-                    let _ = fs::remove_dir_all(entry.path());
+                    let _ = crate::storage::erase::shred_tree(&entry.path());
                 }
             }
         }

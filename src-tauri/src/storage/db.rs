@@ -24,6 +24,40 @@ pub(crate) fn search_condition(param: usize, columns: &[&str]) -> String {
     )
 }
 
+/// Deleted rows are zeroed (`secure_delete`), the search index drops deleted text at once
+/// (FTS5 `secure-delete`), and freed pages can be returned to the file system
+/// (incremental auto-vacuum). Switching an older file to incremental vacuum rebuilds it once.
+fn prepare_real_deletion(conn: &Connection) -> Result<()> {
+    conn.execute("INSERT INTO clips_search(clips_search, rank) VALUES('secure-delete', 1)", [])?;
+    let mode: i64 = conn.query_row("PRAGMA auto_vacuum", [], |row| row.get(0))?;
+    if mode != 2 {
+        conn.execute_batch("PRAGMA auto_vacuum = INCREMENTAL; VACUUM;")?;
+    }
+    Ok(())
+}
+
+/// After deleting clips: return freed pages to the file system and fold the write-ahead
+/// log back into the database, so deleted text does not linger in `clips.db-wal`.
+fn release_deleted(conn: &Connection) {
+    if let Ok(mut statement) = conn.prepare("PRAGMA incremental_vacuum") {
+        if let Ok(mut rows) = statement.query([]) {
+            while let Ok(Some(_)) = rows.next() {}
+        }
+    }
+    let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+}
+
+fn remove_upgrade_backups(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with("clips.db.before-v") && name.ends_with(".bak") {
+            let _ = super::erase::shred_file(&entry.path());
+        }
+    }
+}
+
 pub struct Database {
     pub(super) conn: Arc<Mutex<Connection>>,
     blob_store: BlobStore,
@@ -44,11 +78,19 @@ impl Database {
              PRAGMA synchronous = NORMAL;
              PRAGMA foreign_keys = ON;
              PRAGMA temp_store = MEMORY;
-             PRAGMA cache_size = -8192;",
+             PRAGMA cache_size = -8192;
+             PRAGMA secure_delete = ON;",
         )?;
 
         // Versioned schema: see storage/migrations.rs for the rules.
-        super::migrations::migrate(&mut conn, super::migrations::MIGRATIONS, db_path.as_ref().parent())?;
+        let found = super::migrations::migrate(&mut conn, super::migrations::MIGRATIONS, db_path.as_ref().parent())?;
+        prepare_real_deletion(&conn)?;
+        // An upgrade backup is kept for one run; a later start that needed no upgrade removes it.
+        if found == super::migrations::latest(super::migrations::MIGRATIONS) {
+            if let Some(dir) = db_path.as_ref().parent() {
+                remove_upgrade_backups(dir);
+            }
+        }
 
         let db = Self {
             conn: Arc::new(Mutex::new(conn)),
@@ -66,7 +108,12 @@ impl Database {
         if on {
             return Ok(0);
         }
-        self.conn.lock().execute("UPDATE clips SET source_title = NULL WHERE source_title IS NOT NULL", [])
+        let conn = self.conn.lock();
+        let cleared = conn.execute("UPDATE clips SET source_title = NULL WHERE source_title IS NOT NULL", [])?;
+        if cleared > 0 {
+            release_deleted(&conn);
+        }
+        Ok(cleared)
     }
 
     fn title_to_store<'a>(&self, title: Option<&'a str>) -> Option<&'a str> {
@@ -570,6 +617,7 @@ impl Database {
                 let _ = self.blob_store.delete_blob(&h);
             }
         }
+        release_deleted(&conn);
 
         Ok(())
     }
@@ -603,6 +651,7 @@ impl Database {
                 for hash in &unreferenced_hashes {
                     let _ = self.blob_store.delete_blob(hash);
                 }
+                release_deleted(&conn);
                 Ok(count)
             }
             Err(e) => {
@@ -648,6 +697,7 @@ impl Database {
                 for hash in &unreferenced_hashes {
                     let _ = self.blob_store.delete_blob(hash);
                 }
+                release_deleted(&conn);
                 Ok(count)
             }
             Err(e) => {
@@ -743,6 +793,39 @@ mod tests {
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("target/test-data")
             .join(Uuid::new_v4().to_string())
+    }
+
+    fn file_contains(path: &std::path::Path, needle: &[u8]) -> bool {
+        std::fs::read(path).map(|bytes| bytes.windows(needle.len()).any(|window| window == needle)).unwrap_or(false)
+    }
+
+    #[test]
+    fn deleted_text_leaves_no_bytes_in_the_database_or_its_log() {
+        let dir = test_directory();
+        let db = Database::new(&dir.join("test.db"), &dir.join("blobs")).unwrap();
+        let marker = "synthetic-erase-marker-QX7";
+        let clip = db.insert_text(&format!("{marker} in a note"), ClipType::Text, None, None).unwrap();
+        db.insert_text("a clip that stays", ClipType::Text, None, None).unwrap();
+        db.move_to_trash(&clip.id).unwrap();
+        db.empty_trash().unwrap();
+        for file in ["test.db", "test.db-wal"] {
+            assert!(!file_contains(&dir.join(file), marker.as_bytes()), "{file} still holds deleted text");
+        }
+        let mode: i64 = db.conn.lock().query_row("PRAGMA auto_vacuum", [], |row| row.get(0)).unwrap();
+        assert_eq!(mode, 2, "incremental auto-vacuum");
+        drop(db);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn upgrade_backups_are_shredded_on_the_next_start_that_needs_no_upgrade() {
+        let dir = test_directory();
+        drop(Database::new(&dir.join("clips.db"), &dir.join("blobs")).unwrap());
+        let backup = dir.join("clips.db.before-v9.bak");
+        std::fs::write(&backup, b"synthetic backup").unwrap();
+        drop(Database::new(&dir.join("clips.db"), &dir.join("blobs")).unwrap());
+        assert!(!backup.exists());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
