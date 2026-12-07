@@ -106,7 +106,7 @@ kbd{font:600 11px/16px var(--font);padding:0 4px;border-radius:3px;background:va
 .sample{position:absolute;left:12px;bottom:12px;font-size:12px;color:var(--ink2);max-width:calc(50% - 200px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 /* clipboard popup: shared */
-.pop{position:fixed;z-index:50;display:flex;flex-direction:column;width:min(380px,calc(100vw - 16px));background:var(--surface);color:var(--ink);border-radius:var(--r2);box-shadow:0 0 0 1px var(--edge),0 8px 16px var(--shadow);overflow:hidden}
+.pop{position:fixed;z-index:50;display:flex;flex-direction:column;width:min(360px,calc(100vw - 16px));background:var(--surface);color:var(--ink);border-radius:var(--r2);box-shadow:0 0 0 1px var(--edge),0 8px 16px var(--shadow);overflow:hidden}
 .phead{display:flex;align-items:center;gap:4px;padding:8px 8px 4px}
 .search{position:relative;flex:1;display:flex;align-items:center;height:32px;border-radius:var(--r1);background:var(--field);box-shadow:inset 0 0 0 1px var(--field-edge),inset 0 -1px 0 var(--field-line)}
 .search:focus-within{box-shadow:inset 0 0 0 1px var(--field-edge),inset 0 -2px 0 var(--accent)}
@@ -167,7 +167,8 @@ kbd{font:600 11px/16px var(--font);padding:0 4px;border-radius:3px;background:va
 
 /* variant: Native (Windows 11 layers) */
 .v-native .row[aria-selected=true]::before{content:"";position:absolute;left:0;top:50%;width:3px;height:16px;margin-top:-8px;border-radius:2px;background:var(--accent)}
-.v-native .lead{width:36px;height:36px}
+.v-native .lead{width:32px;height:32px}
+.v-native .row{gap:8px}
 
 /* variant: Quiet (borders, no fills, two-line previews) */
 .v-quiet{background:var(--card)}
@@ -217,7 +218,7 @@ kbd{font:600 11px/16px var(--font);padding:0 4px;border-radius:3px;background:va
 .prev footer .btn{height:28px;padding:0 10px;font-size:13px}
 
 /* menus */
-.menu{position:fixed;z-index:60;min-width:228px;padding:4px;background:var(--surface);border-radius:var(--r2);box-shadow:0 0 0 1px var(--edge),0 8px 16px var(--shadow)}
+.menu{position:fixed;z-index:60;min-width:228px;padding:4px;overflow-y:auto;overscroll-behavior:contain;background:var(--surface);border-radius:var(--r2);box-shadow:0 0 0 1px var(--edge),0 8px 16px var(--shadow)}
 .menu button{display:grid;grid-template-columns:16px 1fr auto;align-items:center;gap:12px;width:100%;height:32px;padding:0 10px;border:0;border-radius:var(--r1);background:transparent;color:var(--ink);text-align:left;white-space:nowrap}
 .menu button:hover,.menu button:focus{background:var(--hover);outline:none}
 .menu button:focus-visible{box-shadow:inset 0 0 0 2px var(--focus-o)}
@@ -559,7 +560,7 @@ const tableHtml = (t) => "<table>" + t.split("\n").map((r, i) => "<tr>" + r.spli
 
 /* ---------- popup state ---------- */
 const VARIANTS = [
-  { name: "native", rowH: 56 },
+  { name: "native", rowH: 48 },
   { name: "quiet", rowH: 80 },
   { name: "dense", rowH: 34 },
 ];
@@ -711,7 +712,7 @@ function place() {
   if (!pop) return;
   const r = caretRect();
   const vw = innerWidth, vh = innerHeight, hx = $("#hx").offsetHeight;
-  const W = Math.min(380, vw - 16);
+  const W = Math.min(360, vw - 16);
   const reserve = 64;
   const want = 460, minH = 280;
   const below = vh - reserve - (r.bottom + 6);
@@ -774,10 +775,17 @@ function openMenu(items, anchor, at) {
   menuEl.className = "menu"; menuEl.setAttribute("role", "menu");
   menuEl.innerHTML = items.map((it) => it === "-" ? `<hr>` : `<button type="button" role="menuitem" class="${it.danger ? "danger" : ""}" data-k="${it.k}">${ic(it.icon)}<span>${esc(it.label)}</span><small>${esc(it.keys || "")}</small></button>`).join("");
   document.body.appendChild(menuEl);
+  // The anchor is a rectangle taken before any redraw: a virtual list may have replaced the clicked element.
+  const r = at ? { left: at.x, right: at.x, top: at.y, bottom: at.y } : (anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : anchor);
+  const floor = innerHeight - (picker.hidden ? 8 : 64), roof = 8;
+  const below = floor - (r.bottom + 4), above = r.top - 4 - roof;
+  const openUp = menuEl.scrollHeight > below && above > below;
+  const room = Math.max(120, openUp ? above : below);
+  menuEl.style.maxHeight = room + "px";
   const mr = menuEl.getBoundingClientRect();
-  let x, y;
-  if (at) { x = at.x; y = at.y; } else { const r = anchor.getBoundingClientRect(); x = r.right - mr.width; y = r.bottom + 4; }
-  x = Math.max(8, Math.min(x, innerWidth - mr.width - 8)); y = Math.max(8, Math.min(y, innerHeight - mr.height - (picker.hidden ? 8 : 64)));
+  let x = at ? at.x : r.right - mr.width;
+  let y = openUp ? r.top - 4 - mr.height : r.bottom + 4;
+  x = Math.max(8, Math.min(x, innerWidth - mr.width - 8)); y = Math.max(roof, Math.min(y, floor - mr.height));
   Object.assign(menuEl.style, { left: x + "px", top: y + "px" });
   S.menu = { items: items.filter((i) => i !== "-"), anchor };
   menuEl.querySelector("button").focus();
@@ -950,7 +958,7 @@ document.addEventListener("click", (e) => {
     input?.focus(); return;
   }
   const rb = t.closest(".rb");
-  if (rb) { const row = rb.closest(".row"), i = +row.dataset.i; setActive(i); const c = S.list[i]; if (rb.dataset.act === "pin") { togglePin(c); input.focus(); } else rowMenu(c, rb); return; }
+  if (rb) { const row = rb.closest(".row"), i = +row.dataset.i, rect = rb.getBoundingClientRect(); setActive(i); const c = S.list[i]; if (rb.dataset.act === "pin") { togglePin(c); input.focus(); } else rowMenu(c, rect); return; }
   const row = t.closest(".row");
   if (row && pop.contains(row)) { const i = +row.dataset.i; setActive(i); paste(S.list[i], e.shiftKey); return; }
 });

@@ -38,7 +38,8 @@ async function connect() {
     else if (msg.method) for (const w of [...waiters]) if (w.method === msg.method) { waiters.splice(waiters.indexOf(w), 1); w.res(msg.params); }
   };
 }
-const cdp = (method, params = {}) => new Promise((res, rej) => { const id = nextId++; pending.set(id, { res, rej }); ws.send(JSON.stringify({ id, method, params })); });
+// Every protocol call fails after 30 s instead of hanging the whole run.
+const cdp = (method, params = {}) => new Promise((res, rej) => { const id = nextId++; const timer = setTimeout(() => { if (pending.delete(id)) rej(new Error("Timed out: " + method)); }, 30000); pending.set(id, { res: (v) => { clearTimeout(timer); res(v); }, rej: (e) => { clearTimeout(timer); rej(e); } }); ws.send(JSON.stringify({ id, method, params })); });
 const once = (method, ms = 15000) => new Promise((res, rej) => { const w = { method, res }; waiters.push(w); setTimeout(() => { const i = waiters.indexOf(w); if (i >= 0) { waiters.splice(i, 1); rej(new Error("Timed out waiting for " + method)); } }, ms); });
 let nav = 0;
 async function js(expr) {
@@ -232,6 +233,30 @@ async function forced(cfg) {
   log({ test: "forced colours (high contrast)", ...sel, shot: await shot("clip-forced-colors") });
 }
 
+// Regression: the row's ⋯ menu must open next to the button, fully on screen (it opened at the top-left).
+async function rowMenuPlacement(cfg) {
+  await setup(cfg);
+  await open("?v=1", "#clipboard");
+  await js(PROBES);
+  const results = [];
+  for (const rowIndex of [0, 4]) {
+    const pos = await js(`(() => { const r = document.querySelectorAll(".row")[${rowIndex}].getBoundingClientRect(); return { x: Math.round(r.right - 30), y: Math.round(r.top + r.height / 2) }; })()`);
+    await mouse("mouseMoved", pos.x - 60, pos.y);
+    await mouse("mouseMoved", pos.x, pos.y);
+    await sleep(60);
+    const btn = await js(`(() => { const b = [...document.querySelectorAll('.row[aria-selected] .rb[data-act="menu"], .row .rb[data-act="menu"]')].find((n) => getComputedStyle(n).display !== "none"); if (!b) return null; const r = b.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), bottom: Math.round(r.bottom), top: Math.round(r.top) }; })()`);
+    if (!btn) { results.push({ rowIndex, error: "menu button not visible on hover" }); continue; }
+    await mouse("mousePressed", btn.x, btn.y, 1); await mouse("mouseReleased", btn.x, btn.y);
+    await sleep(80);
+    const m = await js(`(() => { const m = document.querySelector(".menu"); if (!m) return null; const r = m.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), right: Math.round(r.right), scrolls: m.scrollHeight > m.clientHeight + 1 }; })()`);
+    const near = m && (Math.abs(m.top - (btn.bottom + 4)) <= 2 || Math.abs(m.bottom - (btn.top - 4)) <= 2);
+    const inside = m && m.top >= 0 && m.left >= 0 && m.right <= cfg.w && m.bottom <= cfg.h;
+    results.push({ rowIndex, button: btn, menu: m, nextToButton: !!near, onScreen: !!inside, pass: !!(near && inside), shot: await shot(`row-menu-${cfg.label}-row${rowIndex + 1}`) });
+    await key("Escape");
+  }
+  log({ test: "row menu placement (regression)", label: cfg.label, results });
+}
+
 async function clipStates(cfg) {
   await setup(cfg);
   await open("?v=1", "#clipboard");
@@ -287,22 +312,26 @@ try {
     { label: "1440", w: 1440, h: 900, scheme: "dark" },
     { label: "1920", w: 1920, h: 1080 },
   ];
-  for (const s of sizes) for (const v of [1, 2, 3]) await clipLayout(s.label + (s.scheme === "dark" ? "-dark" : ""), s, v);
-  for (const dpr of [1.25, 1.5, 2]) await clipLayout(`1366-scale${dpr * 100}`, { w: 1366, h: 768, dpr }, 1);
-  await clipLayout("1366-dark", { w: 1366, h: 768, scheme: "dark" }, 1);
-  await clipKeyboard({ w: 1366, h: 768 });
-  await clipStates({ label: "1366", w: 1366, h: 768 });
-  await clipStates({ label: "390", w: 390, h: 844 });
-  await reducedMotion({ w: 1366, h: 768 });
-  await clipPerf({ label: "1366", w: 1366, h: 768 });
-  await forced({ w: 1366, h: 768 });
-  for (const s of sizes) await snipFlow(s.label + (s.scheme === "dark" ? "-dark" : ""), s);
-  await snipFlow("1366-perf", { w: 1366, h: 768 }, true);
-  writeFileSync(join(out, "report.json"), JSON.stringify(report, null, 2));
+  // --only layout,keyboard,menu,states,motion,perf,forced,snip runs a subset.
+  const only = args.only ? new Set(args.only.split(",")) : null;
+  const want = (group) => !only || only.has(group);
+  if (want("layout")) {
+    for (const s of sizes) for (const v of [1, 2, 3]) await clipLayout(s.label + (s.scheme === "dark" ? "-dark" : ""), s, v);
+    for (const dpr of [1.25, 1.5, 2]) await clipLayout(`1366-scale${dpr * 100}`, { w: 1366, h: 768, dpr }, 1);
+    await clipLayout("1366-dark", { w: 1366, h: 768, scheme: "dark" }, 1);
+  }
+  if (want("keyboard")) await clipKeyboard({ w: 1366, h: 768 });
+  if (want("menu")) { await rowMenuPlacement({ label: "1366", w: 1366, h: 768 }); await rowMenuPlacement({ label: "390", w: 390, h: 844 }); }
+  if (want("states")) { await clipStates({ label: "1366", w: 1366, h: 768 }); await clipStates({ label: "390", w: 390, h: 844 }); }
+  if (want("motion")) await reducedMotion({ w: 1366, h: 768 });
+  if (want("perf")) await clipPerf({ label: "1366", w: 1366, h: 768 });
+  if (want("forced")) await forced({ w: 1366, h: 768 });
+  if (want("snip")) { for (const s of sizes) await snipFlow(s.label + (s.scheme === "dark" ? "-dark" : ""), s); await snipFlow("1366-perf", { w: 1366, h: 768 }, true); }
 } catch (e) {
   console.error(e);
   process.exitCode = 1;
 } finally {
+  try { writeFileSync(join(out, "report.json"), JSON.stringify(report, null, 2)); } catch {}
   try { ws?.close(); } catch {}
   proc.kill();
   await sleep(300);
