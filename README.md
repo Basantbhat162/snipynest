@@ -2,7 +2,7 @@
 
 A Windows clipboard workspace with searchable history, screenshot editing, a small Capture Pad, and a browser companion for webpage screenshots.
 
-**Current source: 1.7.0 development build.** Quick Clipboard adds compact search, filters, pins and one-action paste. Screen snip uses a binary frozen frame and disables native window transitions. Search can reveal a Clip in history, Shift-click selects a range, and Screen snip spans the extended desktop with compact tools. Image editing supports keyboard zoom and lossless PDF export. The features below require the updated desktop and Companion. The public downloads below remain 1.5.1.
+**Current source: 2.0.0 development build.** 2.0 brings a Windows 11 redesign, faster Screen snip and drag, an indexed history search, a Select tool and more editing tools, and a redesigned Companion; see CHANGELOG.md. Quick Clipboard adds compact search, filters, pins and one-action paste. Screen snip uses a binary frozen frame and disables native window transitions. Search can reveal a Clip in history, Shift-click selects a range, and Screen snip spans the extended desktop with compact tools. Image editing supports keyboard zoom and lossless PDF export. The features below require the updated desktop and Companion. The public downloads below remain 1.5.1.
 
 ## Download for Windows
 

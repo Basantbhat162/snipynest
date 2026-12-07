@@ -1,3 +1,17 @@
+# Verification — SnipyNest 2.0.0 release preparation, December 7, 2026
+
+- **Version:** 2.0.0 is aligned across `package.json`, `src-tauri/Cargo.toml` (and `Cargo.lock`), `src-tauri/tauri.conf.json` and `extension/manifest.json`. The README, Companion README and ARCHITECTURE headers are updated.
+- **ADRs:**
+  - 0019: Windows 11 design system shared with the Companion.
+  - 0020: annotation edit records for the Select tool.
+  - 0021: direct snip copy and lazy drag rendering.
+- **Docs:** ARCHITECTURE lists the new modules. `docs/ACCEPTANCE-2.0.md` lists the manual Windows and browser checks that tests cannot certify.
+- **Checks:** Rust passed 97 tests (5 ignored), the frontend and Companion suites passed 181 tests, and the type check and build passed.
+- **Installer:** the public build (`scripts/build-public.py`) was started after these changes. Its result is recorded below once it finishes.
+- **Not done:** no GitHub Release was published and nothing was uploaded; publishing needs maintainer approval. The acceptance checklist has not been run.
+
+## Earlier verification
+
 # Verification — SnipyNest 2.0 off-main-thread export and draft encoding, December 7, 2026
 
 - **Before:**
@@ -11,8 +25,6 @@
 - **Why not OffscreenCanvas in a worker:** the document canvas would have to be transferred or copied for each export. `toBlob` already encodes off-thread without a pixel copy.
 - **Tests:** new tests cover one encode for repeated snapshots, a separate action list per snapshot, async and sync export matching, and the draft image being kept and counted toward the limit. The frontend suite passed 181 tests; the type check and build passed.
 - **Not measured:** the frame time on a real 40-megapixel image in WebView2.
-
-## Earlier verification
 
 # Verification — SnipyNest 2.0 editor Select tool, December 7, 2026
 

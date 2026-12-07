@@ -1,6 +1,6 @@
 [package]
 name = "omnicopy"
-version = "1.7.0"
+version = "2.0.0"
 description = "Next-Generation Windows Clipboard Workspace & Screen Studio"
 authors = ["SnipyNest contributors"]
 edition = "2021"

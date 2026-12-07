@@ -1,6 +1,6 @@
 # SnipyNest architecture map
 
-A navigation guide to the source as of 1.7.0. Source code and docs/VERIFICATION.md remain authoritative; ADRs in docs/adr/ explain why each part works the way it does. Update this map when modules, windows, commands or data paths change.
+A navigation guide to the source as of 2.0.0. Source code and docs/VERIFICATION.md remain authoritative; ADRs in docs/adr/ explain why each part works the way it does. Update this map when modules, windows, commands or data paths change.
 
 ## Processes and windows
 
@@ -81,9 +81,10 @@ Shortcut syntax is `Ctrl|Alt|Shift + one letter or digit` and must include Ctrl 
 
 - `main.tsx` chooses the surface by window label. `extension/theme.js` is shared by desktop and Companion.
 - `components/MainWorkspace.tsx` switches between `App` (Sidebar) and `QuickClipboard` on `quick-clipboard-changed`; App is kept mounted but suspended.
-- `App.tsx` owns history state (`lib/history.ts` controller, 100 per page, newest request wins), selection (`lib/selection.ts`), reveal-in-history, notices, dialogs, batch Trash, drag, export, settings (`HousekeepingModal`, `KeyboardSettings`, `ThemeChoice`).
-- `AnnotatorModal.tsx` is the single editor implementation: existing images, Pad Quick edit (`quickCrop`) and Screen snip (`regionCapture`, compact `RegionToolbar`). It owns state, gestures, keyboard and export. Its hook-free parts are in `components/annotator/`: `model` (tools, palette, hints), `AnnotatorHeader`, `ToolOptions`, `CropOverlay`, `CropActions`, `EditorFooter`/`EditorFeedback` and `Dialogs`. Model in `annotation/document.ts` (baseline + bounded undo), crop math in `annotation/crop.ts`, geometry, drafts (IndexedDB, 64 MiB, 7 days) and region toolbar layout.
+- `App.tsx` owns history state (`lib/history.ts` controller, 100 per page, newest request wins), selection (`lib/selection.ts`), reveal-in-history, notices, dialogs, batch Trash, drag, export, settings (`HousekeepingModal` with General, Capture, Shortcuts and Storage pages, `KeyboardSettings`, `ThemeChoice`; `lib/shortcuts.ts` mirrors the native shortcut parser for checks while typing).
+- `AnnotatorModal.tsx` is the single editor implementation: existing images, Pad Quick edit (`quickCrop`) and Screen snip (`regionCapture`, compact `RegionToolbar`). It owns state, gestures, keyboard and export. Its hook-free parts are in `components/annotator/`: `model` (tools, palette, hints), `AnnotatorHeader`, `ToolOptions`, `CropOverlay`, `CropActions`, `EditorFooter`/`EditorFeedback` and `Dialogs`. Model in `annotation/document.ts` (baseline + bounded undo, in-place `edit` records for the Select tool per ADR 0020, off-thread PNG encoding), hit testing in `annotation/hit-test.ts`, remembered colour and stroke in `annotation/markup-style.ts`, display-scale handling in `lib/pixelRatio.ts`, the Screen snip magnifier in `annotator/Loupe.tsx`, crop math in `annotation/crop.ts`, geometry, drafts (IndexedDB, 64 MiB, 7 days) and region toolbar layout.
 - `lib/quickClipboard.ts` serializes Quick Clipboard queries (40 per page, 200 cap); `lib/dragGesture.ts` and `useNativeDrag.ts` separate click from native drag; `media.ts` builds `snipy:` image URLs, rendered by `components/ClipThumb.tsx`.
+- Styling: `src/styles/tokens.css` holds every colour, radius, elevation and motion token; `App.css` defines the shared Windows 11 control classes; each surface has its own sheet. `extension/popup.css` mirrors the tokens for the Companion (ADR 0019, checked by `tests/contrast.test.mjs`).
 
 ## Companion (`extension`)
 
