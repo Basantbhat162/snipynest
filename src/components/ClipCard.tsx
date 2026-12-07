@@ -88,7 +88,7 @@ export const ClipCard = memo(function ClipCard({
             onClick={event => onSelect(clip.id, event.shiftKey)}
           />
         </label>
-        <Icon size={14} className="muted" />
+        <span className={"clip-type type-" + clip.clip_type} aria-hidden="true"><Icon size={13} /></span>
         <span
           className="clip-source"
           title={clip.source_title || clip.source_app}
@@ -101,10 +101,11 @@ export const ClipCard = memo(function ClipCard({
         {!isTrashView && (
           <button
             className={
-              "icon-button compact " + (clip.is_pinned ? "is-active" : "")
+              "icon-button compact clip-pin" + (clip.is_pinned ? " is-active" : "")
             }
             aria-label={clip.is_pinned ? "Unpin clip" : "Pin clip"}
             aria-pressed={clip.is_pinned}
+            title={clip.is_pinned ? "Unpin" : "Pin"}
             onClick={() => onTogglePin(clip.id)}
             disabled={busy}
           >
@@ -166,6 +167,7 @@ export const ClipCard = memo(function ClipCard({
               <button
                 className="icon-button danger"
                 aria-label="Delete clip permanently"
+                title="Delete permanently"
                 onClick={() => onPermanentDelete(clip.id)}
                 disabled={busy}
               >

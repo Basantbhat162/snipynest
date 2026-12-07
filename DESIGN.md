@@ -35,25 +35,37 @@ SnipyNest is a Windows utility. Captures and clips are the content. The interfac
 
 History is a quiet list of reusable content:
 
-- compact window controls;
-- a title;
+- a draggable title bar with an accent app tile and compact window actions; Close turns Windows red on hover;
+- the title, with Screen snip as the one primary (accent) button beside it, and a Paused chip when capture is paused;
 - a search box with a Windows text-box underline when focused;
-- one row of filters;
-- the Screen snip action;
-- a virtualised list of cards.
+- one selector bar of filters: the selected filter has primary text and a 16 × 3 px accent pill under it, while Pinned and Trash are icon toggles;
+- a virtualised list of cards on the base layer.
 
-Cards are panels with a 1px stroke. Images sit on a neutral stage. Actions stay visible: drag, edit, trash and Copy.
+Cards are panels with a 1px stroke that darkens on hover. A selected card gets an accent stroke, a tinted fill and the Windows 3 × 16 px selection pill on its left edge.
+
+- **Header:** a neutral type badge marks each card. On hover, on focus, when selected or while selecting, the selection box replaces the badge in the same spot, so the resting card stays quiet. Pin appears on hover unless the clip is pinned.
+- **Content:** code sits in a bordered code block, and links are underlined in the accent. Images sit on a neutral stage with a dark size chip.
+- **Actions:** these stay visible: drag, edit, trash, and Copy with its number key.
+- **Keyboard focus:** the focus ring on a card shows only after arrow-key navigation. A pointer press hides it again.
 
 ```
-SnipyNest                       pin settings close
-History
+[S] SnipyNest                   settings pin close
+History                           [ Screen snip ]
 [ Search clips                             Ctrl K ]
 All  Images  Text  Code  Links    |   Pinned  Trash
-[ Screen snip ]                       shortcut
-  source                               time
+ ‾‾
+[type] source                               time pin
   image or text
-  size                       drag edit trash Copy
+  size                   drag edit trash [Copy 1]
 ```
+
+### Settings
+
+Settings follows Windows Settings:
+
+- **Layout:** a selector bar of pages (General, Capture, Shortcuts, Storage) sits over the base layer. Each setting is a card row with its title and description on the left and the control on the right. Below 380px the control moves under the text.
+- **Controls:** on/off settings are toggle switches (checkboxes with `role="switch"`). Storage shows count tiles.
+- **Saving:** Save stays in a sticky bar at the bottom. If a field on a hidden page is invalid, that page opens and the browser explains the error.
 
 ### Quick Clipboard
 

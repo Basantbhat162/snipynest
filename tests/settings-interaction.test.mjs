@@ -28,7 +28,7 @@ function fixture(save) {
     react: hooks,
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "@tauri-apps/api/core": { invoke: async () => {} },
-    "lucide-react": { HardDrive: "icon", Trash2: "icon" },
+    "lucide-react": new Proxy({}, { get: (_, name) => String(name) }),
     "../lib/format": { formatBytes: String },
     "./Dialog": { Dialog: "dialog" },
     "./ThemeChoice": { ThemeChoice: "theme-choice" },
@@ -87,4 +87,28 @@ test("pending settings saves prevent further edits until the saved draft is ackn
   finish();
   await form.flush();
   assert.ok(form.nodes().filter(node => node.type === "fieldset").every(group => group.props.disabled === false));
+});
+
+test("settings pages switch from the selector bar, and an invalid field on a hidden page opens that page", async () => {
+  const form = fixture(async () => {});
+  const page = () => form.nodes().find(node => node.type === "button" && node.props["aria-current"] === "page");
+  const pageOf = name => form.nodes().filter(node => node.props?.["data-page"] === name);
+  assert.ok(pageOf("general").every(node => node.props.hidden === false));
+  form.nodes().find(node => node.type === "button" && node.props.children?.[1] === "Storage").props.onClick();
+  form.render();
+  assert.equal(page().props.children[1], "Storage");
+  assert.ok(pageOf("general").every(node => node.props.hidden === true));
+  assert.equal(form.nodes().find(node => node.props?.className === "preferences-save").props.hidden, true, "Save is hidden on Storage");
+  const reported = [];
+  const original = globalThis.requestAnimationFrame;
+  globalThis.requestAnimationFrame = callback => callback();
+  try {
+    form.nodes().find(node => node.type === "form").props.onInvalidCapture({
+      target: { closest: () => ({ dataset: { page: "general" } }) },
+      currentTarget: { reportValidity: () => reported.push(true) },
+    });
+  } finally { globalThis.requestAnimationFrame = original; }
+  form.render();
+  assert.equal(page().props.children[1], "General");
+  assert.equal(reported.length, 1);
 });

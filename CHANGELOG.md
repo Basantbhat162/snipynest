@@ -2,6 +2,12 @@
 
 ## 2.0.0 — in development
 
+- Redesigned History:
+  - Screen snip sits beside the title.
+  - Filters use a Windows selector bar.
+  - Quieter cards: the selection box appears on hover or while selecting, code shows as a code block, and a selection pill marks selected cards.
+  - Keycap number badges, and a focus ring that appears only when you use the keyboard.
+- Settings now has four pages (General, Capture, Shortcuts, Storage). Settings are card rows with toggle switches, and Save stays visible at the bottom.
 - Editor:
   - New Pixelate tool. It points to Redact for secrets, because pixelation can sometimes be reversed.
   - One-letter tool shortcuts, shown in tooltips.

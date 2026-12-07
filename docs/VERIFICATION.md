@@ -1,11 +1,32 @@
+# Verification — SnipyNest 2.0 History and Settings redesign, December 7, 2026
+
+- **History:**
+  - Screen snip moved from its own row to the title row (`SidebarHeader`), with the snip shortcut in its tooltip and `aria-keyshortcuts`. A Paused chip shows while capture is paused.
+  - Filters became a selector bar with an accent pill.
+  - Cards: a type badge that the selection box replaces on hover, focus, selection or select mode; a hover-only Pin unless pinned; code blocks; a selection pill.
+  - Arrow-key focus rings appear only after keyboard navigation, using `data-keyboard` on the list, which a pointer press clears.
+  - Window Close turns red on hover. On touch screens (`hover: none`), the selection boxes and Pin are always shown.
+- **Settings:**
+  - Four pages in a selector bar, with card rows and `role="switch"` toggles. Save sits in a sticky bar. An invalid field on a hidden page opens that page and reports the error.
+  - The History key reference and Companion note moved to Shortcuts. Stats and Empty Trash moved to Storage.
+  - The README paths to settings are updated.
+- **Visual check:** the UI fixture (`tests/ui-harness.html`, synthetic data) was rendered in headless Edge through the DevTools protocol:
+  - History at 380 and 320 px, in light and dark;
+  - the Pinned and Trash views;
+  - each Settings page at 400 and 320 px;
+  - Quick Clipboard and the Quick edit editor, to check that the shared button and keycap styles did not break them.
+  - The screenshots stayed local and are not committed.
+- **Tests:** a new test covers switching settings pages, hiding Save on Storage, and opening the page of an invalid field. The frontend suite passed 164 tests (the settings test now stubs every icon). The type check and build passed. Rust was not changed, so cargo test was not re-run.
+- **Not verified:** Mica behind the new header in the real window, Narrator announcements for the switches and settings pages, forced colours on a real desktop, and 150%/200% display scale.
+
+## Earlier verification
+
 # Verification — SnipyNest 2.0 editor: text labels and step restart, December 7, 2026
 
 - **Label background:** the Text option draws a box with rounded corners in the markup colour behind all lines, with 0.3 em padding. The text is black or white, whichever has the higher WCAG contrast (`readableTextColor`). The flag is stored on the action, so drafts, undo and redo keep it.
 - **Restart numbering:** the Step option makes the next step 1. Later steps count on from it, and undoing that step restores the earlier numbering. The button is disabled when the next step is already 1.
 - **Tests:** new tests cover the label colour choice for five colours, the box geometry and drawing order, and plain text drawing no box. The frontend suite passed 163 tests, and the type check and build passed. Rust was not changed, so cargo test was not re-run.
 - **Not verified on a real desktop:** label rendering with Segoe UI at each stroke size. Screen snip has no label toggle yet; it uses plain text.
-
-## Earlier verification
 
 # Verification — SnipyNest 2.0 editor: Pixelate, tool shortcuts and remembered style, December 7, 2026
 

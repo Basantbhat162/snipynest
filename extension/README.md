@@ -33,7 +33,7 @@ Choose **More capture options → Output → PDF + PNG clipboard image** for a P
 
 ## Optional desktop keys
 
-In desktop **Settings → Browser keys**, select your browser and set up the connection. This registers `com.snipynest.companion` under the current Windows account and prepares a versioned local helper. In Companion **Settings**, enable desktop-key access. Its permission prompt requests Native Messaging and all-site capture access because an external desktop key does not grant activeTab for a newly opened page. Ordinary popup capture and browser shortcuts keep working without this permission grant.
+In desktop **Settings → Shortcuts → Browser keys**, select your browser and set up the connection. This registers `com.snipynest.companion` under the current Windows account and prepares a versioned local helper. In Companion **Settings**, enable desktop-key access. Its permission prompt requests Native Messaging and all-site capture access because an external desktop key does not grant activeTab for a newly opened page. Ordinary popup capture and browser shortcuts keep working without this permission grant.
 
 Assign spare keys in desktop **Single-key capture**, enable the mode and save. Browser visible PNG always captures one viewport; Browser full PNG and Browser full PDF always scroll the full bounded page, independently of saved popup options. A focused normal tab and an idle capture service are required. Focus loss or tab changes cancel pending control requests. The control channel carries only action codes, temporary session IDs, tab IDs and readiness, never page URLs or captured pixels. It uses local Windows messages, without a TCP listener. Native messages are bounded to 4 KiB.
 

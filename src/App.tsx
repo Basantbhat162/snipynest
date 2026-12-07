@@ -20,8 +20,6 @@ import {
   X,
   Check,
   AlertCircle,
-  ScanLine,
-  Pause,
 } from "lucide-react";
 import { SidebarHeader } from "./components/SidebarHeader";
 import { CategoryTabs } from "./components/CategoryTabs";
@@ -400,6 +398,8 @@ export function App({suspended=false}:{suspended?:boolean} = {}) {
           ),
         );
         setFocusedIndex(next);
+        // Show the focus ring only while the keyboard is in use; a pointer press hides it.
+        if (parentRef.current) parentRef.current.dataset.keyboard = "true";
         virtualizer.scrollToIndex(next, { align: "auto" });
         return;
       }
@@ -424,6 +424,11 @@ export function App({suspended=false}:{suspended?:boolean} = {}) {
     window.addEventListener("keydown", keydown);
     return () => window.removeEventListener("keydown", keydown);
   });
+  useEffect(() => {
+    const pointer = () => { if (parentRef.current) delete parentRef.current.dataset.keyboard; };
+    window.addEventListener("pointerdown", pointer, true);
+    return () => window.removeEventListener("pointerdown", pointer, true);
+  }, []);
   return (
     <main className="app-shell">
       <SidebarHeader
@@ -442,6 +447,11 @@ export function App({suspended=false}:{suspended?:boolean} = {}) {
           void refreshStats();
         }}
         onClose={hide}
+        onSnip={() => void run(async () => { await invoke("capture_screen"); })}
+        snipDisabled={busy}
+        capturePaused={!!preferences?.capturePaused}
+        snipShortcut={preferences?.snipShortcut || "Ctrl+Shift+S"}
+        historyShortcut={preferences?.historyShortcut || "Ctrl+Shift+V"}
       />
       {recoverableClip && !annotatingClip && <div className="notice"><span>Unfinished image edit</span><button className="text-button" onClick={()=>{setAnnotatingClip(recoverableClip);setRecoverableClip(null);}}>Resume draft</button></div>}
       <CategoryTabs
@@ -449,28 +459,6 @@ export function App({suspended=false}:{suspended?:boolean} = {}) {
         onSelectCategory={chooseCategory}
         trashCount={stats?.trash_clips}
       />
-      <div className="capture-row">
-        <button
-          className="text-button"
-          disabled={busy || preferences?.capturePaused}
-          onClick={() =>
-            void run(async () => {
-              await invoke("capture_screen");
-            })
-          }
-        >
-          <ScanLine size={16} />
-          Screen snip
-        </button>
-        {preferences?.capturePaused ? (
-          <span className="capture-paused">
-            <Pause size={13} />
-            Capture paused
-          </span>
-        ) : (
-          <span>{preferences?.historyShortcut || "Ctrl+Shift+V"} to open</span>
-        )}
-      </div>
       <div className="feed-heading">
         <h2>{search ? "Search results" : labels[category]}</h2>
         {!!clips.length && <button className="text-button selection-toggle" aria-expanded={selectionToolsOpen} aria-controls="selection-tools" onClick={() => setSelectionToolsOpen(value => !value)}>Select</button>}
@@ -515,7 +503,7 @@ export function App({suspended=false}:{suspended?:boolean} = {}) {
         <label><input type="checkbox" checked={includePinned} onChange={e=>setIncludePinned(e.target.checked)}/> Include pinned</label></>}
       </div>}
       <div
-        className="clip-feed"
+        className={"clip-feed" + (selectionToolsOpen || selectedIds.size ? " is-selecting" : "")}
         ref={parentRef}
         tabIndex={0}
         aria-label="Clipboard history"
