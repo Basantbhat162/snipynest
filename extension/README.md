@@ -45,7 +45,9 @@ The latest completed PNG stays available for five minutes or until a replacement
 
 The popup uses an explicit 400px width and shows the loaded version below SnipyNest. If it still shows the old theme selector and long capture form, the browser is loading an older folder. Updating the desktop does not update an unpacked extension. Version 1.6.2 uses the stable public ID shown above; replace pre-key entries through browser extension management, then review shortcut bindings. Browser commands need Ctrl or Alt combinations; bare function/navigation keys use the optional desktop connection. That connection is not required for browser Ctrl/Alt shortcuts or clipboard collection by desktop.
 
-Limits: 32 million pixels, 32,767 pixels per side, 50 frames, at least 550 ms between frames, a 90-second capture-loop deadline, a 20-second image-processing request timeout, and 64 MiB completed PNG. Raw canvas memory can reach 128 MB plus temporary bitmap/encoding memory. Horizontal overflow is omitted. The offscreen document closes on failure/cancellation; successful captures retain the bounded result.
+Limits: 32 million pixels and 32,767 pixels per side. A longer or sharper page is scaled down to fit, to no less than half resolution; beyond that it is refused. Other limits: 50 frames, at least 550 ms between frames, a 90-second capture-loop deadline, a 20-second timeout per frame, a 90-second timeout for encoding the result, and 64 MiB completed PNG.
+
+During a scrolling capture, scrollbars are hidden. Each frame waits about 250 ms, plus up to 1.2 s for images in view that are still loading; Slow pages keeps 1.4 s. Pinned headers are found with one page scan, including open shadow roots, and changes are then tracked instead of scanning again for every frame. Visible area delivers the browser's own PNG without encoding it again. Extension stores, PDF viewers and browser pages are refused with an explanation. Raw canvas memory can reach 128 MB plus temporary bitmap/encoding memory. Horizontal overflow is omitted. The offscreen document closes on failure/cancellation; successful captures retain the bounded result.
 
 ## Verification
 

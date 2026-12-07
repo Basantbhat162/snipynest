@@ -2,6 +2,11 @@
 
 ## 2.0.0 — in development
 
+- Companion browser capture:
+  - Scrolls faster and stutters less: it waits for images instead of a fixed delay, and no longer re-scans the whole page each frame.
+  - Hides scrollbars while scrolling.
+  - Scales very long pages down instead of refusing them.
+  - Explains why store and PDF pages cannot be captured.
 - Fixed:
   - Excel and OneNote copies are saved as text, not as a picture of the cells.
   - Sentences containing "const", "fn" or braces are no longer marked as Code.

@@ -1,4 +1,4 @@
-import { imageGeometry, frameRegion } from './stitch-plan.mjs';
+import { imageGeometry, frameRegion, scaledBand } from './stitch-plan.mjs';
 import { screenshotPdf, PDF_CLIPBOARD_TYPE } from './screenshot-pdf.mjs';
 
 const clipboardData = result => ({'image/png':result.blob, ...(result.pdf ? {[PDF_CLIPBOARD_TYPE]:new Blob([result.pdf], {type:PDF_CLIPBOARD_TYPE.slice(4)})} : {})});
@@ -48,6 +48,8 @@ async function process(action, data) {
       if (typeof data?.dataUrl !== 'string' || !data.dataUrl.startsWith('data:image/png;base64,') || data.dataUrl.length > 32_000_000) throw new Error('The captured frame is invalid or too large.');
       const blob = await (await fetch(data.dataUrl)).blob();
       let image = await createImageBitmap(blob);
+      // A single full-viewport frame is already the final PNG: keep it and skip re-encoding.
+      const single = !session.canvas && !session.metrics.region && session.metrics.totalHeight <= session.metrics.viewportHeight;
       if(session.metrics.region){const r=session.metrics.region; const sx=image.width/r.windowWidth,sy=image.height/r.windowHeight;
         const full=image; try { image=await createImageBitmap(full,Math.round(r.x*sx),Math.round(r.y*sy),Math.round(r.width*sx),Math.round(r.height*sy)); } finally { full.close(); }
       }
@@ -63,8 +65,10 @@ async function process(action, data) {
         const region = frameRegion({ y: data.y, ...session.metrics, covered: session.covered, scale: geometry.scale });
         const context = session.canvas.getContext('2d');
         if (!context) throw new Error('The browser could not allocate image memory. Close some tabs and try again.');
-        context.drawImage(image, 0, region.sourceY, image.width, region.height, 0, region.destinationY, image.width, region.height);
+        const band = scaledBand(region.destinationY, region.height, geometry.fit);
+        context.drawImage(image, 0, region.sourceY, image.width, region.height, 0, band.top, session.canvas.width, band.height);
         session.covered = region.covered;
+        session.direct = single && !geometry.fit && region.sourceY === 0 && region.height === image.height ? new Blob([blob], {type:'image/png'}) : null;
         return {};
       } finally { image.close(); }
     }
@@ -74,11 +78,11 @@ async function process(action, data) {
       if (!canvas || (!partial && covered < metrics.totalHeight)) throw new Error('The image is incomplete. Capture the page again.');
       let output = canvas;
       if (partial) {
-        output=document.createElement('canvas');output.width=canvas.width;output.height=Math.round(covered*geometry.scale);
+        output=document.createElement('canvas');output.width=canvas.width;output.height=Math.min(canvas.height,Math.round(covered*geometry.scale*(geometry.fit ?? 1)));
         if (!output.height) throw new Error('No image was captured.');
         output.getContext('2d').drawImage(canvas,0,0);
       }
-      const blob = await new Promise((resolve, reject) => output.toBlob(value => value ? resolve(value) : reject(new Error('The browser could not encode this PNG. Zoom out and try again.')), 'image/png'));
+      const blob = !partial && session.direct ? session.direct : await new Promise((resolve, reject) => output.toBlob(value => value ? resolve(value) : reject(new Error('The browser could not encode this PNG. Zoom out and try again.')), 'image/png'));
       // Some Chromium browsers require focus despite clipboardWrite permission.
       // Preserve the PNG so the popup or focused result tab can finish delivery.
       if (blob.size > 64 * 1024 * 1024) throw new Error('The completed PNG exceeds 64 MB. Capture a smaller area.');

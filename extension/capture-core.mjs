@@ -1,14 +1,25 @@
 // Browser-independent capture seam; the adapter owns Chrome and document APIs.
 export const CAPTURE_LIMITS = Object.freeze({ maxPixels: 32_000_000, maxDimension: 32_767, maxFrames: 50, intervalMs: 550 });
 
+/** Below this output scale, text stops being readable, so the capture is refused instead. */
+export const MIN_OUTPUT_SCALE = 0.5;
+
+/**
+ * The output scale (at most 1) that keeps a `width` × `height` pixel image inside the
+ * canvas and memory limits. Long or HiDPI pages are scaled down instead of refused.
+ */
+export function outputFit(width, height) {
+  return Math.min(1, CAPTURE_LIMITS.maxDimension / width, CAPTURE_LIMITS.maxDimension / height, Math.sqrt(CAPTURE_LIMITS.maxPixels / (width * height)));
+}
+
 export function validateMetrics(metrics) {
   for (const field of ['viewportWidth', 'viewportHeight', 'totalHeight', 'devicePixelRatio']) {
     if (!Number.isFinite(metrics?.[field]) || metrics?.[field] <= 0) throw new Error('The page returned invalid dimensions. Reload it and try again.');
   }
   const width = Math.round(metrics.viewportWidth * metrics.devicePixelRatio);
   const height = Math.round(Math.max(metrics.totalHeight, metrics.viewportHeight) * metrics.devicePixelRatio);
-  if (width > CAPTURE_LIMITS.maxDimension || height > CAPTURE_LIMITS.maxDimension || width * height > CAPTURE_LIMITS.maxPixels || Math.ceil(metrics.totalHeight / metrics.viewportHeight) > CAPTURE_LIMITS.maxFrames) {
-    throw new Error('This page is too large to capture at full resolution. Zoom out or capture a smaller page.');
+  if (outputFit(width, height) < MIN_OUTPUT_SCALE || Math.ceil(metrics.totalHeight / metrics.viewportHeight) > CAPTURE_LIMITS.maxFrames) {
+    throw new Error('This page is too large to capture. Zoom out or capture a smaller page.');
   }
 }
 

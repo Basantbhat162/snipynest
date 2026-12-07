@@ -8,7 +8,7 @@ let requestTab;
 let captureMode = "full";
 let outputFormat = 'png';
 let keepResult = false;
-let settleMs = 500;
+let settleMs = 250;
 let starting = false;
 let lastStatus = {phase:'idle',message:'Ready to capture.'};
 let deliveryCopied = false;
@@ -27,8 +27,16 @@ async function ensureOffscreen() {
   await creatingOffscreen;
 }
 
+// The browser refuses scripts on its own pages, the extension store and its PDF viewer.
+// A missing host permission ("must request permission") is a different problem and keeps its own message.
+const PROTECTED_PAGE = /cannot be scripted|extensions gallery|cannot access a (chrome|edge|brave|about)|contents of url "?(chrome-extension|edge-extension|extension):/i;
+const STORE_PAGE = /^https:\/\/(chromewebstore\.google\.com|chrome\.google\.com\/webstore|microsoftedge\.microsoft\.com\/addons)(\/|$)/i;
+const PROTECTED_MESSAGE = 'The browser does not let extensions capture this page (extension stores, PDF viewers and browser pages). Open a normal webpage, or use SnipyNest Screen snip.';
+
 async function inject(tab, func, args = []) {
-  const results = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func, args });
+  let results;
+  try { results = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func, args }); }
+  catch (error) { throw PROTECTED_PAGE.test(error?.message || '') ? new Error(PROTECTED_MESSAGE) : error; }
   if (!results[0]) throw new Error('Could not access this page. Reload it and try again.');
   const result = results[0].result;
   if (result?.__captureError) throw new Error(result.__captureError);
@@ -41,7 +49,8 @@ async function offscreen(action, data) {
   try {
     response = await Promise.race([
       chrome.runtime.sendMessage({ target: 'offscreen', action, data }),
-      new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('Image processing timed out. Zoom out or close some tabs and try again.')), 20_000); }),
+      // Encoding a long page (and its PDF) can take far longer than one frame.
+      new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('Image processing timed out. Zoom out or close some tabs and try again.')), action === 'finish' ? 90_000 : 20_000); }),
     ]);
   } finally { clearTimeout(timeout); }
   if (!response?.success) throw new Error(response?.error || 'The image processor did not respond. Reload the extension and try again.');
@@ -54,6 +63,7 @@ const controller = createCaptureController({
   getTab: async () => {
     const tab = requestTab || (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0];
     if (!tab || !/^(https?:|file:)/i.test(tab.url || '')) throw new Error('Open a normal webpage. Browser settings, the extension store, and PDF viewers cannot be captured.');
+    if (STORE_PAGE.test(tab.url)) throw new Error(PROTECTED_MESSAGE);
     keepResult = false;
     sessionId = crypto.randomUUID();
     requestTab = tab;
@@ -78,6 +88,8 @@ const controller = createCaptureController({
         else node.style.removeProperty('visibility');
       }
       state.cancelSelection?.();
+      state.observer?.disconnect();
+      state.scrollbars?.remove();
       if (state.region) state.region.scrollTop=state.regionY;
       window.scrollTo({left:state.x,top:state.y,behavior:'instant'});
       state.style.remove();delete window.__omnicopyCapture;
@@ -99,6 +111,13 @@ const controller = createCaptureController({
         document.addEventListener('click',choose,true);document.addEventListener('keydown',key,true);
       });
       state.regionY=state.region.scrollTop;
+    }
+    // Scrollbars would repeat down the right edge of every frame. They stay visible while a
+    // panel is being chosen, and in Visible area, which shows the page as it is.
+    if (mode !== 'visible') {
+      state.scrollbars = document.createElement('style');
+      state.scrollbars.textContent = 'html,body,*{scrollbar-width:none!important}*::-webkit-scrollbar{display:none!important}';
+      (document.head || document.documentElement).append(state.scrollbars);
     }
     const root = document.documentElement;
     const body = document.body;
@@ -152,21 +171,67 @@ const controller = createCaptureController({
       }
       throw new Error('The page keeps moving. Stop scrolling and try again.');
     };
+    // Wait briefly for images now in view to finish loading, instead of a long fixed delay.
+    const imagesReady = async () => {
+      const view = state.regionBounds || {x:0,y:0,width:window.innerWidth,height:window.innerHeight};
+      const pending = [];
+      for (const img of document.images || []) {
+        if (img.complete || typeof img.decode !== 'function') continue;
+        const box = img.getBoundingClientRect();
+        if (box.bottom > view.y && box.top < view.y + view.height && box.right > view.x && box.left < view.x + view.width) pending.push(img.decode().catch(() => {}));
+        if (pending.length >= 40) break;
+      }
+      if (pending.length) await Promise.race([Promise.all(pending), new Promise(resolve => setTimeout(resolve, 1200))]);
+    };
     state.expectedWindow={width:window.innerWidth,height:window.innerHeight,x:window.scrollX,y:window.scrollY};
     if (state.region) {
       state.region.scrollTop=targetY;
       await settle();
+      await imagesReady();
       state.expectedRegionY=state.region.scrollTop;
       const bounds=state.region.getBoundingClientRect();
       if(Math.abs(bounds.left+state.region.clientLeft-state.regionBounds.x)>1 || Math.abs(bounds.top+state.region.clientTop-state.regionBounds.y)>1 || state.region.clientWidth!==state.regionBounds.width || state.region.clientHeight!==state.regionBounds.height) throw new Error('The selected panel moved or resized. Try again.');
     } else {
       if (state.mode !== 'visible') window.scrollTo({ left: 0, top: targetY, behavior: 'instant' });
       await settle();
+      if (state.mode !== 'visible') await imagesReady();
       state.expectedWindow={width:window.innerWidth,height:window.innerHeight,x:window.scrollX,y:window.scrollY};
     }
     const captureBounds=state.regionBounds || {x:0,y:0,width:window.innerWidth,height:window.innerHeight};
     // Keep pinned content once in the first viewport, then prevent repeated headers.
-    if (hide && state.mode !== 'visible') for (const node of document.querySelectorAll('body *')) {
+    // The page is scanned once (including open shadow roots); afterwards only elements that
+    // were added, or whose class or style changed, are examined again.
+    const candidates = () => {
+      const consider = node => {
+        if (node?.nodeType !== undefined && node.nodeType !== 1) return;
+        const position = getComputedStyle(node).position;
+        if (position === 'fixed' || position === 'sticky') state.pinned.add(node);
+      };
+      const scan = root => {
+        for (const node of root.querySelectorAll(root === document ? 'body *' : '*')) { consider(node); if (node.shadowRoot) scan(node.shadowRoot); }
+      };
+      if (!state.pinned) {
+        state.pinned = new Set();
+        scan(document);
+        if (typeof MutationObserver === 'function') {
+          state.changed = new Set();
+          state.observer = new MutationObserver(records => {
+            for (const record of records) {
+              if (record.type === 'attributes') state.changed.add(record.target);
+              else for (const node of record.addedNodes) if (node.nodeType === 1) state.changed.add(node);
+            }
+          });
+          state.observer.observe(document.documentElement, {subtree:true, childList:true, attributes:true, attributeFilter:['class','style']});
+        }
+      } else if (state.changed?.size) {
+        const changed = [...state.changed];
+        state.changed.clear();
+        if (changed.some(node => node === document.body || node === document.documentElement)) scan(document);
+        else for (const node of changed) { if (!node.isConnected) continue; consider(node); scan(node); }
+      }
+      return state.pinned;
+    };
+    if (hide && state.mode !== 'visible') for (const node of candidates()) {
       if (state.hidden.has(node) || (state.region && !state.region.contains?.(node))) continue;
       const computed = getComputedStyle(node);
       const position = computed.position;
@@ -262,7 +327,7 @@ async function beginCapture(tab, mode = 'full', slow = false, format = 'png', sa
   starting = true;
   const revision = ++captureRevision;
   pendingDelivery = null;
-  requestTab = tab; captureMode = mode; outputFormat = format; settleMs = slow ? 1400 : mode === 'visible' ? 0 : 500; deliveryCopied=false;
+  requestTab = tab; captureMode = mode; outputFormat = format; settleMs = slow ? 1400 : mode === 'visible' ? 0 : 250; deliveryCopied=false;
   if (saveSettings) try { await chrome.storage?.local?.set({captureSettings:{mode,slow,format}}); } catch {}
   let result;
   try { result = await controller.capture(); } finally { starting = false; }

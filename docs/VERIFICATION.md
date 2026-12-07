@@ -1,3 +1,18 @@
+# Verification — SnipyNest 2.0 Companion capture speed and reliability, December 7, 2026
+
+- **Pinned elements:** these are found with one scan, including open shadow roots, and then tracked with a `MutationObserver` over added nodes and `class`/`style` changes. Before, every element was queried with `getComputedStyle` on every frame. A change to `<html>` or `<body>` triggers a full rescan, so the worst case is the old cost.
+- **Frame wait:** the fixed per-frame wait is now 250 ms instead of 500 ms. After that, the capture waits up to 1.2 s for images in view that are still loading (`img.decode`). Slow pages is unchanged at 1.4 s. The 550 ms `captureVisibleTab` floor still applies.
+- **Scrollbars:** these are hidden during scrolling capture, after panel selection, and restored afterwards with the other temporary styles.
+- **Visible area:** this delivers the captured PNG without decoding and encoding it again.
+- **Large pages:** pages above 32 MP or 32,767 px are scaled down to fit, to no less than half resolution, instead of being refused. `scaledBand` tiles the frame bands without gaps.
+- **Encode timeout:** encoding gets a 90 s timeout. Before, it shared the 20 s per-frame timeout, which could close the offscreen document during a long encode.
+- **Protected pages:** extension stores, the PDF viewer and browser pages now get a clear explanation. A missing site permission keeps its own message.
+- **Tests:** the frontend and Companion suite passed 152 tests. New tests cover scaled geometry and band tiling, single-frame pass-through versus stitched encoding, and protected-page messages. Existing tests confirm that pages are restored, including the new scrollbar style.
+- **Not verified:** these are simulated browser tests. They do not certify Chrome, Edge or Brave on real pages, image-load waiting, shadow-DOM headers or capture timings.
+- **Unchanged:** the 400 ms desktop-key poll. The native host needs it for fresh focus state and to deliver key presses within 2 s.
+
+## Earlier verification
+
 # Verification — SnipyNest 2.0 clipboard and history bug fixes, December 7, 2026
 
 - **Excel and OneNote copies:** these also carry a picture of the selection, so they were saved as images.

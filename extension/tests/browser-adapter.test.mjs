@@ -370,3 +370,19 @@ test('inner-panel capture includes its pinned header once and restores its visib
  try{const result=await request('capture-full-page');assert.equal(result.success,true,result.error);assert.equal(captures,3);assert.equal(top,75);assert.equal(header.style.getPropertyValue('visibility'),'visible');assert.equal(header.style.getPropertyPriority('visibility'),'important');assert.equal(styles.size,0);}
  finally{document.querySelectorAll=query;globalThis.getComputedStyle=computed;chrome.tabs.captureVisibleTab=capture;document.documentElement.scrollHeight=rootHeight;document.body.scrollHeight=bodyHeight;}
 });
+
+test('extension stores and pages the browser protects explain why they cannot be captured', async () => {
+  const previous = currentUrl;
+  const execute = chrome.scripting.executeScript;
+  try {
+    currentUrl = 'https://chromewebstore.google.com/detail/example';
+    assert.match((await request('capture-full-page')).error, /does not let extensions capture this page/);
+    currentUrl = 'https://example.test/report.pdf';
+    chrome.scripting.executeScript = async () => { throw new Error('Cannot access contents of url "chrome-extension://viewer/index.html". Extension manifest must request permission to access this host.'); };
+    assert.match((await request('capture-full-page')).error, /does not let extensions capture this page/);
+    // A missing site permission on a normal page is not reported as a protected page.
+    currentUrl = 'https://example.test/page';
+    chrome.scripting.executeScript = async () => { throw new Error('Cannot access contents of the page. Extension manifest must request permission to access the respective host.'); };
+    assert.match((await request('capture-full-page')).error, /must request permission/);
+  } finally { currentUrl = previous; chrome.scripting.executeScript = execute; }
+});
