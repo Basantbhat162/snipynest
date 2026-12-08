@@ -93,6 +93,7 @@ fn open(app:&tauri::AppHandle,message:Option<String>)->Result<(),String> {
     }
     let public=QuickSession{id:uuid::Uuid::new_v4().to_string(),can_paste:destination.is_some(),message,paused:state.capture_paused.load(Ordering::Relaxed)};
     *app.state::<State>().0.lock()=Some(Session{public:public.clone(),destination,claimed:false,active:std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true))});
+    crate::window::strip_frame(&window);
     crate::perf::mark("quick","positioned");
     // The list is already loaded in the hidden window: show first, then tell it a session began.
     let shown=window.show().and_then(|_|window.set_focus()).map_err(|e|e.to_string());

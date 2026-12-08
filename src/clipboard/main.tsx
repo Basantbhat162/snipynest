@@ -22,6 +22,7 @@ void listen("clipboard-closed", () => model.closed());
 // New and erased clips reach the hidden window too, so the list is ready when it opens.
 void listen("new-clip", changed);
 void listen("history-erased", changed);
+void listen("clips-changed", changed);
 void listen<Preferences>("preferences-changed", event => model.setPaused(event.payload.capturePaused));
 // The shortcut may have been pressed while this page was still loading.
 void invoke<Session | null>("get_quick_session").then(session => { if (session) model.opened(session); }).catch(() => {});

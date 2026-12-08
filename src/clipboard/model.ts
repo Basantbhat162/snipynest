@@ -188,6 +188,11 @@ export class PopupModel {
       this.set({ preview: null, notice: { text: "Clip deleted.", icon: "del", undo: this.undoable, keep: true } });
     });
   }
+  /** Drags a clip into another app. Rust closes the popup as the drag begins. */
+  drag(clip: Clip | undefined) {
+    if (!this.view.session || !clip || this.view.confirm) return Promise.resolve();
+    return this.run(async () => { await this.invoke("start_native_drag", { clipIds: [clip.id] }); });
+  }
   canUndo() { return this.undoable !== null; }
   undo() {
     const undo = this.undoable;

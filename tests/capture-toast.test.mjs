@@ -92,3 +92,19 @@ test('the toast says what happened to the capture',()=>{
  assert.equal(toastText(image,{copied:true},4,true).sub,'800 × 600 · saving paused');
  assert.equal(toastText(null,null,0,false).title,'Your captures appear here');
 });
+
+test('Delete moves the capture to Trash and Undo restores it; a new capture ends the Undo',async()=>{
+ const toast=await fixture(async()=>undefined);try{
+  await toast.ready({id:'shot',clip_type:'image',dimensions:'800 × 600'});
+  toast.button('Move the capture to Trash').props.onClick();await toast.flush();
+  assert.deepEqual(toast.calls.filter(c=>c.name==='trash_clip').map(c=>c.args),[{id:'shot'}]);
+  assert.ok(toast.nodes().some(n=>n.type==='b'&&[].concat(n.props.children).includes('Moved to Trash')));
+  assert.equal(toast.button('Move the capture to Trash'),undefined,'Delete is replaced by Undo');
+  toast.button('Undo').props.onClick();await toast.flush();
+  assert.deepEqual(toast.calls.filter(c=>c.name==='restore_clip').map(c=>c.args),[{id:'shot'}]);
+  assert.ok(toast.button('Move the capture to Trash'),'the capture is back with its actions');
+  toast.button('Move the capture to Trash').props.onClick();await toast.flush();
+  toast.listeners.get('pad-updated')({payload:{copied:true}});await toast.flush();
+  assert.equal(toast.button('Undo'),undefined,'a new arrival replaces the deleted one');
+ }finally{toast.cleanup();}
+});

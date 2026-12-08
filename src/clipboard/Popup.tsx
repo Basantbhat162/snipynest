@@ -5,6 +5,7 @@ import type { Clip } from "../types/clip";
 import { ClipThumb } from "../components/ClipThumb";
 import { clipThumbUrl } from "../lib/media";
 import { perfMark } from "../lib/perf";
+import { useNativeDrag } from "../lib/useNativeDrag";
 import { FILTERS, ICONS, ROW_HEIGHT, ago, appName, detail, highlight, keyCommand, leadIcon, oneLine, type IconName, type PopupModel } from "./model";
 
 const Icon = ({ name }: { name: IconName }) => <i className="ic" aria-hidden="true">{ICONS[name]}</i>;
@@ -13,6 +14,19 @@ const Kbd = ({ children }: { children: ReactNode }) => <kbd>{children}</kbd>;
 type Item = { key: string; icon: IconName; label: string; keys?: string; danger?: boolean; run: () => void } | "-";
 type Anchor = { left: number; top: number; right: number; bottom: number };
 type MenuState = { items: Item[]; anchor: Anchor; point: boolean; label: string };
+
+/** A press outside an open menu closes it and is used up, as in Windows menus: pressing the
+ *  button that opened it closes it instead of opening it again, and a row behind it is not
+ *  pasted. The guard outlives the menu, so it is a window listener that removes itself. */
+function swallowNextClick() {
+  const stop = (e: Event) => { e.preventDefault(); e.stopPropagation(); done(); };
+  const done = () => { removeEventListener("click", stop, true); removeEventListener("pointerdown", later, true); clearTimeout(timer); };
+  // A later press (the click never came: the pointer was dragged away) ends the guard.
+  const later = () => done();
+  addEventListener("click", stop, true);
+  const timer = setTimeout(done, 1500);
+  setTimeout(() => addEventListener("pointerdown", later, true), 0);
+}
 
 /** A menu placed by a rectangle taken at click time: a virtual list may replace the clicked row.
  *  It is measured while transparent (not hidden), so it can take focus at once. */
@@ -33,9 +47,23 @@ function Menu({ menu, onClose }: { menu: MenuState; onClose: (refocus: boolean) 
     el.querySelector<HTMLButtonElement>("button")?.focus();
   }, [menu]);
   useEffect(() => {
-    const away = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) onClose(false); };
+    const away = (e: PointerEvent) => {
+      if (ref.current?.contains(e.target as Node)) return;
+      swallowNextClick();
+      onClose(false);
+    };
+    const gone = () => onClose(false);
+    const wheel = (e: WheelEvent) => { if (!ref.current?.contains(e.target as Node)) onClose(false); };
     addEventListener("pointerdown", away, true);
-    return () => removeEventListener("pointerdown", away, true);
+    addEventListener("wheel", wheel, { capture: true, passive: true });
+    addEventListener("blur", gone);
+    addEventListener("resize", gone);
+    return () => {
+      removeEventListener("pointerdown", away, true);
+      removeEventListener("wheel", wheel, true);
+      removeEventListener("blur", gone);
+      removeEventListener("resize", gone);
+    };
   }, [onClose]);
   const keys = (e: ReactKeyboardEvent) => {
     const buttons = [...ref.current!.querySelectorAll<HTMLButtonElement>("button")];
@@ -63,7 +91,7 @@ function Lead({ clip }: { clip: Clip }) {
   return <span className="lead"><Icon name={leadIcon(clip)} /></span>;
 }
 
-type RowActions = { paste: (index: number) => void; pin: (index: number) => void; menu: (index: number, anchor: Anchor, point: boolean) => void };
+type RowActions = { paste: (index: number) => void; pin: (index: number) => void; menu: (index: number, anchor: Anchor, point: boolean) => void; drag: (index: number) => void };
 
 /** Rows redraw only when their own clip, place, selection or search change. */
 const Row = memo(function Row({ clip, index, active, search, count, actions }: {
@@ -71,9 +99,15 @@ const Row = memo(function Row({ clip, index, active, search, count, actions }: {
 }) {
   const [before, match, after] = highlight(oneLine(clip), search);
   const kind = clip.clip_type === "code" ? "txt code" : clip.clip_type === "link" ? "txt link" : "txt";
+  // A press that moves becomes a drag into another app; a press that does not is a click.
+  const dragged = useRef(false);
+  const drag = useNativeDrag(() => { dragged.current = true; actions.drag(index); });
   return <div className="row" role="option" id={`opt-${clip.id}`} aria-selected={active} aria-setsize={count} aria-posinset={index + 1}
     style={{ height: ROW_HEIGHT, transform: `translateY(${index * ROW_HEIGHT + 4}px)` }}
-    onClick={e => { if (!(e.target as Element).closest(".rb")) actions.paste(index); }}
+    title="Drag into any app"
+    {...drag}
+    onPointerDown={e => { dragged.current = false; if (!(e.target as Element).closest(".rb")) drag.onPointerDown(e); }}
+    onClick={e => { if (dragged.current) { dragged.current = false; return; } if (!(e.target as Element).closest(".rb")) actions.paste(index); }}
     onContextMenu={e => { e.preventDefault(); actions.menu(index, { left: e.clientX, top: e.clientY, right: e.clientX, bottom: e.clientY }, true); }}>
     <span className="num" aria-hidden="true">{index < 9 ? index + 1 : ""}</span>
     <Lead clip={clip} />
@@ -237,11 +271,13 @@ export function ClipboardPopup({ model }: { model: PopupModel }) {
     paste: index => { model.select(index); void model.paste(list.clips[index]); },
     pin: index => { model.select(index); void model.togglePin(list.clips[index]); refocus(); },
     menu: (index, anchor, point) => openRowMenu(index, anchor, point),
+    drag: index => { model.select(index); setMenu(null); void model.drag(list.clips[index]); },
   };
   const actions = useMemo<RowActions>(() => ({
     paste: index => latest.current.paste(index),
     pin: index => latest.current.pin(index),
     menu: (index, anchor, point) => latest.current.menu(index, anchor, point),
+    drag: index => latest.current.drag(index),
   }), []);
 
   const count = list.clips.length;

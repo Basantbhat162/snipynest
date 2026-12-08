@@ -27,7 +27,7 @@ export function toastText(clip: Pick<Clip, "clip_type" | "dimensions" | "char_co
 }
 
 /** The Capture toast (replaces the Capture Pad): the latest capture, how it arrived, and
- * Edit, Save as, drag-out, Open Library and Dismiss. Rust shows it, places it in the
+ * Edit, Save as, Delete (with Undo), drag-out, Open Library and Dismiss. Rust shows it, places it in the
  * corner of the display, and hides it after a pause unless the pointer or focus is on it. */
 export function CaptureToast() {
   const [clip, setClip] = useState<Clip | null>(null);
@@ -38,6 +38,8 @@ export function CaptureToast() {
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [fresh, setFresh] = useState(false);
+  /** The capture just moved to Trash; Undo brings it back until the next capture arrives. */
+  const [deleted, setDeleted] = useState<Clip | null>(null);
   const suppressClickUntil = useRef(0);
   const hovered = useRef(false);
   const focused = useRef(false);
@@ -60,6 +62,26 @@ export function CaptureToast() {
     setError(""); setNote("");
     void run().catch(report);
   };
+  const remove = () => {
+    if (!clip || busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true); setError(""); setNote("");
+    const gone = clip;
+    void invoke("trash_clip", { id: gone.id })
+      .then(() => setDeleted(gone))
+      .catch(report)
+      .finally(() => { busyRef.current = false; setBusy(false); });
+  };
+  const undo = () => {
+    if (!deleted || busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true); setError("");
+    const back = deleted;
+    void invoke("restore_clip", { id: back.id })
+      .then(() => { setDeleted(null); setClip(back); setNote("Restored"); })
+      .catch(report)
+      .finally(() => { busyRef.current = false; setBusy(false); });
+  };
   const edit = () => act(() => clip?.clip_type === "file" ? invoke("open_clip_file", { id: clip.id }) : invoke("open_from_pad", clip ? { quickCropId: clip.id } : {}));
   const saveAs = () => {
     if (!clip || busyRef.current) return;
@@ -79,12 +101,12 @@ export function CaptureToast() {
       const [clips, count, prefs] = await Promise.all([
         invoke<Clip[]>("get_clips", { filter: { clip_type: "capture", limit: 1, offset: 0 } }),
         invoke<number>("get_pad_unread"), invoke<Preferences>("get_preferences")]);
-      if (active && request === revision) { setClip(clips[0] || null); setUnread(count); setPreferences(prefs); setError(""); }
+      if (active && request === revision) { setClip(clips[0] || null); setUnread(count); setPreferences(prefs); setError(""); setDeleted(null); }
     };
     const resetInteraction = () => { hovered.current = false; focused.current = false; interaction(); };
     const subscriptions = [
       listen<Arrival>("pad-updated", event => {
-        if (event.payload && typeof event.payload === "object") { setArrival(event.payload); setNote(""); setFresh(true); }
+        if (event.payload && typeof event.payload === "object") { setArrival(event.payload); setNote(""); setDeleted(null); setFresh(true); }
         void reload().catch(e => active && report(e));
       }),
       listen("pad-read", () => setUnread(0)),
@@ -102,7 +124,9 @@ export function CaptureToast() {
 
   const hidden = !!preferences?.padPrivacy;
   const pdf = clip?.clip_type === "file";
-  const text = toastText(clip, arrival, unread, !!preferences?.capturePaused);
+  const text = deleted
+    ? { icon: "del" as IconName, title: "Moved to Trash", sub: "Undo brings it back" }
+    : toastText(clip, arrival, unread, !!preferences?.capturePaused);
   const placeholder = <span className="placeholder"><Icon name={pdf ? "doc" : "image"} /><span>{hidden ? "Capture saved" : "No preview"}</span></span>;
   return (
     <main
@@ -113,8 +137,15 @@ export function CaptureToast() {
       onPointerLeave={() => { hovered.current = false; interaction(); }}
       onFocus={() => { focused.current = true; interaction(); }}
       onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) { focused.current = false; interaction(); } }}
-      onKeyDown={e => { if (e.key === "Escape") dismiss(); }}
+      onKeyDown={e => {
+        if (e.key === "Escape") dismiss();
+        else if (e.key === "Delete" && !deleted) { e.preventDefault(); remove(); }
+        else if (e.key.toLowerCase() === "z" && (e.ctrlKey || e.metaKey) && deleted) { e.preventDefault(); undo(); }
+      }}
     >
+      {deleted ? <div className="thumb gone" aria-hidden="true">
+        {!hidden && <ClipThumb clip={deleted} size="md" alt="" fallback={placeholder} />}
+      </div> :
       <button className="thumb" type="button" {...drag} disabled={busy || !clip}
         aria-label={pdf ? "Open the PDF, or drag it into an app" : "Edit the capture, or drag it into an app"}
         title={pdf ? "Click to open · drag into any app" : "Click to edit · drag into any app"}
@@ -122,7 +153,7 @@ export function CaptureToast() {
         {clip && !hidden ? <ClipThumb clip={clip} size="md" alt={pdf ? "Latest PDF capture" : "Latest capture"} fallback={placeholder} /> : placeholder}
         {pdf && !hidden && <span className="tag">PDF</span>}
         {busy && <span className="tag busy" role="status">Working…</span>}
-      </button>
+      </button>}
       <div className="tt">
         <span className="lead"><Icon name={text.icon} /></span>
         <div className="words" {...move} title="Drag to move">
@@ -132,10 +163,14 @@ export function CaptureToast() {
         <button className="ib" type="button" disabled={busy} aria-label="Open Library" title="Open Library" onClick={() => act(() => invoke("open_from_pad"))}><Icon name="library" /></button>
         <button className="ib" type="button" aria-label="Dismiss" title="Dismiss (Escape)" onClick={dismiss}><Icon name="close" /></button>
       </div>
-      <div className="ta">
+      {deleted ? <div className="ta">
+        <button className="btn primary" type="button" disabled={busy} onClick={undo} autoFocus><Icon name="undo" />Undo</button>
+      </div> : <div className="ta">
         <button className="btn" type="button" disabled={busy || !clip} onClick={edit}><Icon name={pdf ? "open" : "edit"} />{pdf ? "Open" : "Edit"}</button>
         <button className="btn" type="button" disabled={busy || !clip} onClick={saveAs}><Icon name="save" />Save as…</button>
-      </div>
+        <button className="btn sq danger" type="button" disabled={busy || !clip} onClick={remove}
+          aria-label={pdf ? "Move the PDF to Trash" : "Move the capture to Trash"} title="Move to Trash (Delete)"><Icon name="del" /></button>
+      </div>}
     </main>
   );
 }

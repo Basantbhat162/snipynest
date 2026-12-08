@@ -193,3 +193,21 @@ test("row text: folded whitespace, a visible match, and Windows-style times and 
   assert.equal(detail({ clip_type: "text", char_count: 1 }), "1 character");
   assert.equal(detail({ clip_type: "file", byte_size: 3 * 1024 * 1024 }), "3.0 MB");
 });
+
+test("dragging a row hands that clip to the native drag once, and a failed drag says why", async () => {
+  let finish;
+  const ui = await harness({ start_native_drag: () => new Promise((resolve) => { finish = resolve; }) });
+  const image = ui.model.clips.getSnapshot().clips[2];
+  void ui.model.drag(image);
+  void ui.model.drag(image);
+  assert.equal(ui.count("start_native_drag"), 1);
+  assert.deepEqual(ui.calls.find((call) => call.name === "start_native_drag").args, { clipIds: ["c"] });
+  finish(true);
+  await tick();
+  const failing = await harness({ start_native_drag: () => Promise.reject(new Error("The clip file is missing")) });
+  await failing.model.drag(failing.model.current());
+  assert.match(failing.model.getSnapshot().notice.text, /missing/);
+  failing.model.closed();
+  await failing.model.drag(failing.model.current());
+  assert.equal(failing.count("start_native_drag"), 1, "no drag without an open popup");
+});

@@ -8,7 +8,43 @@ pub fn is_native_visible(window: &WebviewWindow) -> bool {
     })
 }
 
+/// The caption styles that make Windows draw a title bar.
+const FRAME_STYLES: isize = (WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX) as isize;
+
+/// The style a borderless popup should have: `style` without any caption parts.
+pub fn bare_style(style: isize) -> isize {
+    (style & !FRAME_STYLES) | WS_POPUP as isize
+}
+
+/// Makes a borderless window a plain popup. The window library keeps caption and system-menu
+/// styles on undecorated windows and hides the title bar itself; a tool window with those
+/// styles still shows a small "SnipyNest Capture Pad" title bar with a close button while it
+/// is moved or activated. Without them Windows has no title bar to draw.
+pub fn strip_frame(window: &WebviewWindow) {
+    let Ok(hwnd) = window.hwnd() else { return };
+    unsafe {
+        let h = hwnd.0 as _;
+        let style = GetWindowLongPtrW(h, GWL_STYLE);
+        let bare = bare_style(style);
+        if bare != style {
+            SetWindowLongPtrW(h, GWL_STYLE, bare);
+            SetWindowPos(
+                h,
+                std::ptr::null_mut(),
+                0,
+                0,
+                0,
+                0,
+                SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+            );
+        }
+    }
+}
+
 fn show_quiet(window: &WebviewWindow) {
+    if window.label() == "capture-pad" {
+        strip_frame(window);
+    }
     if let Ok(hwnd) = window.hwnd() {
         unsafe {
             ShowWindow(hwnd.0 as _, SW_SHOWNOACTIVATE);
@@ -111,6 +147,7 @@ pub fn ensure_pad(app: &AppHandle) -> Result<WebviewWindow, String> {
             SetWindowDisplayAffinity(h, WDA_EXCLUDEFROMCAPTURE);
         }
     }
+    strip_frame(&pad);
     reset_pad_position(&pad);
     let position_path = app
         .state::<crate::AppState>()
@@ -388,4 +425,21 @@ pub fn recover_after_resume(app: &AppHandle) {
     }
     super::pad_timer::resumed(app);
     let _ = app.emit("pad-updated", ());
+}
+
+#[cfg(test)]
+mod frame_tests {
+    use super::*;
+
+    #[test]
+    fn a_borderless_popup_keeps_no_caption_styles() {
+        // The style Windows reported for the toast: clip siblings, caption, system menu,
+        // minimise and maximise boxes.
+        let toast = 0x04CB_0000_isize;
+        let bare = bare_style(toast);
+        assert_eq!(bare & (WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_THICKFRAME) as isize, 0);
+        assert_eq!(bare & WS_CLIPSIBLINGS as isize, WS_CLIPSIBLINGS as isize);
+        assert_eq!(bare & WS_POPUP as isize, WS_POPUP as isize);
+        assert_eq!(bare_style(bare), bare);
+    }
 }

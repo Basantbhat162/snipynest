@@ -269,6 +269,7 @@ export function Library() {
     const subscriptions = [
       listen("new-clip", soon),
       listen("history-erased", soon),
+      listen("clips-changed", soon),
       listen<Preferences>("preferences-changed", event => setPreferences(event.payload)),
       listen<{ dropped: boolean; error?: string }>("native-drag-end", event => { if (event.payload.error) report(event.payload.error); }),
       listen<{ message: string }>("capture-error", event => report(event.payload.message)),

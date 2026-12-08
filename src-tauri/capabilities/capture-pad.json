@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "capture-pad",
-  "description": "The Capture toast: shows the latest capture, edits, opens, drags or saves it as a file, and dismisses itself. It cannot delete clips or change settings.",
+  "description": "The Capture toast: shows the latest capture, edits, opens, drags or saves it as a file, moves it to Trash (with Undo), and dismisses itself. It cannot delete clips permanently or change settings.",
   "windows": [
     "capture-pad"
   ],
@@ -16,10 +16,12 @@
     "allow-open-from-pad",
     "allow-perf-enabled",
     "allow-perf-mark",
+    "allow-restore-clip",
     "allow-save-clip-as",
     "allow-set-pad-interacting",
     "allow-set-window-appearance",
     "allow-start-native-drag",
-    "allow-system-accent-color"
+    "allow-system-accent-color",
+    "allow-trash-clip"
   ]
 }

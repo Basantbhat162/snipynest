@@ -58,6 +58,11 @@ html:has(.toast), body:has(.toast), #root:has(.toast) { margin: 0; height: 100%;
 .toast .btn .ic { font-size: 14px; }
 .toast .btn:hover:not(:disabled) { background: var(--hover-fill); }
 .toast .btn:active:not(:disabled) { background: var(--press-fill); }
+.toast .btn.sq { flex: none; width: 30px; padding: 0; }
+.toast .btn.danger:hover:not(:disabled) { color: var(--danger); }
+.toast .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent, #fff); }
+.toast .btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, black); }
+.toast .thumb.gone { cursor: default; opacity: .45; filter: grayscale(1); }
 .toast button:disabled { opacity: .5; }
 
 @media (prefers-reduced-motion: reduce) {
@@ -67,5 +72,6 @@ html:has(.toast), body:has(.toast), #root:has(.toast) { margin: 0; height: 100%;
 @media (forced-colors: active) {
   .toast { border: 1px solid CanvasText; }
   .toast .btn, .toast .tag { border: 1px solid CanvasText; }
+  .toast .btn.primary { forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight; }
   .toast .lead { color: CanvasText; }
 }

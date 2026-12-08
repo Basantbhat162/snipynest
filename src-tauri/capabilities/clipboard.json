@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "clipboard",
-  "description": "The clipboard popup: list, search, paste, pin, delete and clear clips.",
+  "description": "The clipboard popup: list, search, paste, drag out, pin, delete and clear clips.",
   "windows": [
     "clipboard"
   ],
@@ -21,6 +21,7 @@
     "allow-restore-clip",
     "allow-set-capture-paused",
     "allow-set-window-appearance",
+    "allow-start-native-drag",
     "allow-system-accent-color",
     "allow-toggle-clip-pin",
     "allow-trash-clip",

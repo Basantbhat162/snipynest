@@ -74,7 +74,7 @@ for (const [window, entry] of Object.entries(windows)) {
   });
 }
 
-test("the toast and the snip overlay cannot delete history, erase data or change settings", () => {
+test("the toast and the snip overlay cannot delete permanently, erase data or change settings", () => {
   const sensitive = ["erase_all_data", "empty_trash", "delete_clip_permanently", "trash_clip_batch", "update_preferences", "install_browser_control", "paste_quick_clip"];
   for (const window of ["capture-pad", "capture-overlay"]) {
     assert.deepEqual(sensitive.filter((command) => granted(window).has(command)), [], window);
@@ -82,7 +82,7 @@ test("the toast and the snip overlay cannot delete history, erase data or change
 });
 
 test("the clipboard popup cannot delete permanently, erase data, change settings or capture", () => {
-  const sensitive = ["erase_all_data", "empty_trash", "delete_clip_permanently", "update_preferences", "install_browser_control", "capture_screen", "start_native_drag", "save_annotated_image"];
+  const sensitive = ["erase_all_data", "empty_trash", "delete_clip_permanently", "update_preferences", "install_browser_control", "capture_screen", "save_annotated_image"];
   assert.deepEqual(sensitive.filter((command) => granted("clipboard").has(command)), []);
 });
 

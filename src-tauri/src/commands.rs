@@ -125,13 +125,27 @@ pub fn toggle_clip_pin(state: State<'_, AppState>, id: String) -> Result<bool, S
 }
 
 #[tauri::command]
-pub fn trash_clip(state: State<'_, AppState>, id: String) -> Result<(), String> {
-    state.db.move_to_trash(&id).map_err(|e| e.to_string())
+pub fn trash_clip(app: AppHandle, window: tauri::WebviewWindow, state: State<'_, AppState>, id: String) -> Result<(), String> {
+    state.db.move_to_trash(&id).map_err(|e| e.to_string())?;
+    clips_changed_elsewhere(&app, &window);
+    Ok(())
 }
 
 #[tauri::command]
-pub fn restore_clip(state: State<'_, AppState>, id: String) -> Result<(), String> {
-    state.db.restore_from_trash(&id).map_err(|e| e.to_string())
+pub fn restore_clip(app: AppHandle, window: tauri::WebviewWindow, state: State<'_, AppState>, id: String) -> Result<(), String> {
+    state.db.restore_from_trash(&id).map_err(|e| e.to_string())?;
+    clips_changed_elsewhere(&app, &window);
+    Ok(())
+}
+
+/// A clip deleted or restored in one window: the Library and the clipboard popup reload their
+/// lists. The window that made the change has already updated itself, so it is not told.
+fn clips_changed_elsewhere(app: &AppHandle, window: &tauri::WebviewWindow) {
+    for label in [crate::window::library::LABEL, crate::quick_clipboard::LABEL] {
+        if window.label() != label {
+            let _ = app.emit_to(label, "clips-changed", ());
+        }
+    }
 }
 
 #[tauri::command]
@@ -295,6 +309,7 @@ pub async fn save_image_pdf(app: AppHandle, window: WebviewWindow, state: State<
 #[tauri::command]
 pub async fn start_native_drag(
     app: AppHandle,
+    window: WebviewWindow,
     state: State<'_, AppState>,
     clip_ids: Vec<String>,
 ) -> Result<bool, String> {
@@ -334,6 +349,11 @@ pub async fn start_native_drag(
             return Err(error);
         }
     };
+    // A drag out of the clipboard popup closes it as the drag begins, like a paste does, so
+    // the app under it is in view and takes the drop.
+    if window.label() == crate::quick_clipboard::LABEL {
+        let _ = crate::quick_clipboard::dismiss(&app, None);
+    }
     let app_for_drag = app.clone();
     let reset_on_error = busy.clone();
     let (send, receive) = std::sync::mpsc::channel();
