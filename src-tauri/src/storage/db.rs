@@ -787,6 +787,12 @@ impl Database {
     }
 
     pub fn load_preferences(&self) -> Result<crate::preferences::Preferences> {
+        Ok(self.load_preferences_checked()?.preferences)
+    }
+
+    /// Loads the stored settings, repairing any that no longer read. Before a repaired copy can
+    /// replace them, the stored text is kept once as `preferences_backup`.
+    pub fn load_preferences_checked(&self) -> Result<crate::preferences::Loaded> {
         let value: Option<String> = self
             .conn
             .lock()
@@ -796,16 +802,17 @@ impl Database {
                 |row| row.get(0),
             )
             .optional()?;
-        value
-            .map(|json| {
-                let preferences = crate::preferences::Preferences::from_stored_json(&json)
-                    .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
-                preferences.validate().map_err(|e| {
-                    rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::other(e)))
-                })?;
-                Ok(preferences)
-            })
-            .unwrap_or_else(|| Ok(Default::default()))
+        let Some(json) = value else {
+            return Ok(crate::preferences::Loaded { preferences: Default::default(), repaired: Vec::new() });
+        };
+        let loaded = crate::preferences::Preferences::load_stored(&json);
+        if !loaded.repaired.is_empty() {
+            self.conn.lock().execute(
+                "INSERT INTO settings(key, value) VALUES ('preferences_backup', ?1) ON CONFLICT(key) DO NOTHING",
+                params![json],
+            )?;
+        }
+        Ok(loaded)
     }
 
     pub fn save_preferences(&self, preferences: &crate::preferences::Preferences) -> Result<()> {
@@ -822,6 +829,22 @@ impl Database {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn repaired_preferences_keep_the_stored_original_as_a_backup() {
+        let dir=test_directory();
+        let db=Database::new(dir.join("clips.db"),dir.join("blobs")).unwrap();
+        let original=r#"{"snipShortcut":"Page Up","padMode":"sometimes"}"#;
+        db.conn.lock().execute("INSERT INTO settings(key,value) VALUES ('preferences',?1)", [original]).unwrap();
+        let loaded=db.load_preferences_checked().unwrap();
+        assert_eq!(loaded.preferences.snip_shortcut,"Page Up");
+        db.save_preferences(&loaded.preferences).unwrap();
+        // A second repair never replaces the first backup.
+        db.conn.lock().execute("UPDATE settings SET value='{\"padMode\":\"never\"}' WHERE key='preferences'", []).unwrap();
+        db.load_preferences_checked().unwrap();
+        let backup:String=db.conn.lock().query_row("SELECT value FROM settings WHERE key='preferences_backup'",[],|row|row.get(0)).unwrap();
+        assert_eq!(backup,original);
+        drop(db);let _=std::fs::remove_dir_all(dir);
+    }
     #[test]
     fn legacy_preferences_keep_custom_shortcuts_and_paused_capture_when_quick_default_conflicts() {
         let dir=test_directory();

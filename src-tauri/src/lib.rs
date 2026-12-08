@@ -52,6 +52,8 @@ pub struct AppState {
     pub _listener: Arc<RwLock<Option<ClipboardListener>>>,
     pub single_keys: keyboard::Service,
     pub quick_keys: quick_keys::Service,
+    /// Messages from startup (repaired settings, refused keys) shown once in the Library.
+    pub startup_notices: parking_lot::Mutex<Vec<String>>,
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -92,21 +94,27 @@ pub fn run() {
 {error}"
         )),
     };
-    let mut preferences = match db.load_preferences() {
-        Ok(preferences) => {
-            let _ = db.prune_old_trash(i64::from(preferences.trash_retention_days));
-            preferences
+    let mut startup_notices = Vec::new();
+    let mut preferences = match db.load_preferences_checked() {
+        Ok(loaded) => {
+            if !loaded.repaired.is_empty() {
+                // Save the repaired copy now; the stored original is kept as a backup.
+                let _ = db.save_preferences(&loaded.preferences);
+                startup_notices.push(format!(
+                    "Some settings couldn’t be read and were reset: {}. Check them in Settings.",
+                    loaded.repaired.join(", ")
+                ));
+            }
+            let _ = db.prune_old_trash(i64::from(loaded.preferences.trash_retention_days));
+            loaded.preferences
         }
         Err(error) => {
-            eprintln!(
-                "Preferences could not be read; preserving Trash and using defaults: {error}"
-            );
+            // The settings table itself is unreadable: run with defaults but never save over it.
+            eprintln!("Preferences could not be read; using defaults: {error}");
+            startup_notices.push("Settings couldn’t be read, so SnipyNest is using its defaults for now.".into());
             Default::default()
         }
     };
-    if !preferences.single_key_resume {
-        preferences.single_key_enabled = false;
-    }
     let capture_paused = Arc::new(AtomicBool::new(preferences.capture_paused));
     let shared_preferences = Arc::new(RwLock::new(preferences.clone()));
     let preferences_for_worker = shared_preferences.clone();
@@ -313,12 +321,14 @@ pub fn run() {
         }
     })
     .expect("Keyboard service unavailable");
+    // Single keys stay as the person left them. If Windows refuses one now (another app holds
+    // it), the setting is kept and the person is told, instead of it being switched off.
     if let Err(error) = single_keys.apply(
         preferences.single_key_enabled,
         &preferences.single_key_bindings,
     ) {
-        preferences.single_key_enabled = false;
-        eprintln!("Single-key mode is disarmed: {error}");
+        eprintln!("Single keys: {error}");
+        startup_notices.push(format!("Single keys aren’t active: {error}"));
     }
 
     let app_for_quick = app_handle_holder.clone();
@@ -339,6 +349,7 @@ pub fn run() {
     }
     let media_db = db.clone();
     let state = AppState {
+        startup_notices: parking_lot::Mutex::new(startup_notices),
         quick_keys,
         single_keys,
         data_dir,

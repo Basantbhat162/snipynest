@@ -13,6 +13,8 @@ pub struct Preferences {
     pub replace_win_v: bool,
     pub exclude_taskbar: bool,
     pub single_key_enabled: bool,
+    /// No longer used: single keys stay on or off as the person left them. Kept so older
+    /// settings still read.
     pub single_key_resume: bool,
     pub single_key_bindings: Vec<crate::keyboard::Binding>,
     pub pad_mode: String,
@@ -82,11 +84,77 @@ impl Default for Preferences {
         }
     }
 }
+/// Stored settings after loading: what loaded, and the settings that could not be read and
+/// were reset or tidied (empty when everything loaded as saved).
+#[derive(Debug)]
+pub struct Loaded {
+    pub preferences: Preferences,
+    pub repaired: Vec<String>,
+}
+
+/// A person-facing name for a stored setting, for the notice after a repair.
+fn setting_name(key: &str) -> String {
+    match key {
+        "snipShortcut" => "Screen snip shortcut",
+        "historyShortcut" => "Library shortcut",
+        "quickCaptureShortcut" => "Quick monitor capture shortcut",
+        "quickClipboardShortcut" => "Clipboard shortcut",
+        "singleKeyBindings" | "singleKeyEnabled" => "Single keys",
+        "pasteOverrides" => "Paste keys",
+        "terminalImages" => "Terminal images",
+        "ignoredApps" => "Ignored apps",
+        "ignoredTitleWords" => "Ignored window words",
+        "secretAllowedApps" => "Apps allowed to save secrets",
+        "padMode" | "padHideSeconds" => "Capture toast",
+        "trashRetentionDays" => "Keep deleted clips",
+        "soundVolume" => "Sound volume",
+        "libraryLayout" | "panelSide" | "panelWidth" => "Library layout",
+        other => other,
+    }
+    .to_string()
+}
+
 impl Preferences {
-    pub(crate) fn from_stored_json(json: &str) -> Result<Self, serde_json::Error> {
-        let value: serde_json::Value = serde_json::from_str(json)?;
-        let legacy = value.get("quickClipboardShortcut").is_none();
-        let mut preferences: Self = serde_json::from_value(value)?;
+    /// Reads stored settings one by one onto the defaults. A setting that no longer reads (an
+    /// old value, a removed option, one bad list entry) is reset or tidied on its own and
+    /// named in `repaired`; it never costs the other settings.
+    pub fn load_stored(json: &str) -> Loaded {
+        use serde_json::Value;
+        let mut repaired = Vec::new();
+        let stored = match serde_json::from_str::<Value>(json) {
+            Ok(Value::Object(map)) => map,
+            _ => return Loaded { preferences: Self::default(), repaired: vec!["All settings".into()] },
+        };
+        let legacy = !stored.contains_key("quickClipboardShortcut");
+        let Ok(Value::Object(mut merged)) = serde_json::to_value(Self::default()) else {
+            return Loaded { preferences: Self::default(), repaired: vec!["All settings".into()] };
+        };
+        for (key, mut value) in stored {
+            // Settings that no longer exist are dropped quietly.
+            if !merged.contains_key(&key) {
+                continue;
+            }
+            // Lists keep every entry that still reads.
+            if let Value::Array(items) = &mut value {
+                let before = items.len();
+                match key.as_str() {
+                    "singleKeyBindings" => items.retain(|item| serde_json::from_value::<crate::keyboard::Binding>(item.clone()).is_ok()),
+                    "pasteOverrides" => items.retain(|item| serde_json::from_value::<crate::paste::PasteOverride>(item.clone()).is_ok()),
+                    _ => {}
+                }
+                if items.len() != before {
+                    repaired.push(setting_name(&key));
+                }
+            }
+            let previous = merged.insert(key.clone(), value);
+            if serde_json::from_value::<Self>(Value::Object(merged.clone())).is_err() {
+                if let Some(previous) = previous {
+                    merged.insert(key.clone(), previous);
+                }
+                repaired.push(setting_name(&key));
+            }
+        }
+        let mut preferences: Self = serde_json::from_value(Value::Object(merged)).unwrap_or_default();
         if legacy {
             let occupied: Vec<_> = [&preferences.snip_shortcut, &preferences.history_shortcut, &preferences.quick_capture_shortcut]
                 .into_iter().filter_map(|key| crate::clipboard::listener::parse_shortcut(key).ok()).collect();
@@ -97,8 +165,106 @@ impl Preferences {
                 }
             }
         }
-        Ok(preferences)
+        preferences.repair(&mut repaired);
+        if preferences.validate().is_err() {
+            return Loaded { preferences: Self::default(), repaired: vec!["All settings".into()] };
+        }
+        repaired.dedup();
+        Loaded { preferences, repaired }
     }
+
+    /// Brings each setting back inside what `validate` accepts, keeping as much as possible.
+    fn repair(&mut self, repaired: &mut Vec<String>) {
+        let defaults = Self::default();
+        let mut note = |name: &str| {
+            let name = name.to_string();
+            if !repaired.contains(&name) {
+                repaired.push(name);
+            }
+        };
+        if self.sound_volume > 100 {
+            self.sound_volume = 100;
+            note("Sound volume");
+        }
+        if ![0, 3, 5, 8, 15, 30].contains(&self.pad_hide_seconds) {
+            self.pad_hide_seconds = defaults.pad_hide_seconds;
+            note("Capture toast");
+        }
+        if !["arrival", "always", "off"].contains(&self.pad_mode.as_str()) {
+            self.pad_mode = defaults.pad_mode.clone();
+            note("Capture toast");
+        }
+        if !(1..=365).contains(&self.trash_retention_days) {
+            self.trash_retention_days = self.trash_retention_days.clamp(1, 365);
+            note("Keep deleted clips");
+        }
+        if !["panel", "window"].contains(&self.library_layout.as_str()) {
+            self.library_layout = defaults.library_layout.clone();
+            note("Library layout");
+        }
+        if !["right", "left"].contains(&self.panel_side.as_str()) {
+            self.panel_side = defaults.panel_side.clone();
+            note("Library layout");
+        }
+        let (min, max) = (crate::window::panel::MIN_WIDTH, crate::window::panel::MAX_WIDTH);
+        if !(min..=max).contains(&self.panel_width) {
+            self.panel_width = self.panel_width.clamp(min, max);
+            note("Library layout");
+        }
+        for (name, list) in [
+            ("Ignored apps", &mut self.ignored_apps),
+            ("Ignored window words", &mut self.ignored_title_words),
+            ("Apps allowed to save secrets", &mut self.secret_allowed_apps),
+        ] {
+            if crate::privacy::validate_list(name, list).is_err() {
+                list.retain(|entry| !entry.trim().is_empty() && entry.chars().count() <= 100);
+                list.truncate(100);
+                note(name);
+            }
+        }
+        if crate::paste::validate_overrides(&self.paste_overrides).is_err() {
+            self.paste_overrides.retain(|entry| !entry.app.trim().is_empty() && entry.app.chars().count() <= 100);
+            self.paste_overrides.truncate(50);
+            note("Paste keys");
+        }
+        // Global shortcuts: an unreadable or duplicate one goes back to its default, or the
+        // first spare alternative.
+        use crate::clipboard::listener::parse_shortcut;
+        let mut taken: Vec<(u32, u32)> = Vec::new();
+        let slots: [(&str, &mut String, &[&str]); 4] = [
+            ("Screen snip shortcut", &mut self.snip_shortcut, &["Ctrl+Shift+S", "Ctrl+Alt+Shift+S"]),
+            ("Library shortcut", &mut self.history_shortcut, &["Ctrl+Shift+V", "Ctrl+Alt+H"]),
+            ("Quick monitor capture shortcut", &mut self.quick_capture_shortcut, &["Ctrl+Alt+S", "Ctrl+Alt+Shift+M"]),
+            ("Clipboard shortcut", &mut self.quick_clipboard_shortcut, &["Ctrl+Alt+V", "Alt+Shift+C", "Ctrl+Alt+H", "Alt+Shift+Q"]),
+        ];
+        for (name, value, fallbacks) in slots {
+            match parse_shortcut(value) {
+                Ok(keys) if !taken.contains(&keys) => taken.push(keys),
+                _ => {
+                    if let Some((spelling, keys)) = fallbacks.iter().filter_map(|f| parse_shortcut(f).ok().map(|k| (*f, k))).find(|(_, k)| !taken.contains(k)) {
+                        *value = spelling.to_string();
+                        taken.push(keys);
+                    }
+                    note(name);
+                }
+            }
+        }
+        // Single keys: keep each key once, never one a global shortcut already uses alone.
+        let before = self.single_key_bindings.len();
+        let mut seen = std::collections::HashSet::new();
+        self.single_key_bindings.retain(|binding| match crate::keyboard::key_code(&binding.key) {
+            Ok(code) => !taken.iter().any(|keys| bare(*keys) == Some(code)) && seen.insert(code),
+            Err(_) => false,
+        });
+        self.single_key_bindings.truncate(6);
+        if self.single_key_bindings.len() != before {
+            note("Single keys");
+        }
+        if self.single_key_enabled && self.single_key_bindings.is_empty() {
+            self.single_key_enabled = false;
+        }
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         crate::keyboard::validate(&self.single_key_bindings)?;
         if self.single_key_enabled && self.single_key_bindings.is_empty() {
@@ -143,8 +309,22 @@ impl Preferences {
             }
             parsed.push((label, keys));
         }
+        // A key used alone by a global shortcut can't also be a single key: Windows gives each
+        // key to one owner, and the second registration fails.
+        for binding in &self.single_key_bindings {
+            let code = crate::keyboard::key_code(&binding.key)?;
+            if let Some((label, _)) = parsed.iter().find(|(_, keys)| bare(*keys) == Some(code)) {
+                return Err(format!("{} is the {label} shortcut and a single key. Use it for one of them.", crate::keyboard::display_name(&binding.key)));
+            }
+        }
         Ok(())
     }
+}
+
+/// The key of a shortcut pressed alone (no Ctrl, Shift or Alt), as a Windows key code.
+fn bare((modifiers, key): (u32, u32)) -> Option<u32> {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{MOD_ALT, MOD_CONTROL, MOD_SHIFT};
+    (modifiers & (MOD_ALT | MOD_CONTROL | MOD_SHIFT) == 0).then_some(key)
 }
 
 /// Changes only OmniCopy's own per-user Run value, after explicit user opt-in.
@@ -222,6 +402,51 @@ pub fn set_start_at_login(enabled: bool) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn one_unreadable_setting_never_resets_the_others() {
+        // 2.0.0 lost every setting when a single stored value no longer read.
+        let loaded = Preferences::load_stored(r#"{"snipShortcut":"Page Up","historyShortcut":"Home","padMode":"sometimes","terminalImages":"carrier-pigeon","ignoredApps":["KeePass.exe",""],"panelWidth":9000,"captureSound":false,"retiredOption":1}"#);
+        let p = &loaded.preferences;
+        assert_eq!((p.snip_shortcut.as_str(), p.history_shortcut.as_str()), ("Page Up", "Home"));
+        assert!(!p.capture_sound);
+        assert_eq!(p.ignored_apps, vec!["KeePass.exe".to_string()]);
+        assert_eq!(p.pad_mode, "arrival");
+        assert_eq!(p.terminal_images, crate::paste::TerminalImages::AltV);
+        assert_eq!(p.panel_width, crate::window::panel::MAX_WIDTH);
+        for name in ["Capture toast", "Terminal images", "Ignored apps", "Library layout"] {
+            assert!(loaded.repaired.iter().any(|r| r == name), "{name} missing from {:?}", loaded.repaired);
+        }
+        assert!(p.validate().is_ok());
+    }
+    #[test]
+    fn single_keys_survive_except_unreadable_or_shared_ones() {
+        let loaded = Preferences::load_stored(r#"{"snipShortcut":"Page Up","singleKeyEnabled":true,"singleKeyResume":false,"singleKeyBindings":[{"key":"PageUp","action":"snip"},{"key":"F8","action":"teleport"},{"key":"Home","action":"history"}]}"#);
+        let p = &loaded.preferences;
+        // Page Up is the snip shortcut, so it can't also be a single key; the unknown action goes.
+        assert_eq!(p.single_key_bindings, vec![crate::keyboard::Binding { key: "Home".into(), action: crate::keyboard::Action::History }]);
+        assert!(p.single_key_enabled, "single keys stay on as the person left them");
+        assert!(loaded.repaired.iter().any(|r| r == "Single keys"));
+    }
+    #[test]
+    fn a_key_cannot_be_both_a_shortcut_and_a_single_key() {
+        let preferences = Preferences {
+            history_shortcut: "Home".into(),
+            single_key_bindings: vec![crate::keyboard::Binding { key: "Home".into(), action: crate::keyboard::Action::Snip }],
+            ..Preferences::default()
+        };
+        let error = preferences.validate().unwrap_err();
+        assert!(error.contains("Home") && error.contains("History"), "{error}");
+        // A shortcut with Ctrl is a different key for Windows.
+        let preferences = Preferences { history_shortcut: "Ctrl+Home".into(), ..preferences };
+        assert!(preferences.validate().is_ok());
+    }
+    #[test]
+    fn unreadable_text_falls_back_to_defaults_and_says_so() {
+        let loaded = Preferences::load_stored("{not json");
+        assert_eq!(loaded.preferences, Preferences::default());
+        assert_eq!(loaded.repaired, vec!["All settings".to_string()]);
+        assert!(Preferences::load_stored(&serde_json::to_string(&Preferences::default()).unwrap()).repaired.is_empty());
+    }
     #[test]
     fn old_preferences_receive_quick_capture_default() {
         let preferences: Preferences = serde_json::from_str("{}").unwrap();

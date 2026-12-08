@@ -498,11 +498,10 @@ fn restore_single_keys(
         .apply(current.single_key_enabled, &current.single_key_bindings)
         .is_err()
     {
-        // A failed rollback must not leave newly assigned keys silently reserved.
+        // A failed rollback must not leave newly assigned keys silently reserved. The saved
+        // setting stays as the person chose it; the next start or Save tries again.
         let _ = state.single_keys.apply(false, &[]);
-        current.single_key_enabled = false;
-        let _ = state.db.save_preferences(current);
-        let _ = app.emit("preferences-changed", &*current);
+        let _ = (app, current);
     }
 }
 fn update_preferences_inner(
@@ -551,11 +550,6 @@ fn update_preferences_core(
             preferences.single_key_enabled,
             &preferences.single_key_bindings,
         ) {
-            if !state.single_keys.is_armed() && current.single_key_enabled {
-                current.single_key_enabled = false;
-                let _ = state.db.save_preferences(&current);
-                let _ = app.emit("preferences-changed", &*current);
-            }
             if bindings_changed {
                 if let Some(listener) = state._listener.read().as_ref() {
                     let _ = listener.update_shortcuts(
@@ -733,6 +727,9 @@ pub fn get_interaction_status(state: State<'_, AppState>) -> bool {
 
 #[tauri::command]
 pub fn get_shortcut_error(state: State<'_, AppState>) -> Option<String> {
+    // Startup messages are shown once.
+    let notices: Vec<String> = std::mem::take(&mut *state.startup_notices.lock());
+    if !notices.is_empty() { return Some(notices.join(" ")); }
     if let Some(error)=state.quick_keys.error.lock().clone(){return Some(error);}
     state
         ._listener

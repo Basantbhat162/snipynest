@@ -53,6 +53,18 @@ pub fn key_code(key: &str) -> Result<u32, String> {
         }
     })
 }
+/// How a single key is written for people: "Page Up", not "PageUp".
+pub fn display_name(key: &str) -> String {
+    match key {
+        "PageUp" => "Page Up",
+        "PageDown" => "Page Down",
+        "PrintScreen" => "Print Screen",
+        "ContextMenu" => "Menu",
+        "Backquote" => "the key beside 1",
+        other => other,
+    }
+    .to_string()
+}
 pub fn validate(bindings: &[Binding]) -> Result<(), String> {
     if bindings.len() > 6 {
         return Err("Assign at most six capture keys".into());
@@ -257,12 +269,11 @@ pub async fn finish_key_recording(app: tauri::AppHandle, token: String) -> Resul
     use tauri::{Emitter, Manager};
     tauri::async_runtime::spawn_blocking(move||{
         let state=app.state::<crate::AppState>();
-        let mut prefs=state.preferences.write();
+        let prefs=state.preferences.write();
         if let Err(error)=state.single_keys.finish_recording(&token,prefs.single_key_enabled,&prefs.single_key_bindings) {
-            prefs.single_key_enabled=false;
-            let _=state.db.save_preferences(&prefs);
+            // Keep the saved choice; Save settings or the next start registers the keys again.
             let _=app.emit("preferences-changed",&*prefs);
-            return Err(format!("Could not restore keys after recording: {error}. Single-key mode is off; enable and save it again."));
+            return Err(format!("Could not restore keys after recording: {error}. Save settings to try again."));
         }
         Ok(())
     }).await.map_err(|e|e.to_string())?
