@@ -8,12 +8,12 @@ One Rust process (`omnicopy.exe`, legacy name kept on purpose) owns everything. 
 
 | WebView label | Created | React root (`src/main.tsx`) | Purpose |
 | --- | --- | --- | --- |
-| `main` | `tauri.conf.json`, hidden | `MainWorkspace` → `App` | Sidebar history, settings, Annotator (inline/window/fullscreen). |
+| `main` | `tauri.conf.json`, hidden | `MainWorkspace` → `Library` | The Library: a normal decorated window with sections, the clip list or grid, a preview pane, Settings, and the Annotator (inline/window/fullscreen). Placement and saved bounds in `window/library.rs` (ADR 0027). |
 | `clipboard` | `tauri.conf.json`, hidden, loads `clipboard.html` | `src/clipboard/main.tsx` → `ClipboardPopup` | The clipboard popup (Quick Clipboard). Stays loaded while hidden; Rust moves it to the text cursor and shows it (ADR 0026). |
 | `capture-overlay` | `tauri.conf.json`, hidden | `RegionCapture` → `AnnotatorModal` (`regionCapture`) | Screen snip over the whole virtual desktop. |
 | `capture-pad` | `window::ensure_pad`, lazily | `CapturePad` | Latest image/PDF thumbnail, unread badge, Quick edit, history, dismiss. Excluded from capture via display affinity. |
 
-The window label, not the URL, selects the React surface in `index.html`; the clipboard popup has its own page. Utility windows are tool windows (no taskbar button), always on top, with DWM transitions disabled (`window/motion.rs`).
+The window label, not the URL, selects the React surface in `index.html`; the clipboard popup has its own page. The Library is a normal window with a taskbar button. Utility windows are tool windows (no taskbar button), always on top, with DWM transitions disabled (`window/motion.rs`).
 
 ## Startup (`src-tauri/src/lib.rs::run`)
 
@@ -44,8 +44,8 @@ The window label, not the URL, selects the React surface in `index.html`; the cl
 | Source | ID / key | Default | Action |
 | --- | --- | --- | --- |
 | Listener | 1 | Ctrl+Shift+S | Screen snip (`region_capture::start`) |
-| Listener | 2 | Ctrl+Shift+V | Toggle Sidebar |
-| Listener | 3 | Alt+Shift+V | Fallback Sidebar toggle (only if not reassigned) |
+| Listener | 2 | Ctrl+Shift+V | Show the Library, or hide it when it is in front |
+| Listener | 3 | Alt+Shift+V | Fallback Library toggle (only if not reassigned) |
 | Listener | 4 | Ctrl+Alt+S | Quick monitor capture (`screen_capture::capture_monitor`) |
 | Quick keys | 801 | Ctrl+Alt+V | Toggle Quick Clipboard |
 | Quick keys | hook | Win+V (opt-in) | Toggle Quick Clipboard |
@@ -58,8 +58,8 @@ Shortcut syntax is `Ctrl|Alt|Shift + one letter or digit` and must include Ctrl 
 
 | Module | Responsibility |
 | --- | --- |
-| `lib.rs` | Startup wiring, ingestion worker, text classification (link/code/text), tray, window-event policy (Peek Mode blur hide, close handling), IPC registration. |
-| `commands.rs` | Most IPC commands: history queries, pin/Trash/restore/delete, copy, batch Trash/Undo, editor save/PDF, native drag, export, preferences update with rollback, Sidebar show/hide/pin. |
+| `lib.rs` | Startup wiring, ingestion worker, text classification (link/code/text), tray, window-event policy (close hides the Library), IPC registration. |
+| `commands.rs` | Most IPC commands: history queries, pin/Trash/restore/delete, copy, batch Trash/Undo, editor save/PDF, native drag, export, preferences update with rollback, Library hide and count (`hide_library`, `count_clips`). |
 | `clipboard/` | `listener` (window, hotkeys, recovery), `win32` (read priority: Companion PDF → document text (non-blank text when a `Csv`/`Biff`/`XML Spreadsheet`/`Rich Text Format` marker is present, so Excel and OneNote copies stay text) → PNG → DIB → Unicode text; writers for text, PNG+DIBV5+DIB, CF_HDROP; exclusion markers; own-write marker), `arrival` (sequence gate, restored-image feedback suppression), `dib` (packed DIB decode), `classify` (link / code / text decision from several independent signals), `pdf` (Chromium custom-format bridge validation). |
 | `storage/` | `migrations` (ordered `user_version` schema steps with pre-upgrade backup, ADR 0018), `db` (inserts with dedup and image aliases, queries, Trash, stats, preferences; `search_condition` is the one search rule for history, Quick Clipboard and "Trash all matching", using the trigram index `clips_search` for 3+ characters), `blob` (content-addressed normalized RGBA PNG, PDFs, cached 160/768px previews, decode limits), `batch` (snapshot Trash/Undo tokens), `selection` (full text for Copy text), `quick` (Quick Clipboard metadata query), `model` (Clip, ClipFilter, StorageStats). |
 | `drag_drop/` | `stager` (independent copies under `drops/<session>`, export to folder), `native` (hand-written OLE `IDataObject`/`IDropSource`, folder picker). |
@@ -81,8 +81,8 @@ Shortcut syntax is `Ctrl|Alt|Shift + one letter or digit` and must include Ctrl 
 ## Frontend (`src`)
 
 - `main.tsx` chooses the surface by window label. `extension/theme.js` is shared by desktop and Companion.
-- `components/MainWorkspace.tsx` switches between `App` (Sidebar) and `QuickClipboard` on `quick-clipboard-changed`; App is kept mounted but suspended.
-- `App.tsx` owns history state (`lib/history.ts` controller, 100 per page, newest request wins), selection (`lib/selection.ts`), reveal-in-history, notices, dialogs, batch Trash, drag, export, settings (`HousekeepingModal` with General, Capture, Shortcuts and Storage pages, `KeyboardSettings`, `ThemeChoice`; `lib/shortcuts.ts` mirrors the native shortcut parser for checks while typing).
+- `components/MainWorkspace.tsx` renders `library/Library.tsx`.
+- `library/Library.tsx` owns the Library: sections, header count (`count_clips`), search, an endless virtual list or grid (`lib/history.ts` controller, 100 rows per load, bounded refresh; `@tanstack/react-virtual`), selection (`lib/selection.ts`), reveal-in-Library, the preview pane, notices, dialogs, batch Trash with Undo, drag and export. `library/model.ts` holds the pure parts (section counts, day groups, list and grid items, the `libraryKey` key map). `library/Settings.tsx` draws the Settings pages (General, Clipboard, Privacy, Capture, Shortcuts, Storage, About) with `KeyboardSettings`, `PasteSettings` and `ThemeChoice`; `lib/shortcuts.ts` mirrors the native shortcut parser for checks while typing. `lib/clipText.ts` holds clip text helpers and icon code points shared with the popup.
 - `AnnotatorModal.tsx` is the single editor implementation: existing images, Pad Quick edit (`quickCrop`) and Screen snip (`regionCapture`, compact `RegionToolbar`). It owns state, gestures, keyboard and export. Its hook-free parts are in `components/annotator/`: `model` (tools, palette, hints), `AnnotatorHeader`, `ToolOptions`, `CropOverlay`, `CropActions`, `EditorFooter`/`EditorFeedback` and `Dialogs`. Model in `annotation/document.ts` (baseline + bounded undo, in-place `edit` records for the Select tool per ADR 0020, off-thread PNG encoding), hit testing in `annotation/hit-test.ts`, remembered colour and stroke in `annotation/markup-style.ts`, display-scale handling in `lib/pixelRatio.ts`, the Screen snip magnifier in `annotator/Loupe.tsx`, crop math in `annotation/crop.ts`, geometry, drafts (IndexedDB, 64 MiB, 7 days) and region toolbar layout.
 - `lib/quickClipboard.ts` serializes Quick Clipboard queries (40 per page, 200 cap); `clipboard/model.ts` holds the popup's state, actions and key map, and `clipboard/Popup.tsx` draws it; `lib/dragGesture.ts` and `useNativeDrag.ts` separate click from native drag; `media.ts` builds `snipy:` image URLs, rendered by `components/ClipThumb.tsx`.
 - Styling: `src/styles/tokens.css` holds every colour, radius, elevation and motion token; `App.css` defines the shared Windows 11 control classes; each surface has its own sheet. `extension/popup.css` mirrors the tokens for the Companion (ADR 0019, checked by `tests/contrast.test.mjs`).

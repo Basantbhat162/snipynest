@@ -8,6 +8,17 @@ use uuid::Uuid;
 use super::blob::BlobStore;
 use super::model::{Clip, ClipFilter, ClipType, StorageStats};
 
+/// Library kinds: one stored type, "capture" for images and PDFs, or "words" for text and
+/// code together (the Library's Text view).
+pub(crate) fn valid_kind(kind: &str) -> bool {
+    matches!(kind, "text" | "image" | "link" | "code" | "file" | "capture" | "words")
+}
+
+/// The SQL test for a kind bound at parameter `n`; a NULL kind matches everything.
+pub(crate) fn kind_condition(n: usize) -> String {
+    format!("(?{n} IS NULL OR clip_type = ?{n} OR (?{n} = 'capture' AND clip_type IN ('image','file')) OR (?{n} = 'words' AND clip_type IN ('text','code')))")
+}
+
 /// SQL condition: the text bound to `?param` occurs in any of `columns`, literally and
 /// ignoring case. Queries of three or more characters use the trigram index (Unicode case
 /// folding, no scan of clip text); shorter ones, which a trigram cannot match, scan with
@@ -406,9 +417,7 @@ impl Database {
         let offset = filter.offset.unwrap_or(0);
 
         let clip_type = filter.clip_type.as_deref().filter(|t| *t != "all");
-        if clip_type
-            .is_some_and(|t| !matches!(t, "text" | "image" | "link" | "code" | "file" | "capture"))
-        {
+        if clip_type.is_some_and(|t| !valid_kind(t)) {
             return Err(rusqlite::Error::InvalidQuery);
         }
         let search = filter
@@ -422,10 +431,11 @@ impl Database {
                     dimensions, source_app, source_title, created_at, is_pinned,
                     is_deleted, deleted_at, thumbnail
              FROM clips WHERE is_deleted = ?1
-                AND (?2 IS NULL OR clip_type = ?2 OR (?2 = 'capture' AND clip_type IN ('image','file')))
+                AND {kind}
                 AND (?3 = 0 OR is_pinned = 1)
                 AND (?4 IS NULL OR {search})
              ORDER BY {order} LIMIT ?5 OFFSET ?6",
+            kind = kind_condition(2),
             search = search_condition(4, &["text_content", "source_app", "source_title"]),
         );
 
@@ -484,6 +494,26 @@ impl Database {
         }
 
         Ok(clips)
+    }
+
+    /// How many clips match a filter, without loading them: the Library's header count.
+    pub fn count_clips(&self, filter: &ClipFilter) -> Result<usize> {
+        let conn = self.conn.lock();
+        let clip_type = filter.clip_type.as_deref().filter(|t| *t != "all");
+        if clip_type.is_some_and(|t| !valid_kind(t)) {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+        let search = filter.search.as_deref().map(str::trim).filter(|s| !s.is_empty());
+        conn.query_row(
+            &format!(
+                "SELECT COUNT(*) FROM clips WHERE is_deleted = ?1 AND {kind}
+                    AND (?3 = 0 OR is_pinned = 1) AND (?4 IS NULL OR {search})",
+                kind = kind_condition(2),
+                search = search_condition(4, &["text_content", "source_app", "source_title"]),
+            ),
+            params![filter.trash_only.unwrap_or(false), clip_type, filter.pinned_only.unwrap_or(false), search],
+            |row| row.get(0),
+        )
     }
 
     /// Position in the unfiltered History order, without loading preceding payloads.
@@ -726,9 +756,10 @@ impl Database {
         let conn = self.conn.lock();
 
         // One pass. Text counts text, links and code; images and PDFs are counted separately.
-        let (total_clips, text_clips, image_clips, file_clips, pinned_clips, trash_clips, total_bytes) = conn.query_row(
+        let (total_clips, text_clips, link_clips, image_clips, file_clips, pinned_clips, trash_clips, total_bytes) = conn.query_row(
             "SELECT COALESCE(SUM(is_deleted = 0), 0),
                     COALESCE(SUM(is_deleted = 0 AND clip_type NOT IN ('image', 'file')), 0),
+                    COALESCE(SUM(is_deleted = 0 AND clip_type = 'link'), 0),
                     COALESCE(SUM(is_deleted = 0 AND clip_type = 'image'), 0),
                     COALESCE(SUM(is_deleted = 0 AND clip_type = 'file'), 0),
                     COALESCE(SUM(is_deleted = 0 AND is_pinned = 1), 0),
@@ -736,12 +767,13 @@ impl Database {
                     COALESCE(SUM(byte_size), 0)
              FROM clips",
             [],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?)),
         )?;
 
         Ok(StorageStats {
             total_clips,
             text_clips,
+            link_clips,
             image_clips,
             file_clips,
             pinned_clips,
@@ -1212,6 +1244,46 @@ mod tests {
         db.insert_pdf(b"%PDF-1.4\nsynthetic\n%%EOF\n", None, None, None).unwrap();
         let stats = db.get_stats().unwrap();
         assert_eq!((stats.total_clips, stats.text_clips, stats.image_clips, stats.file_clips), (3, 2, 0, 1));
+        drop(db);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn library_views_count_and_list_the_same_clips() {
+        let root = test_directory();
+        let db = Database::new(&root.join("test.db"), &root.join("blobs")).unwrap();
+        db.insert_text("plain words", ClipType::Text, None, None).unwrap();
+        let code = db.insert_text("let x = 1;", ClipType::Code, None, None).unwrap();
+        db.insert_text("https://example.com", ClipType::Link, None, None).unwrap();
+        let gone = db.insert_text("old words", ClipType::Text, None, None).unwrap();
+        db.toggle_pin(&code.id).unwrap();
+        db.move_to_trash(&gone.id).unwrap();
+        let filter = |kind: Option<&str>, search: Option<&str>, pinned: bool, trash: bool| ClipFilter {
+            clip_type: kind.map(str::to_string),
+            search: search.map(str::to_string),
+            pinned_only: Some(pinned),
+            trash_only: Some(trash),
+            ..Default::default()
+        };
+        for (f, expected) in [
+            (filter(None, None, false, false), 3),
+            (filter(Some("words"), None, false, false), 2),
+            (filter(Some("link"), None, false, false), 1),
+            (filter(None, None, true, false), 1),
+            (filter(None, None, false, true), 1),
+            (filter(Some("words"), Some("words"), false, false), 1),
+        ] {
+            assert_eq!(db.count_clips(&f).unwrap(), expected, "{f:?}");
+            assert_eq!(db.query_clips(&f).unwrap().len(), expected, "{f:?}");
+        }
+        let text_view = db.query_clips(&filter(Some("words"), None, false, false)).unwrap();
+        assert!(text_view.iter().all(|clip| matches!(clip.clip_type, ClipType::Text | ClipType::Code)));
+        assert!(db.count_clips(&filter(Some("everything"), None, false, false)).is_err());
+        let stats = db.get_stats().unwrap();
+        assert_eq!((stats.text_clips, stats.link_clips), (3, 1));
+        // "Move all that match to Trash" in the Text view takes text and code, not links.
+        let batch = db.prepare_batch(Some(filter(Some("words"), None, false, false)), vec![], true).unwrap();
+        assert_eq!(batch.count, 2);
         drop(db);
         let _ = std::fs::remove_dir_all(root);
     }

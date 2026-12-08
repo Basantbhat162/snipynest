@@ -6,7 +6,6 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::clipboard::win32::{set_clipboard_image, set_clipboard_text};
 use crate::storage::{Clip, ClipFilter, ClipType, StorageStats};
-use crate::window::get_active_monitor_sidebar_bounds;
 use crate::AppState;
 
 pub fn hide_history_window(window: &WebviewWindow) -> Result<(), String> {
@@ -49,6 +48,15 @@ pub async fn trash_clip_batch(state: State<'_, AppState>, token: String) -> Resu
 pub async fn undo_clip_batch(state: State<'_, AppState>, token: String) -> Result<usize, String> {
     let db = state.db.clone();
     tauri::async_runtime::spawn_blocking(move || db.undo_batch(&token).map_err(|e| e.to_string()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// The Library's header count for the current view and search.
+#[tauri::command]
+pub async fn count_clips(state: State<'_, AppState>, filter: ClipFilter) -> Result<usize, String> {
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || db.count_clips(&filter).map_err(|e| e.to_string()))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -428,13 +436,10 @@ pub async fn export_clips_with_picker(
     }
 }
 
+/// The Library's own Escape and its "hide" action. Closing with X goes through CloseRequested.
 #[tauri::command]
-pub fn hide_sidebar(app: AppHandle) -> Result<(), String> {
-    if let Some(window) = app.get_webview_window("main") {
-        hide_history_window(&window)?;
-        crate::window::history_closed(&app);
-    }
-    Ok(())
+pub fn hide_library(app: AppHandle) -> Result<(), String> {
+    crate::window::library::hide(&app)
 }
 
 #[tauri::command]
@@ -696,62 +701,8 @@ pub fn open_clip_link(app: AppHandle, state: State<'_, AppState>, id: String) ->
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
-pub fn toggle_sidebar(app: AppHandle) -> Result<(), String> {
-    if let Some(window) = app.get_webview_window("main") {
-        toggle_window_visibility(&window);
-    }
-    Ok(())
-}
-
 pub fn toggle_window_visibility(window: &WebviewWindow) {
-    // The History shortcut replaces an open clipboard popup.
-    let _ = crate::quick_clipboard::dismiss(window.app_handle(), None);
-    if window
-        .state::<AppState>()
-        .editor_expanded
-        .load(Ordering::Relaxed)
-    {
-        let _ = window.show();
-        let _ = window.set_focus();
-        return;
-    }
-    let is_minimized = window.is_minimized().unwrap_or(false);
-    let is_visible = window.is_visible().unwrap_or(false);
-
-    if is_visible && !is_minimized {
-        let _ = hide_history_window(window);
-        crate::window::history_closed(window.app_handle());
-    } else {
-        let _ = crate::window::hide_pad_native(window.app_handle());
-        reposition_sidebar_to_active_display(window);
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
-}
-
-#[tauri::command]
-pub fn set_sidebar_pinned(state: State<'_, AppState>, pinned: bool) -> Result<(), String> {
-    state.is_pinned.store(pinned, Ordering::Relaxed);
-    Ok(())
-}
-
-#[tauri::command]
-pub fn get_sidebar_pinned(state: State<'_, AppState>) -> Result<bool, String> {
-    Ok(state.is_pinned.load(Ordering::Relaxed))
-}
-
-pub fn reposition_sidebar_to_active_display(window: &WebviewWindow) {
-    let bounds = get_active_monitor_sidebar_bounds(380);
-    let _ = window.set_position(tauri::Position::Physical(tauri::PhysicalPosition {
-        x: bounds.x,
-        y: bounds.y,
-    }));
-    let _ = window.set_size(tauri::Size::Physical(tauri::PhysicalSize {
-        width: bounds.width as u32,
-        height: bounds.height as u32,
-    }));
+    crate::window::library::toggle(window.app_handle());
 }
 
 #[tauri::command]

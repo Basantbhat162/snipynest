@@ -64,7 +64,9 @@ pub struct ClipFilter {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StorageStats {
     pub total_clips: usize,
+    /// Text, code and links.
     pub text_clips: usize,
+    pub link_clips: usize,
     pub image_clips: usize,
     /// Saved webpage PDFs.
     pub file_clips: usize,

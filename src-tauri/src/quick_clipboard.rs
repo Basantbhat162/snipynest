@@ -152,10 +152,7 @@ pub fn open_quick_workspace(app:tauri::AppHandle,window:tauri::WebviewWindow,id:
             .ok_or("The image is no longer available")?)
     }else{None};
     dismiss(&app,Some(&id))?;
-    let main=app.get_webview_window("main").ok_or("The main window is unavailable")?;
-    if !app.state::<AppState>().editor_expanded.load(Ordering::Relaxed){crate::commands::reposition_sidebar_to_active_display(&main);}
-    let _=main.unminimize();
-    main.show().map_err(|e|e.to_string())?;main.set_focus().map_err(|e|e.to_string())?;
+    crate::window::library::show(&app)?;
     match (action.as_str(),edit,clip_id) {
         ("edit",Some(clip),_)=>{let _=app.emit_to("main","quick-crop-request",clip);}
         ("settings",..)=>{let _=app.emit_to("main","open-settings",());}

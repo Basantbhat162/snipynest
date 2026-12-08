@@ -8,12 +8,12 @@ The ubiquitous language for Copy Tool (SnipyNest), establishing precise definiti
 An individual captured item (text, image, link, or file reference) along with its associated metadata, timestamp, source application, and hash.
 _Avoid_: Snippet, clipboard item, record, entry
 
-**Sidebar**:
-The vertical desktop surface housing Clip history, categorization, search, and action triggers.
-_Avoid_: Flyout, drawer, popup, floating window
+**Library**:
+The main window: a normal, resizable window for finding, sorting and editing Clips, with sections (Recent, Pinned, Images, Text, Links, Files, Trash), search, a list or grid, a preview pane and Settings. It replaced the Sidebar in 2.0.
+_Avoid_: Sidebar, history panel, dashboard
 
 **Window material**:
-The backdrop behind the Sidebar: Mica (the Windows 11 blurred, tinted wallpaper) where supported, otherwise solid.
+The backdrop behind a window: Mica (the Windows 11 blurred, tinted wallpaper) where supported, otherwise solid.
 _Avoid_: Glass, blur, transparency
 
 **Ignore rule**:
@@ -35,14 +35,6 @@ _Avoid_: Brand colour, theme colour
 **Design tokens**:
 The named colour, shape, spacing, elevation and motion values in `src/styles/tokens.css` that every surface uses.
 _Avoid_: Variables, theme constants
-
-**Peek Mode**:
-Window state where the Sidebar automatically dismisses when user focuses another application or clicks outside.
-_Avoid_: Auto-hide, dismissible mode, ephemeral mode
-
-**Pinned Mode**:
-Window state where the Sidebar stays visible and anchored across external clicks and focus shifts.
-_Avoid_: Always-on-top, sticky mode, persistent window
 
 **Blob Store**:
 The content-addressable local filesystem storage holding binary image payloads indexed by their SHA-256 hash.
@@ -85,7 +77,7 @@ The soft-delete quarantine area retaining removed Clips for a configurable recov
 _Avoid_: Recycle bin, deleted items, archive
 
 **Capture Pad**:
-The movable utility surface showing the latest capture and unread count. Click its image for Quick edit or its PDF for the default PDF app; the history control opens Sidebar. Drag the thumbnail to share, or the top edge to reposition. It follows the cursor monitor sampled when a capture reaches the clipboard, preserving manual placement on that monitor. It can dock beside the taskbar but is not an embedded taskbar widget.
+The movable utility surface showing the latest capture and unread count. Click its image for Quick edit or its PDF for the default PDF app; the Library control opens the Library. Drag the thumbnail to share, or the top edge to reposition. It follows the cursor monitor sampled when a capture reaches the clipboard, preserving manual placement on that monitor. It can dock beside the taskbar but is not an embedded taskbar widget.
 
 In 1.6.0 it shows the latest image or PDF capture. Images have a Quick crop button; PDFs drag as files.
 
@@ -115,7 +107,7 @@ An opt-in Windows hotkey reservation for selected spare keys. Each assigned bare
 The optional Companion Native Messaging connection to a per-user local helper. It routes capture actions to the focused, ready browser session using bounded Windows control messages; captured content continues through the clipboard bridge.
 
 **Quick Clipboard**:
-The clipboard popup: a small window, opened by a shortcut at the text cursor, for finding a Clip and pasting it into the app where the user was working. It has its own window and stays loaded while hidden. The detailed Sidebar remains the full workspace.
+The clipboard popup: a small window, opened by a shortcut at the text cursor, for finding a Clip and pasting it into the app where the user was working. It has its own window and stays loaded while hidden. The Library remains the full workspace.
 
 **Paste Session**:
 The temporary association between an open Quick Clipboard and its original destination, allowing one chosen Clip to be delivered once or left copied for manual paste.

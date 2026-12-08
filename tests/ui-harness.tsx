@@ -50,7 +50,6 @@ let clips: Clip[] = Array.from({ length: 125 }, (_, i) => ({
   is_deleted: i > 121,
   thumbnail: i % 5 === 0 ? image : undefined,
 }));
-let pinned = true;
 const isPad = new URLSearchParams(location.search).get("surface") === "pad";
 const isQuickCrop = new URLSearchParams(location.search).get("surface") === "crop";
 const isRegion = new URLSearchParams(location.search).get("surface") === "region";
@@ -67,6 +66,17 @@ let preferences = {
   padMode: "arrival",
   padPrivacy: false,
 };
+/** The fixture's version of the database query: same filters and order as storage/db.rs. */
+function matching(f: any) {
+  const result = clips.filter(
+    (c) =>
+      c.is_deleted === !!f.trash_only &&
+      (!f.pinned_only || c.is_pinned) &&
+      (!f.clip_type || c.clip_type === f.clip_type || (f.clip_type === "capture" && ["image", "file"].includes(c.clip_type)) || (f.clip_type === "words" && ["text", "code"].includes(c.clip_type))) &&
+      (!f.search || `${c.text_content ?? ""} ${c.source_app ?? ""}`.toLowerCase().includes(f.search.toLowerCase())),
+  );
+  return result.sort((a, b) => Number(b.is_pinned) - Number(a.is_pinned) || b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id));
+}
 mockWindows(isPad ? "capture-pad" : "main");
 // The media protocol is native; serve the fixture image instead. The fragment keeps the
 // URL's query (`?s=…&v=…`) out of the data URL's payload.
@@ -93,7 +103,7 @@ mockIPC(
         if(payload.copyOnly)return {pasted:false,message:"Copied. Paste with Ctrl+V."};
         document.body.dataset.closed="true";return {pasted:true};
       }
-      case "prepare_clip_batch": quickBatch=clips.filter(c=>!c.is_deleted&&!c.is_pinned).map(c=>c.id);return {token:"quick-batch",count:quickBatch.length};
+      case "prepare_clip_batch": quickBatch=payload.ids?.length?clips.filter(c=>payload.ids.includes(c.id)).map(c=>c.id):(payload.filter?matching({...payload.filter,trash_only:false}):clips.filter(c=>!c.is_deleted)).filter(c=>payload.includePinned||!c.is_pinned).map(c=>c.id);return {token:"quick-batch",count:quickBatch.length};
       case "trash_clip_batch": clips.forEach(c=>{if(quickBatch.includes(c.id))c.is_deleted=true;});return quickBatch.length;
       case "undo_clip_batch": clips.forEach(c=>{if(quickBatch.includes(c.id))c.is_deleted=false;});return quickBatch.length;
       case "get_pad_unread": return 3;
@@ -114,18 +124,8 @@ mockIPC(
         return preferences;
       case "get_clips": {
         const f = payload.filter;
-        let result = clips.filter(
-          (c) =>
-            c.is_deleted === !!f.trash_only &&
-            (!f.pinned_only || c.is_pinned) &&
-            (!f.clip_type || c.clip_type === f.clip_type || (f.clip_type === "capture" && ["image","file"].includes(c.clip_type))) &&
-            (!f.search ||
-              (c.text_content || "")
-                .toLowerCase()
-                .includes(f.search.toLowerCase())),
-        );
-        result.sort((a,b)=>Number(b.is_pinned)-Number(a.is_pinned)||b.created_at.localeCompare(a.created_at)||b.id.localeCompare(a.id));
-        return result.slice(f.offset || 0, (f.offset || 0) + f.limit);
+        if (new URLSearchParams(location.search).get("state") === "empty") return [];
+        return matching(f).slice(f.offset || 0, (f.offset || 0) + f.limit);
       }
       case "locate_clip_in_history": {
         const ordered=clips.filter(c=>c.is_deleted===payload.trash).sort((a,b)=>Number(b.is_pinned)-Number(a.is_pinned)||b.created_at.localeCompare(a.created_at)||b.id.localeCompare(a.id));
@@ -134,17 +134,16 @@ mockIPC(
       case "get_storage_stats":
         return {
           total_clips: clips.filter((c) => !c.is_deleted).length,
-          image_clips: 25,
-          text_clips: 97,
+          image_clips: clips.filter((c) => !c.is_deleted && c.clip_type === "image").length,
+          text_clips: clips.filter((c) => !c.is_deleted && ["text", "code", "link"].includes(c.clip_type)).length,
+          link_clips: clips.filter((c) => !c.is_deleted && c.clip_type === "link").length,
+          file_clips: 0,
           pinned_clips: clips.filter((c) => c.is_pinned).length,
           trash_clips: clips.filter((c) => c.is_deleted).length,
           total_bytes: 15728640,
         };
-      case "get_sidebar_pinned":
-        return pinned;
-      case "set_sidebar_pinned":
-        pinned = payload.pinned;
-        return;
+      case "hide_library": document.body.dataset.hidden = "true"; return;
+      case "count_clips": return matching(payload.filter).length;
       case "copy_clip_to_clipboard":
         return new URLSearchParams(location.search).get("copyFail") !== "1";
       case "copy_selected_text": document.body.dataset.copiedSelection=JSON.stringify(payload.ids);return true;
@@ -192,7 +191,7 @@ mockIPC(
   },
   { shouldMockEvents: true },
 );
-const { App } = await import("../src/App");
+const { Library } = await import("../src/library/Library");
 const { CapturePad } = await import("../src/components/CapturePad");
 const { AnnotatorModal } = await import("../src/components/AnnotatorModal");
 const { ClipboardPopup } = await import("../src/clipboard/Popup");
@@ -223,6 +222,6 @@ function PdfFixture() {
 }
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    {isQuick ? <QuickFixture/> : isPad ? <><div style={{ width:216, height:112 }}><CapturePad /></div><p id="fixture-status" role="status">Pad fixture: native actions are simulated</p></> : isQuickCrop || isRegion ? <AnnotatorModal regionCapture={isRegion ? {id:"fixture-region", image} : undefined} quickCrop clip={clips[0]} onClose={()=>{document.body.dataset.closed="true";}} onSave={async png=>{document.body.dataset.saved=png;}} onCopyResult={async png=>{copiedPng.src=png;document.body.append(copiedPng);}}/> : isPdf ? <PdfFixture/> : <App />}
+    {isQuick ? <QuickFixture/> : isPad ? <><div style={{ width:216, height:112 }}><CapturePad /></div><p id="fixture-status" role="status">Pad fixture: native actions are simulated</p></> : isQuickCrop || isRegion ? <AnnotatorModal regionCapture={isRegion ? {id:"fixture-region", image} : undefined} quickCrop clip={clips[0]} onClose={()=>{document.body.dataset.closed="true";}} onSave={async png=>{document.body.dataset.saved=png;}} onCopyResult={async png=>{copiedPng.src=png;document.body.append(copiedPng);}}/> : isPdf ? <PdfFixture/> : <Library />}
   </React.StrictMode>,
 );

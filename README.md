@@ -25,8 +25,8 @@ Windows 10/11 **64-bit (x64)** desktop only. No macOS, Linux, mobile or native A
 Use the Windows installer link above, or open the [1.5.1 release](https://github.com/Basantbhat162/snipynest/releases/tag/v1.5.1-preview) and expand **Assets**. Choose the `.exe` for the desktop app; the Companion ZIP is a separate optional download. GitHub’s automatically generated “Source code” archives are for developers.
 
 1. Run `SnipyNest_1.5.1_x64-setup.exe` on Windows 10/11 x64 with WebView2 installed. This preview is unsigned; verify its published SHA-256 checksum before deciding whether to run it. Do not disable antivirus protections.
-2. Launch SnipyNest. Its tray icon remains available when the window is closed. Press **Ctrl+Shift+V** to open history.
-3. Copy text or take a Windows screenshot. With monitoring enabled, it appears in history. Pause monitoring before handling sensitive clipboard data.
+2. Launch SnipyNest. Its tray icon remains available when the window is closed. Press **Ctrl+Shift+V** to open the Library.
+3. Copy text or take a Windows screenshot. With monitoring enabled, it appears in the Library. Pause monitoring before handling sensitive clipboard data.
 
 The app retains the legacy OmniCopy data and installer identity for existing users. Back up important history before trying an upgrade. Upgrade installation has not yet passed live acceptance testing.
 
@@ -38,42 +38,63 @@ The extension is currently distributed unpacked, not through a browser store.
 2. Open `brave://extensions`, `chrome://extensions`, or `edge://extensions` in your browser.
 3. Enable **Developer mode**, choose **Load unpacked**, and select the extracted folder containing `manifest.json`.
 4. Pin SnipyNest Companion to the toolbar. Open a normal webpage, choose a capture mode and click **Capture**. Keep that tab active while it runs.
-5. Use **Copy image** or **Save PNG**. Keep the desktop app running with monitoring enabled if you want copied captures saved in history.
+5. Use **Copy image** or **Save PNG**. Keep the desktop app running with monitoring enabled if you want copied captures saved in the Library.
 
 For updates, extract the new ZIP into the existing extension folder (or remove the old unpacked entry and load the new folder). Click **Reload** in browser extension management, confirm version **1.5.1**, and refresh the page before capturing. Desktop installation does not update the extension. See the [Companion guide](extension/README.md) for modes, errors and limits.
 
 ## Appearance
 
-Open **Settings → General → Theme** and choose **System**, **Light** or **Dark**. The choice saves immediately and applies to history, Capture Pad and the editor. Companion has its own theme selector in **Settings**; its choice is saved separately.
+Open **Settings → General → Theme** and choose **System**, **Light** or **Dark**. The choice saves immediately and applies to the Library, the clipboard popup, Capture Pad and the editor. Companion has its own theme selector in **Settings**; its choice is saved separately.
 
-History filters share one compact row. The pin and trash icons beside Links open Pinned and Trash; hover or keyboard focus exposes their accessible names.
+## The Library
+
+The Library is SnipyNest's main window. It is a normal Windows window: resize it, snap it, maximize it, or find it on the taskbar and in Alt+Tab. It remembers its size and place. Ctrl+Shift+V or a click on the tray icon brings it to the front, and hides it when it is already in front. X or Escape hides it; SnipyNest keeps running in the tray. When you press the shortcut with the pointer on another display, it opens there. A screen snip hides it while you choose an area and shows it again afterwards.
+
+The sections on the left are Recent, Pinned, Images, Text (including code), Links and Files, with Trash and Settings at the bottom and **New snip** at the top. The list scrolls through every saved Clip, grouped by day, with pinned Clips first in Recent. Choose list or grid at the top. The pane on the right shows the current Clip in full with Copy, Edit, Open, Pin and Delete; in windows narrower than 1,000 pixels it opens over the list when you click a Clip or press Enter.
+
+| In the Library | Keys |
+| --- | --- |
+| Move through Clips | Arrow keys, Page Up/Down, Home, End |
+| Copy the current Clip | Enter or double-click (an image opens in the editor) |
+| Copy one of the first nine | Alt+1–9 |
+| Search | Start typing, or Ctrl+F or Ctrl+K; ↓ moves to the list |
+| Select | Space, Ctrl+click, Shift+click, Shift+arrows, Ctrl+A |
+| Copy text / pin / edit | Ctrl+C / Ctrl+P / Ctrl+E |
+| Move to Trash, then undo | Delete, then Ctrl+Z or Undo |
+| Back out | Escape closes the narrow preview, then clears the selection, then the search, then hides the Library |
+
+With Clips selected, the bar at the bottom copies their text, pins them, drags or exports them, or moves them to Trash. ⋯ at the top selects every shown Clip, moves every Clip that matches the section and search to Trash (it asks first and leaves pinned Clips unless you include them), or refreshes. In Trash, restore Clips or delete them for good; **Empty Trash** asks first.
+
+Settings opens inside the Library, with pages for General, Clipboard, Privacy, Capture, Shortcuts, Storage and About. Changes apply when you press **Save**.
+
+2.0 removes the old right-edge History sidebar with its Peek and Pinned modes: the clipboard popup now does the quick glance, and the Library stays open until you hide it.
 
 ## Everyday use
 
 | Action | Shortcut or control |
 | --- | --- |
-| Open or hide history | Ctrl+Shift+V; alternative Alt+Shift+V |
+| Open or hide the Library | Ctrl+Shift+V; alternative Alt+Shift+V |
 | Start Screen snip | Ctrl+Shift+S or your custom key; Windows+Shift+S opens Windows snipping |
 | Open Quick Clipboard | Ctrl+Alt+V by default; configurable in Settings |
 | Copy the monitor under the pointer | Ctrl+Alt+S, then Ctrl+V in your destination; taskbar excluded by default |
 | Copy the visible browser area as PNG | Alt+Shift+S; captures the current viewport without scrolling |
 | Copy a full scrolling webpage as PNG | Alt+Shift+L |
 | Capture a full scrolling webpage as PDF and copy its PNG | Alt+Shift+P |
-| Search history | Ctrl+K in the app |
-| Open screenshot editor | Crop/edit control on an image card |
+| Search the Library | Type, or Ctrl+F or Ctrl+K in the Library |
+| Open screenshot editor | Double-click an image, Ctrl+E, or Edit in the preview |
 | Editor fullscreen / fit / 100% | F11 / Ctrl+0 / Ctrl+1 |
 | Copy / save a quick crop | Crop button on Capture Pad, then Ctrl+C / Ctrl+S |
 | Save an edited copy | Ctrl+S inside the editor |
 
-Restoring one of the 64 most recently seen images updates history quietly instead of replaying capture sound or reopening the Pad. Explicit Windows snips still notify, even with identical pixels.
+Restoring one of the 64 most recently seen images updates the Library quietly instead of replaying capture sound or reopening the Pad. Explicit Windows snips still notify, even with identical pixels.
 
-On a search-result card, choose **Show in history** (the locate icon) to clear search and filters, jump to that Clip's page and outline its position. Trash results stay in Trash. Click a checkbox, then **Shift-click** another to select the inclusive range on that page; Shift-clicking a checked target clears the range. Use **Copy text** to copy full selected text, code or links in displayed order, separated by blank lines. Mixed image/PDF selections use Export or Drag. Selection resets when changing pages or filters.
+In the clipboard popup, **Show in Library** opens the Library at that Clip in Recent, with the search cleared. Shift-click a second checkbox to select the range between; **Copy text** copies the full text, code or links of the selected Clips in the order shown, separated by blank lines. Mixed image and PDF selections use Export or Drag. Selection resets when you change sections or the search.
 
-Quick Clipboard is a small popup in the style of the Windows clipboard. It opens below the text cursor when the app shows a standard Windows cursor, and next to the pointer otherwise. Type to search; choose All, Text (including code), Images, Links, Files or the pin for pinned Clips. Click a Clip or press Enter to paste it into the app you were using; Alt+1–9 paste the numbered rows. Arrow keys move the selection, → opens a preview and ← or Escape closes it. Ctrl+C copies without pasting, Ctrl+P pins, Delete moves the Clip to Trash with Undo (Ctrl+Z), Ctrl+E edits an image, Ctrl+Enter opens a link, and Ctrl+K or ⋯ opens all actions, including Show in History. The pause button stops saving new copies until you resume it. ⋯ at the top offers Open History, Don't save the next copy, Clear unpinned clips (with confirmation and Undo; Windows history and the system clipboard are unchanged) and Settings. Escape clears the search, then closes; clicking elsewhere closes. It shows up to 200 Clips per opening; search or History finds the rest.
+Quick Clipboard is a small popup in the style of the Windows clipboard. It opens below the text cursor when the app shows a standard Windows cursor, and next to the pointer otherwise. Type to search; choose All, Text (including code), Images, Links, Files or the pin for pinned Clips. Click a Clip or press Enter to paste it into the app you were using; Alt+1–9 paste the numbered rows. Arrow keys move the selection, → opens a preview and ← or Escape closes it. Ctrl+C copies without pasting, Ctrl+P pins, Delete moves the Clip to Trash with Undo (Ctrl+Z), Ctrl+E edits an image, Ctrl+Enter opens a link, and Ctrl+K or ⋯ opens all actions, including Show in Library. The pause button stops saving new copies until you resume it. ⋯ at the top offers Open Library, Don't save the next copy, Clear unpinned clips (with confirmation and Undo; Windows history and the system clipboard are unchanged) and Settings. Escape clears the search, then closes; clicking elsewhere closes. It shows up to 200 Clips per opening; search or the Library finds the rest.
 
 In **Settings → Shortcuts → Global shortcuts**, problems show as you type: a missing Ctrl or Alt, two SnipyNest shortcuts that are the same, or a combination such as Ctrl+C that most apps use. If Windows refuses a shortcut because another app owns it, the message names that shortcut and your previous shortcuts stay active. The same page includes a separate Quick Clipboard shortcut and **Use SnipyNest for Win+V**. Win+V takeover is experimental and off by default. It uses a small chord-only Windows hook while running; disabling it or exiting releases it. It does not disable Windows history or change registry mappings. Keep the regular shortcut if another tool conflicts. Quick Clipboard picks the paste keys for the destination: Ctrl+V in apps; in Windows Terminal Ctrl+Shift+V for text, in the classic console and Git Bash Shift+Insert; images in a terminal use Alt+V, which Claude Code turns into `[Image #1]`. **Settings → Shortcuts → Paste** can type the image's file path instead, and set keys for particular apps. If focus restoration or input injection is refused, the Clip remains copied and a manual-paste message appears. Apps running as administrator can't receive keys from SnipyNest: the message says so and names the keys to press. SnipyNest never elevates itself.
 
-Desktop shortcuts can be changed in Settings. Click the Capture Pad image to open Quick edit, or a PDF to open it in your default PDF app. The history control opens history. Drag the thumbnail into a compatible app, or drag the top edge to move the Pad. The count badge shows new captures; X hides the Pad. By default it hides after eight seconds of inactivity; hover, focus and drag pause the timer. Settings controls Pad visibility, sound and return after closing history. The Pad floats near the taskbar; it is not embedded in it.
+Desktop shortcuts can be changed in Settings. Click the Capture Pad image to open Quick edit, or a PDF to open it in your default PDF app. The Library control opens the Library. Drag the thumbnail into a compatible app, or drag the top edge to move the Pad. The count badge shows new captures; X hides the Pad. By default it hides after eight seconds of inactivity; hover, focus and drag pause the timer. Settings controls Pad visibility, sound and return after closing history. The Pad floats near the taskbar; it is not embedded in it.
 
 Select clips using their checkboxes. Open **Select** for **Select this page** and **Trash all matching…**. Bulk Trash requires confirmation and supports Undo. All matching excludes pinned clips unless you include them. A successful drop clears the transferred selection; cancelling keeps it selected. Images drag as files; text drags as text. For a mixed selection, use Export. Editing saves a new image and preserves the original.
 
@@ -93,7 +114,7 @@ Each tool has a one-letter shortcut, shown in its tooltip: **C** Crop, **S** Sel
 
 For a faster crop, use the small **Quick crop** button on Capture Pad. Quick edit starts on Crop and also includes Pen, Arrow, Line, Box, Ellipse, Highlight, Redact, Pixelate, Text and Step tools. Resize the guide, add markup, then press **Ctrl+C** to copy the selected area with your annotations. Switching tools keeps the crop. **Ctrl+S** saves a new image in history. **Save PDF** or **Ctrl+P** exports the selected area and markup as a PDF in history and Capture Pad, ready to drag into another app. It preserves the source pixels with lossless compression, splitting long images into A4 pages; raster text is not selectable. Neither image nor PDF export in Quick edit needs Apply crop first. Escape or Close leaves the original unchanged and closes without a discard prompt. Quick edit leaves unfinished regular-editor drafts alone.
 
-In history, click an image to open its editor or a PDF to open an independent copy in your default PDF app. Drag their previews to share. Text can be dragged from its content or grip; double-click selects the displayed text. Native text dragging uses the complete stored Clip.
+In the Library, double-click an image to open its editor, or a PDF to open an independent copy in your default PDF app; Edit and Open in the preview do the same. Drag rows or tiles into another app to share them; dragging a text Clip drags its complete stored text.
 
 In Companion, choose **PDF + PNG clipboard image** or press **Alt+Shift+P** for a full scrolling capture. The PDF contains image pages rather than selectable webpage text. The same capture copies a PNG for pasting. With the updated desktop running and monitoring enabled, the PDF appears in Capture Pad and All history; drag it to an app that accepts PDF files. Copy on a PDF history card copies the PDF as a file. Use **Save PDF** in the extension popup if clipboard delivery is blocked. Browser shortcut settings show actual assignments and conflicts. The extension captures page content, without browser chrome; use Ctrl+Alt+S for the whole monitor under the pointer.
 

@@ -10,3 +10,4 @@ pub mod pad_timer;
 pub mod motion;
 pub use motion::prepare_popup;
 pub mod appearance;
+pub mod library;

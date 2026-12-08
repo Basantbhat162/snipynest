@@ -248,18 +248,7 @@ pub fn open_from_pad(app: AppHandle, quick_crop_id: Option<String>) -> Result<()
     app.state::<crate::AppState>()
         .pad_unread
         .store(0, Ordering::Relaxed);
-    if let Some(w) = app.get_webview_window("main") {
-        if !app
-            .state::<crate::AppState>()
-            .editor_expanded
-            .load(Ordering::Relaxed)
-        {
-            crate::commands::reposition_sidebar_to_active_display(&w);
-        }
-        w.show().map_err(|e| e.to_string())?;
-        let _ = w.unminimize();
-        let _ = w.set_focus();
-    }
+    super::library::show(&app)?;
     let _ = app.emit("pad-read", ());
     Ok(())
 }
@@ -270,7 +259,10 @@ pub fn get_pad_unread(app: AppHandle) -> usize {
         .load(Ordering::Relaxed)
 }
 
+static MAXIMIZED_BEFORE_EDITOR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 // Enlarge the existing host: the document never unmounts and no cross-WebView copy can lose undo.
+// The Library is already a normal window, so "window" maximizes it and "inline" puts it back.
 #[tauri::command]
 pub fn set_editor_mode(app: AppHandle, mode: String) -> Result<(), String> {
     if !["inline", "window", "fullscreen"].contains(&mode.as_str()) {
@@ -280,42 +272,18 @@ pub fn set_editor_mode(app: AppHandle, mode: String) -> Result<(), String> {
         .get_webview_window("main")
         .ok_or("Editor window missing")?;
     let expanded = mode != "inline";
-    app.state::<crate::AppState>()
+    let was_expanded = app
+        .state::<crate::AppState>()
         .editor_expanded
-        .store(expanded, Ordering::Relaxed);
-    w.set_fullscreen(false).map_err(|e| e.to_string())?;
-    w.unmaximize().map_err(|e| e.to_string())?;
-    w.set_decorations(expanded).map_err(|e| e.to_string())?;
-    w.set_skip_taskbar(!expanded).map_err(|e| e.to_string())?;
-    w.set_always_on_top(!expanded).map_err(|e| e.to_string())?;
-    if let Ok(hwnd) = w.hwnd() {
-        unsafe {
-            let h = hwnd.0 as _;
-            let mut style = GetWindowLongPtrW(h, GWL_EXSTYLE);
-            if expanded {
-                style = (style & !(WS_EX_TOOLWINDOW as isize)) | WS_EX_APPWINDOW as isize;
-            } else {
-                style = (style | WS_EX_TOOLWINDOW as isize) & !(WS_EX_APPWINDOW as isize);
-            }
-            SetWindowLongPtrW(h, GWL_EXSTYLE, style);
-        }
+        .swap(expanded, Ordering::Relaxed);
+    if expanded && !was_expanded {
+        MAXIMIZED_BEFORE_EDITOR.store(w.is_maximized().unwrap_or(false), Ordering::Relaxed);
     }
-    if expanded {
-        let b = super::get_active_monitor_sidebar_bounds(1200);
-        w.set_size(tauri::PhysicalSize::new(
-            b.width.max(320) as u32,
-            (b.height - 64).max(480) as u32,
-        ))
-        .map_err(|e| e.to_string())?;
-        w.set_position(tauri::PhysicalPosition::new(b.x, b.y + 24))
-            .map_err(|e| e.to_string())?;
-        if mode == "fullscreen" {
-            w.set_fullscreen(true).map_err(|e| e.to_string())?;
-        } else {
-            w.maximize().map_err(|e| e.to_string())?;
-        }
-    } else {
-        crate::commands::reposition_sidebar_to_active_display(&w);
+    w.set_fullscreen(mode == "fullscreen").map_err(|e| e.to_string())?;
+    if mode == "window" {
+        w.maximize().map_err(|e| e.to_string())?;
+    } else if mode == "inline" && !MAXIMIZED_BEFORE_EDITOR.load(Ordering::Relaxed) {
+        w.unmaximize().map_err(|e| e.to_string())?;
     }
     Ok(())
 }

@@ -25,10 +25,14 @@ pub fn cancel(app: &tauri::AppHandle) {
         if let Some(window) = app.get_webview_window("capture-overlay") { let _ = window.hide(); }
         let _ = app.emit_to("capture-overlay", "region-cleared", &session.id);
     }
+    crate::window::library::restore_after_capture(app);
 }
 
 pub async fn start(app: tauri::AppHandle) -> Result<(), String> {
     let guard = CaptureGuard::begin()?;
+    // A snip that fails before its session starts gives the Library back; after that,
+    // cancel() does, however the session ends.
+    let mut restore = crate::window::library::RestoreAfterCapture::new(&app);
     let state = app.state::<AppState>();
     if state.native_drag_active.load(std::sync::atomic::Ordering::Relaxed)
         || state.window_move_active.load(std::sync::atomic::Ordering::Relaxed)
@@ -56,7 +60,7 @@ pub async fn start(app: tauri::AppHandle) -> Result<(), String> {
             // Only a visible SnipyNest window needs the compositor to catch up before capture.
             let covered = ["main", "capture-pad", crate::quick_clipboard::LABEL].iter().any(|label| handle.get_webview_window(label).is_some_and(|window| window.is_visible().unwrap_or(false)));
             crate::quick_clipboard::dismiss(&handle, None)?;
-            if let Some(main) = handle.get_webview_window("main") { crate::commands::hide_history_window(&main)?; }
+            crate::window::library::hide_for_capture(&handle)?;
             crate::window::hide_pad_native(&handle)?;
             Ok::<_, String>((rect,screens,covered))
         })();
@@ -82,6 +86,7 @@ pub async fn start(app: tauri::AppHandle) -> Result<(), String> {
     }).await.map_err(|e| e.to_string())??;
     crate::perf::mark_with("snip", "captured", || format!("px={}x{}", rect.width, rect.height));
     let id = uuid::Uuid::new_v4().to_string();
+    restore.disarm();
     *app.state::<RegionState>().0.lock() = Some(Session { id: id.clone(), frame: Arc::new(frame), screens, active:Arc::new(std::sync::atomic::AtomicBool::new(true)), copying:Arc::new(std::sync::atomic::AtomicBool::new(false)), _guard: guard });
     if let Err(error) = app.emit_to("capture-overlay", "region-start", &id) { cancel(&app); return Err(error.to_string()); }
     crate::perf::mark("snip", "event_sent");

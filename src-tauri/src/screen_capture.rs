@@ -445,6 +445,8 @@ mod tests {
 pub async fn capture_monitor(app: tauri::AppHandle) -> Result<(), String> {
     use tauri::{Emitter, Manager};
     let _guard = CaptureGuard::begin()?;
+    // The Library comes back once the monitor is captured, or when the capture fails.
+    let _restore = crate::window::library::RestoreAfterCapture::new(&app);
     let state = app.state::<crate::AppState>();
     if state.native_drag_active.load(Ordering::Relaxed)
         || state.window_move_active.load(Ordering::Relaxed)
@@ -470,10 +472,8 @@ pub async fn capture_monitor(app: tauri::AppHandle) -> Result<(), String> {
                     .exclude_taskbar,
             )?;
             let area = crate::window::monitor_work_area_at((cursor.x, cursor.y));
-            if let Some(main) = handle.get_webview_window("main") {
-                crate::quick_clipboard::dismiss(&handle, None)?;
-                crate::commands::hide_history_window(&main)?;
-            }
+            crate::quick_clipboard::dismiss(&handle, None)?;
+            crate::window::library::hide_for_capture(&handle)?;
             if handle.get_webview_window("capture-pad").is_some() {
                 crate::window::hide_pad_native(&handle)?;
             }

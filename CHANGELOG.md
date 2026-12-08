@@ -2,6 +2,7 @@
 
 ## 2.0.0 — unreleased
 
+- The Library replaces the History sidebar. It is a normal window you can resize, snap and find on the taskbar, and it remembers where you left it. Sections for Recent, Pinned, Images, Text, Links and Files; one endless list grouped by day, or a grid; a preview pane with the clip's actions; Settings as pages inside it. Peek and Pinned modes are gone: the clipboard popup does the quick glance, and the Library stays until you hide it.
 - Redesigned History:
   - Screen snip sits beside the title.
   - Filters use a Windows selector bar.

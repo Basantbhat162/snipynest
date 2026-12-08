@@ -168,7 +168,7 @@ export function ClipboardPopup({ model }: { model: PopupModel }) {
     { key: "pin", icon: c.is_pinned ? "unpin" : "pin", label: c.is_pinned ? "Unpin" : "Pin", keys: "Ctrl+P", run: () => void model.togglePin(c) },
     ...(c.clip_type === "image" ? [{ key: "edit", icon: "edit", label: "Edit image", keys: "Ctrl+E", run: () => void model.leave("edit", c) } as Item] : []),
     ...(c.clip_type === "link" ? [{ key: "open", icon: "open", label: "Open link", keys: "Ctrl+Enter", run: () => void model.openLink(c) } as Item] : []),
-    { key: "show", icon: "library", label: "Show in History", run: () => void model.leave("reveal", c) },
+    { key: "show", icon: "library", label: "Show in Library", run: () => void model.leave("reveal", c) },
     "-",
     { key: "del", icon: "del", label: "Delete", keys: "Delete", danger: true, run: () => void model.remove(c) },
   ];
@@ -180,7 +180,7 @@ export function ClipboardPopup({ model }: { model: PopupModel }) {
   };
   const openHeadMenu = (anchor: Anchor) => setMenu({
     anchor, point: false, label: "More options", items: [
-      { key: "history", icon: "library", label: "Open History", run: () => void model.leave("reveal") },
+      { key: "history", icon: "library", label: "Open Library", run: () => void model.leave("reveal") },
       { key: "skip", icon: "shield", label: "Don’t save the next copy", run: () => void model.ignoreNext() },
       { key: "clear", icon: "del", label: "Clear unpinned clips…", run: () => void model.askClear() },
       "-",

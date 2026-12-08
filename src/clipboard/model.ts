@@ -3,9 +3,11 @@
 // this model only reacts to "opened" and "closed" (ADR 0026).
 import type { Clip } from "../types/clip.ts";
 import { QuickClipboardController, type QuickKind } from "../lib/quickClipboard.ts";
+import type { IconName } from "../lib/clipText.ts";
+
+export { ICONS, ago, appName, oneLine, detail, size, highlight, leadIcon, type IconName } from "../lib/clipText.ts";
 
 export type Filter = QuickKind | "pinned";
-export type IconName = keyof typeof ICONS;
 export type Session = { id: string; can_paste: boolean; message?: string | null; paused: boolean };
 export type Undo = { type: "clip"; id: string } | { type: "batch"; token: string };
 export type Notice = { text: string; kind?: "ok" | "error"; icon?: IconName; undo?: Undo; keep?: boolean };
@@ -25,69 +27,12 @@ export type View = {
   opens: number;
 };
 
-/** Segoe Fluent Icons code points (Segoe MDL2 Assets on Windows 10). */
-export const ICONS = {
-  search: "", pause: "", play: "", more: "", close: "", pin: "",
-  unpin: "", copy: "", paste: "", del: "", edit: "", link: "",
-  image: "", doc: "", code: "", note: "", settings: "", shield: "",
-  undo: "", check: "", library: "", warn: "", info: "", open: "",
-} as const;
-
 export const FILTERS: { id: Filter; label: string; icon?: IconName }[] = [
   { id: "all", label: "All" }, { id: "text", label: "Text" }, { id: "image", label: "Images" },
   { id: "link", label: "Links" }, { id: "file", label: "Files" }, { id: "pinned", label: "Pinned", icon: "pin" },
 ];
 
 export const ROW_HEIGHT = 48;
-
-/** How long ago, in the words Windows uses: "now", "5 min", "3 h", "Yesterday", "4 Dec". */
-export function ago(created: string, now = Date.now()) {
-  const at = Date.parse(created);
-  if (Number.isNaN(at)) return "";
-  const minutes = Math.floor((now - at) / 60000);
-  if (minutes < 1) return "now";
-  if (minutes < 60) return `${minutes} min`;
-  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h`;
-  if (minutes < 48 * 60) return "Yesterday";
-  return (day ??= new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" })).format(at);
-}
-let day: Intl.DateTimeFormat | undefined;
-
-export function appName(clip: Pick<Clip, "source_app">) {
-  return clip.source_app?.replace(/\.exe$/i, "") || "Clip";
-}
-
-/** The row's single line: whitespace folded, so line breaks never cut the preview short. */
-export function oneLine(clip: Pick<Clip, "clip_type" | "text_content" | "source_app">) {
-  if (clip.clip_type === "image") return /^snipynest|^omnicopy/i.test(clip.source_app ?? "") ? "Screenshot" : "Image";
-  if (clip.clip_type === "file") return clip.text_content?.trim() ? clip.text_content.replace(/\s+/g, " ") : "PDF document";
-  return (clip.text_content ?? "").replace(/\s+/g, " ").trim();
-}
-
-export function detail(clip: Pick<Clip, "clip_type" | "dimensions" | "char_count" | "byte_size">) {
-  if (clip.clip_type === "image") return clip.dimensions?.replace(/\s*[x×]\s*/i, " × ") ?? "Image";
-  if (clip.clip_type === "file") return size(clip.byte_size);
-  return clip.char_count === 1 ? "1 character" : `${(clip.char_count ?? 0).toLocaleString("en-US")} characters`;
-}
-
-export function size(bytes: number) {
-  if (bytes < 1024) return `${bytes} bytes`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-}
-
-/** Splits the row text around the first match, starting near it so the match stays visible. */
-export function highlight(text: string, query: string): [string, string, string] {
-  const q = query.trim();
-  const at = q ? text.toLowerCase().indexOf(q.toLowerCase()) : -1;
-  if (at < 0) return [text, "", ""];
-  const start = Math.max(0, at - 24);
-  return [(start ? "…" : "") + text.slice(start, at), text.slice(at, at + q.length), text.slice(at + q.length)];
-}
-
-export function leadIcon(clip: Pick<Clip, "clip_type">): IconName {
-  return clip.clip_type === "link" ? "link" : clip.clip_type === "code" ? "code" : clip.clip_type === "file" ? "doc" : clip.clip_type === "image" ? "image" : "note";
-}
 
 export type Command =
   | { type: "move"; by: number } | { type: "page"; by: 1 | -1 } | { type: "paste"; index?: number }
@@ -291,7 +236,7 @@ export class PopupModel {
     if (clip?.clip_type !== "link") return Promise.resolve();
     return this.run(async () => { await this.invoke("open_clip_link", { id: clip.id }); });
   }
-  /** Leaves for the main window: show a clip in History, edit an image, or open Settings. */
+  /** Leaves for the main window: show a clip in the Library, edit an image, or open Settings. */
   leave(action: "reveal" | "edit" | "settings", clip?: Clip) {
     const session = this.view.session;
     if (!session) return Promise.resolve();

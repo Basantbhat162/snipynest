@@ -9,7 +9,7 @@ export function ThemeChoice() {
   return <section className="settings-section" aria-label="Appearance">
     <h3>Appearance</h3>
     <label className="preference-toggle">
-      <span>Theme<small>System follows Windows light or dark mode. Applies immediately to history, the editor and Capture Pad.</small></span>
+      <span>Theme<small>System follows Windows light or dark mode. Applies immediately to every SnipyNest window.</small></span>
       <select aria-label="Theme" value={theme} onChange={event => {
         try { setTheme(event.target.value as Choice); setError(""); }
         catch { setError("Could not save theme. Please try again."); }

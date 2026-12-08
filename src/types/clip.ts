@@ -29,7 +29,9 @@ export interface ClipFilter {
 
 export interface StorageStats {
   total_clips: number;
+  /** Text, code and links. */
   text_clips: number;
+  link_clips?: number;
   image_clips: number;
   file_clips: number;
   pinned_clips: number;

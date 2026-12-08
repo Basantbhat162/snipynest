@@ -32,7 +32,6 @@ use tauri::{
 };
 
 use clipboard::ClipboardListener;
-use commands::reposition_sidebar_to_active_display;
 use drag_drop::DragDropStager;
 use storage::{ClipType, Database};
 
@@ -43,7 +42,6 @@ pub struct AppState {
     pub image_arrivals: Arc<parking_lot::Mutex<clipboard::arrival::ImageArrivals>>,
     pub db: Arc<Database>,
     pub stager: Arc<DragDropStager>,
-    pub is_pinned: Arc<AtomicBool>,
     pub interaction_active: Arc<AtomicBool>,
     pub native_drag_active: Arc<AtomicBool>,
     pub window_move_active: Arc<AtomicBool>,
@@ -115,11 +113,8 @@ pub fn run() {
     }
     let stager = Arc::new(DragDropStager::new(data_dir.join("drops")));
     stager.cleanup_old_sessions(std::time::Duration::ZERO);
-    let is_pinned = Arc::new(AtomicBool::new(false));
     let interaction_active = Arc::new(AtomicBool::new(false));
     let native_drag_active = Arc::new(AtomicBool::new(false));
-    let busy_on_blur = interaction_active.clone();
-    let drag_on_blur = native_drag_active.clone();
     let listener_holder = Arc::new(RwLock::new(None));
 
     let image_arrivals = Arc::new(parking_lot::Mutex::new(
@@ -350,7 +345,6 @@ pub fn run() {
         image_arrivals,
         db,
         stager,
-        is_pinned: is_pinned.clone(),
         interaction_active,
         native_drag_active,
         window_move_active: Arc::new(AtomicBool::new(false)),
@@ -380,7 +374,7 @@ pub fn run() {
             *app_handle_holder.write() = Some(app_handle.clone());
 
             // Create System Tray Menu
-            let toggle_item = MenuItem::with_id(app, "toggle", "Show history", true, None::<&str>)?;
+            let toggle_item = MenuItem::with_id(app, "toggle", "Open Library", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit SnipyNest", true, None::<&str>)?;
             let snip_item = MenuItem::with_id(app, "snip", "Screen snip", true, None::<&str>)?;
             let quick_item = MenuItem::with_id(app, "quick", "Quick Clipboard", true, None::<&str>)?;
@@ -442,6 +436,7 @@ pub fn run() {
                         let _ = window::reset_capture_pad(app.clone());
                     }
                     "quit" => {
+                        window::library::before_exit(app);
                         app.exit(0);
                     }
                     "disarm-keys" => {
@@ -470,19 +465,7 @@ pub fn run() {
                     TrayIconEvent::DoubleClick { button, .. } => {
                         if button == tauri::tray::MouseButton::Left {
                             let app = tray.app_handle();
-                            let _ = quick_clipboard::dismiss(app, None);
-                            if let Some(window) = app.get_webview_window("main") {
-                                if !app
-                                    .state::<AppState>()
-                                    .editor_expanded
-                                    .load(Ordering::Relaxed)
-                                {
-                                    commands::reposition_sidebar_to_active_display(&window);
-                                }
-                                let _ = window.unminimize();
-                                let _ = window.show();
-                                let _ = window.set_focus();
-                            }
+                            let _ = window::library::show(app);
                         }
                     }
                     _ => {}
@@ -491,22 +474,9 @@ pub fn run() {
 
             // Configure Main Window
             if let Some(window) = app.get_webview_window("main") {
-                let _ = window::motion::disable_transitions(&window);
-                reposition_sidebar_to_active_display(&window);
-                #[cfg(windows)]
-                if let Ok(hwnd) = window.hwnd() {
-                    let raw_hwnd = hwnd.0 as windows_sys::Win32::Foundation::HWND;
-                    unsafe {
-                        use windows_sys::Win32::UI::WindowsAndMessaging::{
-                            GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_APPWINDOW,
-                            WS_EX_TOOLWINDOW,
-                        };
-                        let style = GetWindowLongPtrW(raw_hwnd, GWL_EXSTYLE);
-                        let new_style =
-                            (style | (WS_EX_TOOLWINDOW as isize)) & !(WS_EX_APPWINDOW as isize);
-                        SetWindowLongPtrW(raw_hwnd, GWL_EXSTYLE, new_style);
-                    }
-                }
+                // The Library is a normal window: taskbar button, Alt+Tab, Snap and the
+                // place it was left in (ADR 0027).
+                window::library::restore(app.handle());
                 if !std::env::args().any(|arg| arg == "--background") {
                     let _ = window.show();
                     let _ = window.set_focus();
@@ -563,33 +533,8 @@ pub fn run() {
                 {
                     let _ = window.emit("editor-close-request", ());
                 } else {
-                    if let Some(webview) = window.app_handle().get_webview_window("main") {
-                        let _ = commands::hide_history_window(&webview);
-                    }
-                    window::history_closed(window.app_handle());
-                }
-            }
-            if let tauri::WindowEvent::Focused(focused) = event {
-                // Peek Mode: auto-hide on blur if not pinned
-                if !focused
-                    && window.is_visible().unwrap_or(false)
-                    && !window::has_native_focus(window)
-                    && !window
-                        .state::<AppState>()
-                        .editor_expanded
-                        .load(Ordering::Relaxed)
-                    && !is_pinned.load(Ordering::Relaxed)
-                    && !busy_on_blur.load(Ordering::Relaxed)
-                    && !drag_on_blur.load(Ordering::Relaxed)
-                    && !window
-                        .state::<AppState>()
-                        .window_move_active
-                        .load(Ordering::Relaxed)
-                {
-                    if let Some(webview) = window.app_handle().get_webview_window("main") {
-                        let _ = commands::hide_history_window(&webview);
-                    }
-                    window::history_closed(window.app_handle());
+                    // X hides the Library; SnipyNest keeps running in the tray.
+                    let _ = window::library::hide(window.app_handle());
                 }
             }
         })
@@ -645,10 +590,8 @@ pub fn run() {
             commands::copy_image_base64_to_clipboard,
             commands::save_annotated_image,
             commands::save_image_pdf,
-            commands::toggle_sidebar,
-            commands::set_sidebar_pinned,
-            commands::get_sidebar_pinned,
-            commands::hide_sidebar,
+            commands::hide_library,
+            commands::count_clips,
             commands::set_interaction_active,
             commands::start_native_drag,
             commands::export_clips_with_picker,

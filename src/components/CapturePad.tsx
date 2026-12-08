@@ -76,7 +76,7 @@ export function CapturePad() {
     </button>
     <nav className="pad-controls" aria-label="Capture Pad controls">
       <button className="pad-crop" disabled={busy || !clip || clip.clip_type !== "image"} aria-label="Quick crop latest image" title="Quick crop · Ctrl+C to copy, Ctrl+S to save" onClick={() => { if (busyRef.current || !clip || clip.clip_type !== "image") return; void invoke("open_from_pad", {quickCropId:clip.id}).catch(e => setError(String(e))); }}><Crop size={17}/></button>
-      <button className="pad-history" disabled={busy} aria-label="Open clipboard history" title="Open history" onClick={() => {if (busyRef.current) return; void invoke("open_from_pad").catch(e => setError(String(e)));}}><History size={17}/></button>
+      <button className="pad-history" disabled={busy} aria-label="Open Library" title="Open Library" onClick={() => {if (busyRef.current) return; void invoke("open_from_pad").catch(e => setError(String(e)));}}><History size={17}/></button>
       <button className="pad-close" aria-label="Dismiss Capture Pad" title="Hide Pad (Escape)" onClick={dismiss}><X size={17}/></button>
     </nav>
     <div className="pad-move-edge" aria-label="Move Capture Pad" title="Drag edge to move" {...move}/>
