@@ -727,9 +727,6 @@ pub fn get_interaction_status(state: State<'_, AppState>) -> bool {
 
 #[tauri::command]
 pub fn get_shortcut_error(state: State<'_, AppState>) -> Option<String> {
-    // Startup messages are shown once.
-    let notices: Vec<String> = std::mem::take(&mut *state.startup_notices.lock());
-    if !notices.is_empty() { return Some(notices.join(" ")); }
     if let Some(error)=state.quick_keys.error.lock().clone(){return Some(error);}
     state
         ._listener
