@@ -13,6 +13,7 @@
   - Colour popover: opens; the colour button again closes it.
   - Text: a click opens a focused field; typing then Enter places the label and enables Undo; a click on the label reopens it with its words; Escape commits without closing the editor; a drag moves it without opening it; Select double-click reopens it at the new place; a second Escape closes the editor.
   - The screenshots stayed local and are not committed.
+- **Installer:** built from commit 162db08 with `python scripts/build-public.py` (2.90 MiB, SHA-256 c099e29462ce066766490c46505dfb6158be7e6610ce122383569f938ef69ca6) and kept in the git-ignored `artifacts/phase-7/`. It was not installed or run here.
 - **Not verified:** the docked editor window on Windows (size, centring, moving by the title, docking back), text placement against the exported PNG at 125–200% display scale, IME input in the label field, and Narrator.
 
 # Verification: redesign Phase 7: the side panel, toast Delete, popup drag and paste fix, December 8, 2026
