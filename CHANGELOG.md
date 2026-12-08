@@ -1,6 +1,8 @@
 # Changelog
 
-## 2.0.0 — unreleased
+## 2.0.0 — 2026-12-08
+
+The first public release since 1.5.1. It also includes every change listed under 1.6.0–1.7.0 below; those versions were never released separately.
 
 - Fixes from the owner's report and a 30-person user panel:
   - **Editor:** the hint, crop bar and zoom sit in a bar under the image instead of over it. Edit opens with the drawing tool used last (Box the first time) instead of Crop. Apply crop stays greyed until the area changes.
