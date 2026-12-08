@@ -48,7 +48,39 @@ function frame() {
   <div class="taskbar"><button class="tbtn" id="panelBtn" type="button" aria-pressed="false">${ic("library")}SnipyNest <kbd>Ctrl+Shift+V</kbd></button><span class="clock">3:42 PM</span></div>`;
   P.built = true;
   $("#panelBtn").addEventListener("click", () => (P.open ? closePanel() : openPanel()));
-  $(".dwin", scene).addEventListener("pointerdown", () => { if (P.open && !P.keep) closePanel(true); });
+  // A press anywhere outside the panel (the document, the desktop, the taskbar) hides it,
+  // unless it is kept open. The taskbar button has its own toggle.
+  scene.addEventListener("pointerdown", (e) => {
+    if (!P.open || P.keep || e.button !== 0) return;
+    if (e.target.closest("#spanel,#panelBtn,.menu")) return;
+    closePanel(true);
+  });
+  bindDrop($(".doc", scene));
+}
+/* The sample document accepts clips dragged out of the panel, the way Word or Outlook would. */
+function bindDrop(doc) {
+  const ours = (e) => [...(e.dataTransfer?.types || [])].some((t) => t === "application/x-snipynest-clip" || t === "text/plain");
+  let depth = 0;
+  doc.addEventListener("dragenter", (e) => { if (!ours(e)) return; e.preventDefault(); depth++; doc.classList.add("dropping"); });
+  doc.addEventListener("dragover", (e) => { if (!ours(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; });
+  doc.addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; doc.classList.remove("dropping"); } });
+  doc.addEventListener("drop", (e) => {
+    e.preventDefault(); depth = 0; doc.classList.remove("dropping");
+    const id = e.dataTransfer.getData("application/x-snipynest-clip");
+    const c = X.clips().find((x) => x.id === id);
+    const at = e.target.closest(".doc > *") || doc.lastElementChild;
+    let node;
+    if (c?.k === "image") {
+      node = document.createElement("figure"); node.className = "dropped";
+      node.innerHTML = `<img alt="${esc(oneLine(c))}" src="${shotOf(c.img)}"><figcaption>${esc(oneLine(c))}</figcaption>`;
+    } else {
+      node = document.createElement("p"); node.className = "dropped";
+      node.textContent = c ? (c.k === "table" ? c.text.replace(/	/g, "  ") : c.text) : e.dataTransfer.getData("text/plain");
+    }
+    if (at?.classList.contains("ph")) at.replaceWith(node); else at.after(node);
+    node.scrollIntoView({ block: "nearest" });
+    if (P.open) note(c?.k === "image" ? "Image dropped into Word" : "Text dropped into Word");
+  });
 }
 function layoutRoom() {
   const win = $(".dwin", scene); if (!win) return;
@@ -235,7 +267,8 @@ function openMenu(anchor, items, label) {
   const left = P.side === "left" ? Math.min(r.left, innerWidth - mr.width - 8) : Math.max(8, r.right - mr.width);
   const below = r.bottom + 4 + mr.height <= innerHeight - 8;
   Object.assign(menu.style, { left: Math.max(8, left) + "px", top: (below ? r.bottom + 4 : Math.max(8, r.top - mr.height - 4)) + "px", maxHeight: innerHeight - 16 + "px" });
-  const buttons = $$("button", menu);
+  const buttons = $$("button", menu), own = menu;
+  X.menu.opened(own, anchor, () => { if (menu === own) { closeMenu(); anchor.isConnected ? anchor.focus({ preventScroll: true }) : $("#pl")?.focus(); } });
   buttons[0]?.focus();
   menu.addEventListener("click", (e) => { const b = e.target.closest("[data-mi]"); if (!b) return; const it = items[+b.dataset.mi]; closeMenu(); anchor.isConnected ? anchor.focus() : $("#pl")?.focus(); it.run(); });
   menu.addEventListener("keydown", (e) => {
@@ -247,7 +280,7 @@ function openMenu(anchor, items, label) {
     else if (e.key === "Escape" || e.key === "Tab") { e.preventDefault(); e.stopPropagation(); closeMenu(); anchor.isConnected ? anchor.focus() : $("#pl")?.focus(); }
   });
 }
-function closeMenu() { menu?.remove(); menu = null; }
+function closeMenu() { if (menu) X.menu.closed(menu); menu?.remove(); menu = null; }
 function rowMenu(c, anchor) {
   const items = [{ icon: "copy", label: "Copy", keys: "Enter", run: () => copy(c) }];
   if (!P.preview) items.push({ icon: "page", label: "Preview", keys: "→", run: () => openPreview(c) });
@@ -329,7 +362,18 @@ function bindPanel(pn) {
     searchTimer = setTimeout(() => { P.q = e.target.value.trim(); $(".spanel .search .clear").hidden = !P.q; drawList(true); }, 120);
   });
   pn.addEventListener("scroll", (e) => { const pl = e.target; if (pl.id === "pl" && pl.scrollTop + pl.clientHeight > pl.scrollHeight - 400) appendChunk(); }, true);
-  pn.addEventListener("dragstart", (e) => { const row = e.target.closest?.(".pr"); if (!row) return; e.dataTransfer.setData("text/plain", oneLine(P.list[+row.dataset.i])); note("Drop it into any app"); });
+  pn.addEventListener("dragstart", (e) => {
+    const row = e.target.closest?.(".pr"); if (!row) return;
+    const c = P.list[+row.dataset.i];
+    closeMenu(); setActive(+row.dataset.i, false);
+    e.dataTransfer.effectAllowed = "copy";
+    e.dataTransfer.setData("application/x-snipynest-clip", c.id);
+    e.dataTransfer.setData("text/plain", c.k === "image" ? oneLine(c) : c.text || oneLine(c));
+    const img = row.querySelector(".lead img"); if (img) e.dataTransfer.setDragImage(img, 48, 27);
+    // The panel fades so whatever is under it stays visible; it never hides mid-drag.
+    requestAnimationFrame(() => pn.classList.add("dragging"));
+  });
+  pn.addEventListener("dragend", (e) => { pn.classList.remove("dragging"); if (e.dataTransfer.dropEffect === "none") note("Drag cancelled"); });
   // Resizing from the inner edge.
   pn.addEventListener("pointerdown", (e) => {
     const g = e.target.closest(".grip"); if (!g) return;

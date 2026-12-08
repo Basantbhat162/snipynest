@@ -806,6 +806,8 @@ function openMenu(items, anchor, at) {
   x = Math.max(8, Math.min(x, innerWidth - mr.width - 8)); y = Math.max(roof, Math.min(y, floor - mr.height));
   Object.assign(menuEl.style, { left: x + "px", top: y + "px" });
   S.menu = { items: items.filter((i) => i !== "-"), anchor };
+  const own = menuEl;
+  menuGuard.opened(own, anchor, () => { if (menuEl === own) { closeMenu(); input?.focus(); } });
   menuEl.querySelector("button").focus();
   menuEl.addEventListener("keydown", (e) => {
     const bs = $$("button", menuEl), at2 = bs.indexOf(document.activeElement);
@@ -817,7 +819,7 @@ function openMenu(items, anchor, at) {
   });
   menuEl.addEventListener("click", (e) => { const b = e.target.closest("button[data-k]"); if (b) { const it = S.menu.items.find((i) => i.k === b.dataset.k); closeMenu(); input?.focus(); it.run(); } });
 }
-function closeMenu() { menuEl?.remove(); menuEl = null; S.menu = null; }
+function closeMenu() { if (menuEl) menuGuard.closed(menuEl); menuEl?.remove(); menuEl = null; S.menu = null; }
 function rowMenu(c, anchor, at) {
   const items = [
     { k: "paste", icon: "paste", label: "Paste", keys: "Enter", run: () => paste(c, false) },
@@ -1030,6 +1032,7 @@ const HASH = { clip: "clipboard", panel: "panel", snip: "snip", library: "librar
 const MODS = (window.SN_SCREENS = window.SN_SCREENS || {});
 const fromHash = () => SCREENS.find((k) => "#" + HASH[k] === location.hash) || "clip";
 function go(name, arg) {
+  menuGuard.closeAll();
   const prev = screen;
   screen = SCREENS.includes(name) ? name : "clip";
   if (prev !== screen) MODS[prev]?.leave?.();
@@ -1369,7 +1372,47 @@ new ResizeObserver(() => { document.documentElement.style.setProperty("--hx", $(
 initCaret();
 S.v = Math.max(0, Math.min(VARIANTS.length - 1, (parseInt(new URLSearchParams(location.search).get("v"), 10) || 1) - 1));
 items.forEach((el, j) => { el.toggleAttribute("data-active", j === S.v); if (j === S.v) el.setAttribute("aria-current", "true"); else el.removeAttribute("aria-current"); });
-window.SN_SHARED = { $, $$, esc, ic, I, shot, shotOf, ago, detail, oneLine, tableHtml, APP, clips: () => CLIPS, setClips: (list) => { CLIPS = list; }, go, screen: () => screen };
+/* ---------- one menu at a time ---------- */
+// Every menu in every screen registers here. A press outside the open menu closes it and is
+// used up, the way Windows menus work: pressing the button that opened it again closes it
+// instead of opening it again, and pressing a row behind it does not also copy that row.
+// Scrolling, resizing, leaving the window and changing screens close it too.
+const MENU = { el: null, anchor: null, close: null, eat: 0 };
+const menuGuard = {
+  opened(el, anchor, close) {
+    if (MENU.el && MENU.el !== el) MENU.close?.();
+    MENU.el = el; MENU.anchor = anchor && anchor.setAttribute ? anchor : null; MENU.close = close;
+    MENU.anchor?.setAttribute("aria-expanded", "true");
+    MENU.anchor?.closest(".pr,.row")?.classList.add("mopen");
+  },
+  closed(el) {
+    if (el && MENU.el !== el) return;
+    MENU.anchor?.setAttribute("aria-expanded", "false");
+    MENU.anchor?.closest(".pr,.row")?.classList.remove("mopen");
+    MENU.el = MENU.anchor = MENU.close = null;
+  },
+  closeAll() { MENU.close?.(); },
+  isOpen: () => !!MENU.el,
+};
+addEventListener("pointerdown", (e) => {
+  MENU.eat = 0;
+  if (!MENU.el || MENU.el.contains(e.target)) return;
+  MENU.close?.();
+  MENU.eat = performance.now();
+}, true);
+addEventListener("click", (e) => {
+  if (!MENU.eat) return;
+  const fresh = performance.now() - MENU.eat < 1500;
+  MENU.eat = 0;
+  if (fresh) { e.preventDefault(); e.stopImmediatePropagation(); }
+}, true);
+addEventListener("dblclick", (e) => { if (MENU.el) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+addEventListener("scroll", (e) => { if (MENU.el && !MENU.el.contains(e.target)) MENU.close?.(); }, true);
+addEventListener("wheel", (e) => { if (MENU.el && !MENU.el.contains(e.target)) MENU.close?.(); }, { capture: true, passive: true });
+addEventListener("resize", () => MENU.close?.());
+addEventListener("blur", () => MENU.close?.());
+
+window.SN_SHARED = { $, $$, esc, ic, I, shot, shotOf, ago, detail, oneLine, tableHtml, APP, clips: () => CLIPS, setClips: (list) => { CLIPS = list; }, go, screen: () => screen, menu: menuGuard };
 window.__proto = { S, SN, CLIPS: () => CLIPS, openPopup, closePopup, setFilter, setVariant, go, startSnip, mods: MODS };
 const boot = () => { go(fromHash()); moveHighlight(); requestAnimationFrame(() => requestAnimationFrame(() => picker.setAttribute("data-ready", ""))); };
 if (document.readyState === "loading") addEventListener("DOMContentLoaded", boot); else boot();

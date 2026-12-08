@@ -276,6 +276,7 @@ function placePop() {
 function togglePop(open = $("#qkPop").hidden) {
   const pop = $("#qkPop"); pop.hidden = !open;
   renderRail(); renderQuickCtx();
+  $(".qcolor", scene)?.setAttribute("aria-expanded", String(open));
   if (open) pop.querySelector("button,input")?.focus(); else $(".qcolor", scene)?.focus();
 }
 function renderCtx() {
@@ -476,11 +477,13 @@ function openMenu(btn, items) {
   document.body.appendChild(menu);
   const r = btn.getBoundingClientRect(), mr = menu.getBoundingClientRect();
   Object.assign(menu.style, { left: Math.max(8, Math.min(r.right - mr.width, innerWidth - mr.width - 8)) + "px", top: Math.min(r.bottom + 4, innerHeight - mr.height - 8) + "px" });
+  const own = menu;
+  X.menu.opened(own, btn, () => { if (menu === own) { closeMenu(); if (btn.isConnected) btn.focus(); } });
   menu.querySelector("button").focus();
   menu.addEventListener("click", (e) => { const b = e.target.closest("[data-mi]"); if (!b) return; const it = items.find((i) => i.k === b.dataset.mi); closeMenu(); btn.focus(); it.run(); });
   menu.addEventListener("keydown", (e) => { const bs = $$("button", menu), i = bs.indexOf(document.activeElement); if (e.key === "ArrowDown") { e.preventDefault(); bs[(i + 1) % bs.length].focus(); } else if (e.key === "ArrowUp") { e.preventDefault(); bs[(i - 1 + bs.length) % bs.length].focus(); } else if (e.key === "Escape" || e.key === "Tab") { e.preventDefault(); e.stopPropagation(); closeMenu(); btn.focus(); } });
 }
-function closeMenu() { menu?.remove(); menu = null; }
+function closeMenu() { if (menu) X.menu.closed(menu); menu?.remove(); menu = null; }
 function cmd(c, btn) {
   if (c === "undo") undo(); else if (c === "redo") redo();
   else if (c === "zoomin") stepZoom(1); else if (c === "zoomout") stepZoom(-1);
@@ -523,6 +526,15 @@ function bind() {
   cv.addEventListener("dblclick", dbl);
   if (sceneBound) return;
   sceneBound = true;
+  // The colour and size card closes on any press outside it, and that press still draws or
+  // picks a tool. Pressing its own button again closes it.
+  scene.addEventListener("pointerdown", (e) => {
+    const pop = $("#qkPop");
+    if (!pop || pop.hidden || pop.contains(e.target) || e.target.closest(".qcolor")) return;
+    // Hide it without redrawing the bar, so the button under the press still gets its click.
+    pop.hidden = true;
+    $(".qcolor", scene)?.setAttribute("aria-expanded", "false");
+  }, true);
   scene.addEventListener("click", (e) => {
     if (menu && !menu.contains(e.target) && !e.target.closest("[data-cmd]")) closeMenu();
     const t = e.target.closest("[data-tool]"); if (t) { setTool(t.dataset.tool); return; }

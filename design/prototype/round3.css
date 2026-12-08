@@ -76,6 +76,14 @@
 .pr .pinmark{flex:none;width:16px;color:var(--ink2);font:normal 12px/1 var(--icons);align-self:flex-start;margin-top:4px}
 .pr .acts{position:absolute;right:4px;top:50%;translate:0 -50%;display:none;gap:0;padding:2px;border-radius:var(--r1);background:var(--card);box-shadow:0 0 0 1px var(--line2),0 2px 4px var(--shadow)}
 .pr .acts .ib{width:28px;height:28px}
+.pr.mopen .acts{display:flex}
+.pr.mopen{background:var(--hover)}
+.spanel.dragging{opacity:.35;transition:opacity var(--t1) linear}
+#panelScene .dwin .doc.dropping{outline:2px dashed var(--accent);outline-offset:-6px}
+#panelScene .dwin .doc figure.dropped{margin:6px 0 16px;max-width:520px}
+#panelScene .dwin .doc figure.dropped img{display:block;max-width:100%;border-radius:var(--r1);border:1px solid var(--line)}
+#panelScene .dwin .doc figure.dropped figcaption{margin-top:4px;color:var(--ink2);font-size:12px}
+#panelScene .dwin .doc p.dropped{white-space:pre-wrap}
 .pr .acts .ib .ic{font-size:14px}
 @media (hover:hover){.pr:hover .acts{display:flex}}
 .pr:focus-within .acts,.pl:focus .pr[aria-selected=true] .acts{display:flex}
@@ -149,7 +157,7 @@
 .qwin .qhint{position:absolute;left:16px;bottom:16px;z-index:7;max-width:calc(100% - 140px);padding:4px 8px;border-radius:var(--r1);background:var(--surface);box-shadow:0 0 0 1px var(--line);color:var(--ink2);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
 @media (max-width:760px){
   .qbar{flex-wrap:wrap;row-gap:4px}
-  .qbar .rail{order:3;width:100%;overflow-x:auto}
+  .qbar .rail{order:3;width:100%;flex-wrap:wrap;row-gap:2px}
   .qwin .qhint{display:none}
 }
 

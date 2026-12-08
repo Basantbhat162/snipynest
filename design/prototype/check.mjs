@@ -15,7 +15,7 @@ const out = resolve(args.out || "prototype-check");
 mkdirSync(out, { recursive: true });
 // With no --only, each group runs in its own fresh browser: one long headless session
 // sometimes stops painting after many pages, which makes later steps time out.
-const GROUPS = ["layout", "keyboard", "menu", "states", "motion", "perf", "forced", "snip", "r2layout", "libkeys", "libsafety", "edtext", "edperf", "libperf", "ext", "r2special", "r3layout", "r3keys", "r3perf"];
+const GROUPS = ["layout", "keyboard", "menu", "states", "motion", "perf", "forced", "snip", "r2layout", "libkeys", "libsafety", "edtext", "edperf", "libperf", "ext", "r2special", "r3layout", "r3keys", "r3perf", "r3gest"];
 if (!args.only) {
   const { readFileSync, existsSync } = await import("node:fs");
   const merged = { runs: [], failed: [] };
@@ -254,6 +254,121 @@ async function panelKeyboard(cfg) {
   await key("ArrowRight");
   r.gripResizes = (await js(`document.querySelector(".spanel").getBoundingClientRect().width`)) - w0;
   log({ test: "side panel keyboard and behaviour", label: cfg.label, ...r, errors: pageErrors.splice(0), shot: await shot(`r3-panel-keys-${cfg.label}`) });
+}
+// Real pointer presses (not element.click()) on the panel, its menus and Quick edit, so the
+// press-then-click order Windows produces is what is tested.
+async function centre(sel, edge) { return js(`(() => { const el = ${sel}; if (!el) return null; const r = el.getBoundingClientRect(); return r.width ? { x: ${edge ? "r.left + 24" : "r.left + r.width / 2"}, y: r.top + r.height / 2 } : null; })()`); }
+// "edge" presses near the left end of a row, clear of a menu that opens under the panel's own buttons.
+async function press(sel, button = "left", edge = false) {
+  const at = await centre(sel, edge); if (!at) return false;
+  await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y, button: "none" });
+  await sleep(40);
+  await cdp("Input.dispatchMouseEvent", { type: "mousePressed", x: at.x, y: at.y, button, buttons: button === "left" ? 1 : 2, clickCount: 1 });
+  await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x: at.x, y: at.y, button, buttons: 0, clickCount: 1 });
+  await sleep(120);
+  return true;
+}
+async function panelGestures(cfg) {
+  await setup(cfg);
+  await open("", "#panel");
+  await js(PROBES);
+  await sleep(300);
+  await js(`document.getAnimations().forEach((a) => { try { a.finish(); } catch {} })`);
+  const r = {};
+  const menus = () => js(`document.querySelectorAll(".menu").length`);
+  const more = `document.querySelector('.spanel [data-act="more"]')`;
+  await press(more);
+  r.moreOpens = (await menus()) === 1 && (await js(`${more}.getAttribute("aria-expanded")`)) === "true";
+  await press(more);
+  await sleep(250);
+  r.moreAgainCloses = (await menus()) === 0 && (await js(`${more}.getAttribute("aria-expanded")`)) === "false";
+  await press(more);
+  r.moreThirdOpens = (await menus()) === 1;
+  // A press on a row behind an open menu only closes the menu.
+  await js(`document.querySelector(".pcopied")?.remove()`);
+  r.rowClearOfMenu = await js(`(() => { const mm = document.querySelector(".menu"); if (!mm) return "no menu"; const m = mm.getBoundingClientRect(), row = document.querySelectorAll("#pl .pr")[3].getBoundingClientRect(); const x = row.left + 24, y = row.top + row.height / 2; return !(x >= m.left && x <= m.right && y >= m.top && y <= m.bottom); })()`);
+  await press(`document.querySelectorAll("#pl .pr")[3]`, "left", true);
+  r.rowPressClosesMenuOnly = (await menus()) === 0 && !(await js(`!!document.querySelector(".pcopied")`));
+  // Row ⋯: shown on hover, toggles the same way, stays visible while its menu is open.
+  const rowMore = `document.querySelectorAll("#pl .pr")[1].querySelector('[data-ra="more"]')`;
+  const rowAt = await centre(`document.querySelectorAll("#pl .pr")[1]`);
+  if (rowAt) await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: rowAt.x, y: rowAt.y, button: "none" });
+  await sleep(60);
+  r.actsOnHover = await js(`getComputedStyle(${rowMore}.closest(".acts")).display`);
+  r.rowMorePressed = await press(rowMore);
+  r.rowMoreOpens = (await menus()) === 1;
+  await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5, button: "none" });
+  await sleep(60);
+  r.rowMoreStaysVisible = await js(`getComputedStyle(${rowMore}.closest(".acts")).display !== "none"`);
+  await press(rowMore);
+  await sleep(250);
+  r.rowMoreAgainCloses = (await menus()) === 0;
+  // Right-click opens a row menu; right-click on another row moves it there.
+  await press(`document.querySelectorAll("#pl .pr")[2]`, "right", true);
+  r.rightClickOpens = (await menus()) === 1;
+  await press(`document.querySelectorAll("#pl .pr")[4]`, "right", true);
+  r.rightClickElsewhereMoves = (await menus()) === 1 && (await js(`document.querySelectorAll("#pl .pr")[4].classList.contains("mopen")`));
+  // Scrolling the list closes a menu.
+  const pl = await centre(`document.getElementById("pl")`);
+  if (!pl) { log({ test: "side panel and Quick edit pointer gestures", label: cfg.label, ...r, aborted: "panel closed before the wheel step", errors: pageErrors.splice(0) }); return; }
+  await cdp("Input.dispatchMouseEvent", { type: "mouseWheel", x: pl.x, y: pl.y, deltaX: 0, deltaY: 120 });
+  await sleep(150);
+  r.wheelCloses = (await menus()) === 0;
+  // Keep open toggles both ways; Close and the taskbar button toggle the panel.
+  const keep = `document.querySelector('.spanel [data-act="keep"]')`;
+  await press(keep); const k1 = await js(`${keep}.getAttribute("aria-pressed")`);
+  await press(keep); const k2 = await js(`${keep}.getAttribute("aria-pressed")`);
+  r.keepToggles = k1 === "true" && k2 === "false";
+  // An empty part of the taskbar: clear of the panel at every width.
+  const bar = await js(`(() => { const b = document.getElementById("panelBtn").getBoundingClientRect(), t = document.querySelector("#panelScene .taskbar").getBoundingClientRect(); return { x: b.right + 24, y: t.top + t.height / 2 }; })()`);
+  await cdp("Input.dispatchMouseEvent", { type: "mousePressed", x: bar.x, y: bar.y, button: "left", buttons: 1, clickCount: 1 });
+  await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x: bar.x, y: bar.y, button: "left", buttons: 0, clickCount: 1 });
+  r.desktopPressHides = await until(`!document.querySelector(".spanel")`);
+  await press(`document.getElementById("panelBtn")`);
+  r.taskbarOpens = await until(`document.querySelector(".spanel")`);
+  await js(`document.getAnimations().forEach((a) => { try { a.finish(); } catch {} })`);
+  await press(`document.getElementById("panelBtn")`);
+  r.taskbarAgainCloses = await until(`!document.querySelector(".spanel")`);
+  await press(`document.getElementById("panelBtn")`);
+  await until(`document.querySelector(".spanel")`);
+  await js(`document.getAnimations().forEach((a) => { try { a.finish(); } catch {} })`);
+  // Drag a clip into the document: the panel fades, the document takes it.
+  r.dragIntoDocument = await js(`(() => { try {
+    const rows = [...document.querySelectorAll("#pl .pr")], row = rows.find(x => !x.classList.contains("img")), doc = document.querySelector("#panelScene .doc");
+    const before = doc.querySelectorAll(".dropped").length, dt = new DataTransfer();
+    row.dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: dt }));
+    doc.dispatchEvent(new DragEvent("dragenter", { bubbles: true, dataTransfer: dt }));
+    const over = new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt }); doc.dispatchEvent(over);
+    doc.querySelector("p").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
+    row.dispatchEvent(new DragEvent("dragend", { bubbles: true, dataTransfer: dt }));
+    return { accepts: over.defaultPrevented, dropped: doc.querySelectorAll(".dropped").length - before, panelBack: !document.querySelector(".spanel.dragging") };
+  } catch (e) { return String(e); } })()`);
+  r.dragImage = await js(`(() => { try {
+    const row = document.querySelector("#pl .pr.img"), doc = document.querySelector("#panelScene .doc"), dt = new DataTransfer();
+    row.dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: dt }));
+    doc.querySelector(".ph, p").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
+    row.dispatchEvent(new DragEvent("dragend", { bubbles: true, dataTransfer: dt }));
+    return !!doc.querySelector("figure.dropped img");
+  } catch (e) { return String(e); } })()`);
+  // Quick edit: the colour card and ⋯ toggle; a press on the picture closes the card and still draws.
+  await js(`__proto.go("editor", { img: __proto.CLIPS().find(c => c.k === "image").img, quick: true, back: "panel" })`);
+  await until(`document.querySelector(".qwin .qcolor")`);
+  await sleep(200);
+  const qc = `document.querySelector(".qwin .qcolor")`;
+  await press(qc); r.styleOpens = await js(`!document.getElementById("qkPop").hidden`);
+  await press(qc); r.styleAgainCloses = await js(`document.getElementById("qkPop").hidden`);
+  await press(qc);
+  const cv = await centre(`document.getElementById("edCv")`);
+  const marks = () => js(`__proto.mods.editor?.state?.objs?.length ?? document.querySelectorAll("#edSvg > *").length`);
+  const m0 = await marks();
+  await drag(cv.x - 40, cv.y - 20, cv.x + 40, cv.y + 20, 6);
+  await sleep(150);
+  r.pictureClosesCardAndDraws = (await js(`document.getElementById("qkPop").hidden`)) && (await marks()) !== m0;
+  const qm = `document.querySelector('.qwin [data-cmd="quickmore"]')`;
+  await press(qm); const q1 = await menus();
+  await press(qm); await sleep(250); const q2 = await menus();
+  r.quickMoreToggles = q1 === 1 && q2 === 0;
+  log({ test: "side panel and Quick edit pointer gestures", label: cfg.label, ...r, errors: pageErrors.splice(0) });
 }
 async function quickFlow(cfg) {
   await setup(cfg);
@@ -737,6 +852,7 @@ try {
     const r3sizes = [...sizes, ...extra, { label: "1366-scale125", w: 1366, h: 768, dpr: 1.25 }, { label: "1366-scale150", w: 1366, h: 768, dpr: 1.5 }, { label: "1366-scale200", w: 1366, h: 768, dpr: 2 }, { label: "portrait", w: 1080, h: 1920 }, { label: "1366-dark", w: 1366, h: 768, scheme: "dark" }, { label: "1366-forced", w: 1366, h: 768, forced: true }];
     for (const s of r3sizes) for (const name of Object.keys(R3)) await r3Layout(s.label + (s.scheme === "dark" && !s.label.endsWith("dark") ? "-dark" : ""), s, name);
   }
+  if (want("r3gest")) { await panelGestures({ label: "1366", w: 1366, h: 768 }); await panelGestures({ label: "390", w: 390, h: 844 }); }
   if (want("r3keys")) { await panelKeyboard({ label: "1366", w: 1366, h: 768 }); await panelKeyboard({ label: "390", w: 390, h: 844 }); await quickFlow({ label: "1366", w: 1366, h: 768 }); await quickFlow({ label: "1366-motion", w: 1366, h: 768, motion: "reduce" }); }
   if (want("r3perf")) await panelPerf({ label: "1366", w: 1366, h: 768 });
   if (pageErrors.length) log({ test: "page errors", errors: pageErrors.splice(0) });
