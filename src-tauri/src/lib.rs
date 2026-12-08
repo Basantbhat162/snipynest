@@ -95,6 +95,7 @@ pub fn run() {
         )),
     };
     let mut startup_notices = Vec::new();
+    let mut settings_read = true;
     let mut preferences = match db.load_preferences_checked() {
         Ok(loaded) => {
             if !loaded.repaired.is_empty() {
@@ -105,21 +106,35 @@ pub fn run() {
                     loaded.repaired.join(", ")
                 ));
             }
-            let _ = db.prune_old_trash(i64::from(loaded.preferences.trash_retention_days));
             loaded.preferences
         }
         Err(error) => {
             // The settings table itself is unreadable: run with defaults but never save over it.
             eprintln!("Preferences could not be read; using defaults: {error}");
             startup_notices.push("Settings couldn’t be read, so SnipyNest is using its defaults for now.".into());
+            settings_read = false;
             Default::default()
         }
     };
     let capture_paused = Arc::new(AtomicBool::new(preferences.capture_paused));
     let shared_preferences = Arc::new(RwLock::new(preferences.clone()));
     let preferences_for_worker = shared_preferences.clone();
-    if let Err(error) = db.set_save_window_titles(preferences.save_window_titles) {
-        eprintln!("Stored window titles could not be removed: {error}");
+    // Housekeeping waits until the app is up: on a busy PC it must not delay the first
+    // window or the shortcuts. Titles are off by default, so new clips never get one meanwhile.
+    {
+        let db = db.clone();
+        let (titles, retention) = (preferences.save_window_titles, i64::from(preferences.trash_retention_days));
+        if titles { let _ = db.set_save_window_titles(true); }
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(8));
+            // Never empty Trash by a default the person may not have chosen.
+            if settings_read { let _ = db.prune_old_trash(retention); }
+            if !titles {
+                if let Err(error) = db.set_save_window_titles(false) {
+                    eprintln!("Stored window titles could not be removed: {error}");
+                }
+            }
+        });
     }
     let stager = Arc::new(DragDropStager::new(data_dir.join("drops")));
     stager.cleanup_old_sessions(std::time::Duration::ZERO);
@@ -146,7 +161,7 @@ pub fn run() {
     std::thread::spawn(move || {
         let arrivals = arrivals_for_worker;
         // Seed fingerprints only: restoring recent history after restart stays quiet.
-        if let Ok(clips) = db_for_listener.query_clips(&storage::ClipFilter {
+        if let Ok(clips) = db_for_listener.query_clips_with_previews(&storage::ClipFilter {
             clip_type: Some("image".into()),
             limit: Some(64),
             ..Default::default()
@@ -461,7 +476,7 @@ pub fn run() {
                     "disarm-keys" => {
                         let app = app.clone();
                         tauri::async_runtime::spawn_blocking(move || {
-                            let _ = keyboard::disarm(app);
+                            let _ = keyboard::disarm_now(app);
                         });
                     }
                     _ => {}

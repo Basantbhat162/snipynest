@@ -322,7 +322,15 @@ pub fn get_library_layout(app: AppHandle) -> Layout {
 
 /// Saves panel settings chosen in the panel itself and applies them at once.
 #[tauri::command]
-pub fn set_panel_options(app: AppHandle, side: Option<String>, keep_open: Option<bool>, push_aside: Option<bool>, width: Option<u16>) -> Result<Layout, String> {
+pub async fn set_panel_options(app: AppHandle, side: Option<String>, keep_open: Option<bool>, push_aside: Option<bool>, width: Option<u16>) -> Result<Layout, String> {
+    let worker = app.clone();
+    tauri::async_runtime::spawn_blocking(move || save_panel_options(worker, side, keep_open, push_aside, width))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Saving runs on a worker thread; only the move itself runs on the UI thread.
+fn save_panel_options(app: AppHandle, side: Option<String>, keep_open: Option<bool>, push_aside: Option<bool>, width: Option<u16>) -> Result<Layout, String> {
     let state = app.state::<crate::AppState>();
     let saved = {
         let mut preferences = state.preferences.write();
@@ -355,6 +363,8 @@ pub fn set_panel_options(app: AppHandle, side: Option<String>, keep_open: Option
 }
 
 /// Live width while the panel's inner edge is dragged; `set_panel_options` saves the end.
+/// The panel only moves here: asking Explorer for a new strip makes it move every maximized
+/// window, which on each mouse move froze both apps. The strip is reserved once, at the end.
 #[tauri::command]
 pub fn resize_panel(app: AppHandle, width: u16) -> Result<(), String> {
     let window = app.get_webview_window(super::library::LABEL).ok_or("The Library window is unavailable")?;
@@ -363,7 +373,17 @@ pub fn resize_panel(app: AppHandle, width: u16) -> Result<(), String> {
     }
     let mut layout = layout(&app);
     layout.width = width.clamp(MIN_WIDTH, MAX_WIDTH);
-    place(&window, layout);
+    let area = monitor_work_area_at(anchor_point(&window));
+    let b = bounds(area, layout.side, layout.width);
+    // A pushed-aside panel sits in its own strip, outside the work area: keep its outer edge.
+    if layout.push_aside {
+        if let (Ok(p), Ok(s)) = (window.outer_position(), window.outer_size()) {
+            let x = if layout.side == Side::Right { p.x + s.width as i32 - b.width } else { p.x };
+            apply(&window, Bounds { x, y: p.y, width: b.width, height: s.height as i32 });
+            return Ok(());
+        }
+    }
+    apply(&window, b);
     Ok(())
 }
 

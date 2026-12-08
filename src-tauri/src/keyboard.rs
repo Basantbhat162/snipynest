@@ -235,8 +235,13 @@ impl Drop for Service {
         }
     }
 }
+/// "Release keys now" from Settings: the keyboard thread may take up to 3 s, so it never
+/// runs on the UI thread.
 #[tauri::command]
-pub fn disarm(app: tauri::AppHandle) -> Result<(), String> {
+pub async fn disarm(app: tauri::AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || disarm_now(app)).await.map_err(|e| e.to_string())?
+}
+pub fn disarm_now(app: tauri::AppHandle) -> Result<(), String> {
     use tauri::{Emitter, Manager};
     let state = app.state::<crate::AppState>();
     let mut prefs = state.preferences.write();
