@@ -385,6 +385,11 @@ pub fn editor_mode(app: &AppHandle, window: &WebviewWindow, expanded: bool) {
     }
 }
 
+/// Whether the panel stays open beside other apps ("Keep open").
+pub fn kept_open(app: &AppHandle) -> bool {
+    layout(app).keep_open
+}
+
 /// Whether the window that now has focus belongs to SnipyNest (its popup, a Save dialog).
 fn foreground_is_ours() -> bool {
     unsafe {

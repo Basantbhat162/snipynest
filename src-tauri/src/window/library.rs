@@ -216,6 +216,7 @@ pub fn hide(app: &AppHandle) -> Result<(), String> {
     crate::commands::hide_history_window(&window)?;
     super::panel::hidden();
     super::history_closed(app);
+    crate::keyboard::end_recording(app, None);
     Ok(())
 }
 
@@ -223,8 +224,11 @@ pub fn hide(app: &AppHandle) -> Result<(), String> {
 pub fn toggle(app: &AppHandle) {
     let Some(window) = app.get_webview_window(LABEL) else { return };
     let visible = window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false);
-    // A docked panel toggles on visibility: a kept-open panel beside your work is "open".
-    let front = visible && (super::panel::dressed() || window.is_focused().unwrap_or(false));
+    // "In front" is the window you are using, or a kept-open panel beside your work. A panel
+    // left showing behind other windows (it did not get to hide) is brought forward, so the
+    // shortcut never seems to do nothing.
+    let kept_open = super::panel::dressed() && super::panel::kept_open(app);
+    let front = visible && (window.is_focused().unwrap_or(false) || kept_open);
     if front && !editor_expanded(app) {
         let _ = hide(app);
     } else {
@@ -247,6 +251,7 @@ static HIDDEN_FOR_CAPTURE: AtomicBool = AtomicBool::new(false);
 /// Hides a showing Library so a capture does not include it. Call on the UI thread.
 pub fn hide_for_capture(app: &AppHandle) -> Result<(), String> {
     let Some(window) = app.get_webview_window(LABEL) else { return Ok(()) };
+    crate::keyboard::end_recording(app, None);
     if window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false) {
         HIDDEN_FOR_CAPTURE.store(true, Ordering::SeqCst);
         crate::commands::hide_history_window(&window)?;

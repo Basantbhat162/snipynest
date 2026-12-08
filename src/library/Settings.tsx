@@ -237,7 +237,7 @@ export function Settings({
                 <fieldset className="settings-section">
                   <legend>Opening the clipboard</legend>
                   <label className="preference-toggle"><span>Clipboard shortcut<small>Opens the clipboard at the text cursor, ready to paste.</small>{note(3)}</span><input aria-label="Clipboard shortcut" {...noteProps(3)} value={draft.quickClipboardShortcut ?? "Ctrl+Alt+V"} onChange={e => edit({ ...draft, quickClipboardShortcut: e.target.value })} {...recordKeys(value => edit({ ...draft, quickClipboardShortcut: value }))} /></label>
-                  <label className="preference-toggle"><span>Use SnipyNest for Win+V<small>While SnipyNest runs. Turn it off to get the Windows clipboard back.</small></span><input type="checkbox" role="switch" checked={draft.replaceWinV ?? false} onChange={e => edit({ ...draft, replaceWinV: e.target.checked })} /></label>
+                  <label className="preference-toggle"><span>Use SnipyNest for Win+V<small>Switches off Windows’ own clipboard panel until you turn this off or uninstall SnipyNest. Turning it on or off restarts the taskbar once, which closes File Explorer windows.</small></span><input type="checkbox" role="switch" checked={draft.replaceWinV ?? false} onChange={e => edit({ ...draft, replaceWinV: e.target.checked })} /></label>
                 </fieldset>
                 <PasteSettings draft={draft} onChange={edit} />
               </div>

@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
+import {listen} from "@tauri-apps/api/event";
 import type {Preferences} from "../types/clip";
 type Binding=NonNullable<Preferences["singleKeyBindings"]>[number];
 const actions:[Binding["action"],string][]=[["snip","Screen snip"],["snapshot","Quick snapshot"],["history","Open Library"],["browserVisible","Browser visible PNG"],["browserFull","Browser full PNG"],["browserPdf","Browser full PDF"]];
@@ -19,6 +20,8 @@ export function KeyboardSettings({draft,onChange,busy,onBusyChange}:{draft:Prefe
   const mounted=useRef(true);
   const bindings=draft.singleKeyBindings||[];
   useEffect(()=>{onBusyChange(working||recording!==null);return()=>onBusyChange(false);},[working,recording,onBusyChange]);
+  // The app ends a recording that waited too long or outlived the window; follow it here.
+  useEffect(()=>{const off=listen("key-recording-ended",()=>{if(!recordingToken.current)return;recordingToken.current=null;setRecording(null);setMessage("Recording ended. Your keys are on again.");});return()=>{void off.then(stop=>stop()).catch(()=>{});};},[]);
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;const token=recordingToken.current;recordingToken.current=null;if(token)void invoke("finish_key_recording",{token}).catch(()=>{});};},[]);
   const finishRecording=async()=>{
     const token=recordingToken.current;recordingToken.current=null;setRecording(null);

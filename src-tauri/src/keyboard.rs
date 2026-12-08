@@ -182,6 +182,16 @@ impl Service {
     pub fn cancel_recording(&self) {
         self.recording.lock().take();
     }
+    /// Ends a recording nobody finished (Settings was hidden, a snip started, time ran out)
+    /// and puts the saved keys back. `token` limits it to one recording.
+    pub fn abandon_recording(&self, token: Option<&str>, enabled: bool, bindings: &[Binding]) -> Result<bool, String> {
+        let mut recording = self.recording.lock();
+        if recording.is_none() || token.is_some_and(|token| recording.as_deref() != Some(token)) {
+            return Ok(false);
+        }
+        *recording = None;
+        self.apply(enabled, bindings).map(|_| true)
+    }
     pub fn is_recording(&self) -> bool {
         self.recording.lock().is_some()
     }
@@ -253,16 +263,43 @@ pub fn single_key_status(state: tauri::State<'_, crate::AppState>) -> Status {
         recording: state.single_keys.is_recording(),
     }
 }
+/// How long a recording may wait for a key before the saved keys come back by themselves.
+const RECORDING_LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
+/// Ends any unfinished recording and registers the saved keys again, off the UI thread.
+/// Called when the Library hides or a capture starts: single keys never stay released.
+pub fn end_recording(app: &tauri::AppHandle, token: Option<String>) {
+    use tauri::{Emitter, Manager};
+    if !app.state::<crate::AppState>().single_keys.is_recording() {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let state = app.state::<crate::AppState>();
+        let prefs = state.preferences.write();
+        match state.single_keys.abandon_recording(token.as_deref(), prefs.single_key_enabled, &prefs.single_key_bindings) {
+            Ok(true) => { let _ = app.emit("key-recording-ended", ()); }
+            Ok(false) => {}
+            Err(error) => { let _ = app.emit("capture-error", serde_json::json!({ "message": format!("Single keys could not be turned back on: {error}") })); }
+        }
+    });
+}
 #[tauri::command]
 pub async fn begin_key_recording(app: tauri::AppHandle) -> Result<String, String> {
     use tauri::Manager;
-    tauri::async_runtime::spawn_blocking(move || {
+    let handle = app.clone();
+    let token = tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<crate::AppState>();
         let _prefs = state.preferences.read();
         state.single_keys.begin_recording()
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())??;
+    let limit = token.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(RECORDING_LIMIT);
+        end_recording(&handle, Some(limit));
+    });
+    Ok(token)
 }
 #[tauri::command]
 pub async fn finish_key_recording(app: tauri::AppHandle, token: String) -> Result<(), String> {

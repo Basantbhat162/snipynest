@@ -39,6 +39,28 @@
     ${Loop}
     FindClose $0
     RMDir "$APPDATA\omnicopy\OmniCopy\data\browser-control"
+    ; Give Win+V back to Windows when SnipyNest switched it off ("Use SnipyNest for Win+V").
+    ; Only the V that SnipyNest added; other letters stay. Explorer sees it at next sign-in.
+    ReadRegStr $0 HKCU "Software\SnipyNest" "TurnedOffWindowsWinV"
+    ${If} $0 == "1"
+      ReadRegStr $1 HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" "DisabledHotkeys"
+      StrCpy $2 ""
+      StrCpy $3 0
+      ${Do}
+        StrCpy $4 $1 1 $3
+        ${IfThen} $4 == "" ${|} ${Break} ${|}
+        ; LogicLib's == ignores case, so this drops v as well as V.
+        ${IfThen} $4 != "V" ${|} StrCpy $2 "$2$4" ${|}
+        IntOp $3 $3 + 1
+      ${Loop}
+      ${If} $2 == ""
+        DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" "DisabledHotkeys"
+      ${Else}
+        WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" "DisabledHotkeys" $2
+      ${EndIf}
+      DeleteRegValue HKCU "Software\SnipyNest" "TurnedOffWindowsWinV"
+      DeleteRegKey /ifempty HKCU "Software\SnipyNest"
+    ${EndIf}
     ; "Also delete my clipboard history": history lives in the legacy OmniCopy folder, not
     ; in the bundle folders the template removes, so remove it here. Updates never do this.
     ${If} $DeleteAppDataCheckboxState = 1

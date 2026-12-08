@@ -513,12 +513,14 @@ fn update_preferences_inner(
     let changed = previous.quick_clipboard_shortcut != preferences.quick_clipboard_shortcut || previous.replace_win_v != preferences.replace_win_v
         || app.state::<AppState>().quick_keys.error.lock().is_some();
     if changed { app.state::<AppState>().quick_keys.apply(&preferences.quick_clipboard_shortcut, preferences.replace_win_v)?; }
+    let turned = previous.replace_win_v != preferences.replace_win_v;
     let result = update_preferences_core(app.clone(), preferences);
     if result.is_err() && changed {
         if let Err(error) = app.state::<AppState>().quick_keys.apply(&previous.quick_clipboard_shortcut, previous.replace_win_v) {
             return Err(format!("Settings were not saved. Quick Clipboard shortcut could not be restored: {error}"));
         }
     }
+    if let (Ok(saved), true) = (&result, turned) { crate::quick_keys::hand_over_win_v(app.clone(), saved.replace_win_v, true); }
     result
 }
 

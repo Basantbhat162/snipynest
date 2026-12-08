@@ -20,6 +20,8 @@ use super::win32::{read_clipboard_sequence, ClipboardItem};
 
 const WM_UPDATE_SHORTCUTS: u32 = WM_USER + 102;
 const WM_RECOVER_LISTENER: u32 = WM_USER + 103;
+/// Sent by a second launch of SnipyNest: open the Library in the running one.
+pub const WM_SHOW_LIBRARY: u32 = WM_USER + 104;
 // Power/display broadcasts are sent directly to WndProc, not returned by GetMessage.
 // Forward them to the ordinary message loop so recovery cannot re-enter clipboard work.
 unsafe extern "system" fn listener_proc(
@@ -325,6 +327,9 @@ impl ClipboardListener {
                         }
                         if msg.message == WM_HOTKEY {
                             on_hotkey(msg.wParam);
+                        }
+                        if msg.message == WM_SHOW_LIBRARY {
+                            on_hotkey(5);
                         }
 
                         if msg.message == WM_CLIPBOARDUPDATE

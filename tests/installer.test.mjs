@@ -13,3 +13,13 @@ test("replacing another version runs the old uninstaller as an update, so it nev
 test("the uninstaller deletes history only when asked and never during an update", () => {
   assert.match(nsi, /\$\{If\} \$DeleteAppDataCheckboxState = 1\s+\$\{AndIf\} \$UpdateMode <> 1/);
 });
+
+const hooks = readFileSync(new URL("../src-tauri/installer/hooks.nsh", import.meta.url), "utf8");
+test("uninstalling gives Win+V back to Windows only when SnipyNest took it, and never during an update", () => {
+  const block = hooks.slice(hooks.indexOf("!macro NSIS_HOOK_POSTUNINSTALL"));
+  const guard = block.indexOf("${If} $UpdateMode <> 1");
+  const mark = block.indexOf('ReadRegStr $0 HKCU "Software\\SnipyNest" "TurnedOffWindowsWinV"');
+  assert.ok(guard >= 0 && mark > guard, "only on a real uninstall");
+  assert.ok(block.includes('${IfThen} $4 != "V" ${|} StrCpy $2 "$2$4" ${|}'), "other letters are kept");
+  assert.ok(block.includes('DeleteRegValue HKCU "Software\\SnipyNest" "TurnedOffWindowsWinV"'));
+});

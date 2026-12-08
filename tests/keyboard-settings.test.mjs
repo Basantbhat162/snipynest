@@ -8,7 +8,7 @@ function fixture(){
   const slots=[],effects=[],cleanups=[],calls=[];let busy;
   const hooks={useRef(initial){const i=cursor++;if(!(i in slots))slots[i]={current:initial};return slots[i];},useState(initial){const i=cursor++;if(!(i in slots))slots[i]=initial;return[slots[i],value=>{slots[i]=typeof value==='function'?value(slots[i]):value;}];},useEffect(fn,deps){const i=cursor++;if(!deps||!slots[i]||deps.some((v,j)=>v!==slots[i][j]))effects.push(()=>{cleanups[i]?.();cleanups[i]=fn();});slots[i]=deps;}};
   const jsx=(type,props)=>({type,props}),exports={};
-  const modules={react:hooks,'react/jsx-runtime':{jsx,jsxs:jsx},'@tauri-apps/api/core':{invoke:async name=>{calls.push(name);return name==='begin_key_recording'?'recording-token':name==='install_browser_control'?'Helper registered':{connected:false,ready:false,active:false};}}};
+  const modules={react:hooks,'react/jsx-runtime':{jsx,jsxs:jsx},'@tauri-apps/api/event':{listen:async()=>()=>{}},'@tauri-apps/api/core':{invoke:async name=>{calls.push(name);return name==='begin_key_recording'?'recording-token':name==='install_browser_control'?'Helper registered':{connected:false,ready:false,active:false};}}};
   const win={addEventListener(type,fn){if(type==='keydown')keydown=fn;},removeEventListener(type,fn){if(type==='keydown'&&keydown===fn)keydown=undefined;}};
   new Function('require','exports','window','setInterval','clearInterval',compiled)(name=>modules[name],exports,win,()=>0,()=>{});
   const onBusyChange=value=>busy=value;

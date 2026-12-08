@@ -264,6 +264,8 @@ pub fn run() {
                 let _ = app.run_on_main_thread(move || {
                     if action == 0 {
                         window::recover_after_resume(&app2);
+                    } else if action == 5 {
+                        let _ = window::library::show(&app2);
                     } else if action == 4 {
                         tauri::async_runtime::spawn(async move {
                             if let Err(error) = screen_capture::capture_monitor(app2.clone()).await
@@ -386,6 +388,9 @@ pub fn run() {
                 let _ = preferences::set_start_at_login(true);
             }
             *app_handle_holder.write() = Some(app_handle.clone());
+            if app.state::<AppState>().preferences.read().replace_win_v {
+                quick_keys::hand_over_win_v(app_handle.clone(), true, false);
+            }
 
             // Create System Tray Menu
             let toggle_item = MenuItem::with_id(app, "toggle", "Open Library", true, None::<&str>)?;
@@ -530,6 +535,8 @@ pub fn run() {
                 match event {
                     tauri::WindowEvent::CloseRequested { api, .. } => { api.prevent_close(); let _ = quick_clipboard::dismiss(window.app_handle(), None); }
                     // Clicking anywhere else closes the popup, like the Windows clipboard.
+                    // Focus taken back while the shortcut is still held is not a click elsewhere.
+                    tauri::WindowEvent::Focused(false) if quick_clipboard::just_opened(window.app_handle()) => { let _ = window.set_focus(); }
                     tauri::WindowEvent::Focused(false) if quick_clipboard::active(window.app_handle()) && !window::has_native_focus(window) => { let _ = quick_clipboard::dismiss(window.app_handle(), None); }
                     _ => {}
                 }
