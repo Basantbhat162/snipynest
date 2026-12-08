@@ -4,7 +4,7 @@
 // and smoothness with the CPU slowed 4x. Screenshots and a JSON report go to --out.
 // Usage: node design/prototype/check.mjs --out <folder> [--browser <path to msedge.exe>] [--only group,group]
 import { spawn } from "node:child_process";
-import { mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { mkdirSync, writeFileSync, rmSync, readdirSync, statSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
@@ -32,7 +32,31 @@ if (!args.only) {
 const page = pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), "index.html")).href;
 const port = 9300 + Math.floor(Math.random() * 400);
 const profile = join(tmpdir(), "snipynest-proto-" + port);
+// Each run makes a throwaway Edge profile (about 200 MB). Remove profiles left by runs that
+// crashed. Only profiles untouched for two hours go, so a check running now keeps its own.
+for (const name of readdirSync(tmpdir())) {
+  if (!name.startsWith("snipynest-proto-") || name === "snipynest-proto-" + port) continue;
+  try {
+    const dir = join(tmpdir(), name);
+    if (Date.now() - statSync(dir).mtimeMs > 2 * 60 * 60 * 1000) rmSync(dir, { recursive: true, force: true });
+  } catch {}
+}
 const proc = spawn(browser, ["--headless=new", "--disable-gpu", "--hide-scrollbars", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-renderer-backgrounding", "--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows", "about:blank"], { stdio: "ignore" });
+// Close Edge and delete its profile on every way out, including a crash in a timer.
+let closed = false;
+async function closeBrowser() {
+  if (closed) return;
+  closed = true;
+  try { proc.kill(); } catch {}
+  await new Promise((res) => { if (proc.exitCode !== null) res(); else { proc.once("exit", res); setTimeout(res, 3000); } });
+  try { rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch {}
+}
+process.on("exit", () => {
+  if (closed) return;
+  try { proc.kill(); } catch {}
+  try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
+});
+process.on("uncaughtException", async (e) => { console.error(e); process.exitCode = 1; await closeBrowser(); process.exit(1); });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let ws, nextId = 1;
@@ -864,7 +888,5 @@ try {
 } finally {
   try { writeFileSync(join(out, args.report || "report.json"), JSON.stringify(report, null, 2)); } catch {}
   try { ws?.close(); } catch {}
-  proc.kill();
-  await sleep(300);
-  try { rmSync(profile, { recursive: true, force: true }); } catch {}
+  await closeBrowser();
 }
