@@ -30,7 +30,7 @@ export function KeyboardSettings({draft,onChange,busy,onBusyChange}:{draft:Prefe
   };
   const assign=(action:Binding["action"],key:string)=>{
     if(key && bindings.some(binding=>binding.key===key && binding.action!==action)){setError(`${label(key)} is already assigned. Clear its other action first.`);return;}
-    onChange({...draft,singleKeyBindings:[...bindings.filter(binding=>binding.action!==action),...(key?[{key,action}]:[])]});setError("");setMessage(key?`${label(key)} selected for ${actions.find(item=>item[0]===action)?.[1]}. Save settings to apply.`:"Key cleared. Save settings to apply.");
+    onChange({...draft,singleKeyBindings:[...bindings.filter(binding=>binding.action!==action),...(key?[{key,action}]:[])]});setError("");setMessage(key?`${label(key)} selected for ${actions.find(item=>item[0]===action)?.[1]}.`:"Key cleared.");
   };
   useEffect(()=>{
     if(!recording)return;
@@ -58,13 +58,13 @@ export function KeyboardSettings({draft,onChange,busy,onBusyChange}:{draft:Prefe
       <legend>Single-key capture</legend>
       <p className="settings-description">Assign spare keys on any standard Windows keyboard. Assigned keys replace their normal action while this mode is on, including while SnipyNest is in the tray.</p>
       <label className="preference-toggle"><span>Enable single-key mode<small>Only your assigned bare keys are reserved. Ctrl/Shift combinations stay available.</small></span><input type="checkbox" role="switch" checked={draft.singleKeyEnabled??false} onChange={event=>onChange({...draft,singleKeyEnabled:event.target.checked})}/></label>
-      <p role="status" className="settings-description">{recording||keyStatus?.recording?"Listening for a key; capture keys are temporarily released.":keyStatus?.active?"Single-key mode is active in Windows.":keyStatus?"Single-key mode is off in Windows. Enable it and Save settings to activate your assignments.":"Checking active key registrations…"}</p>
+      <p role="status" className="settings-description">{recording||keyStatus?.recording?"Listening for a key; capture keys are temporarily released.":keyStatus?.active?"Single-key mode is active in Windows.":keyStatus?"Single-key mode is off in Windows. Turn it on, or choose keys no other app uses.":"Checking active key registrations…"}</p>
       {actions.map(([action,title])=><div className="key-binding" key={action}>
         <label htmlFor={`key-${action}`}>{title}</label>
         <div className="key-binding-controls"><select id={`key-${action}`} value={bindings.find(binding=>binding.action===action)?.key||""} onChange={event=>assign(action,event.target.value)}><option value="">Not assigned</option>{keys.map(key=><option key={key} value={key}>{label(key)}</option>)}</select><button type="button" className="button" aria-label={`Record key for ${title}`} aria-pressed={recording===action} onClick={()=>void record(action)}>{recording===action?"Press key…":"Record"}</button></div>
       </div>)}
       <button type="button" className="button" onClick={()=>{recordingToken.current=null;setRecording(null);void invoke("disarm").then(()=>{onChange({...draft,singleKeyEnabled:false});setMessage("Keys released immediately.");}).catch(error=>setError(String(error)));}}>Release keys now</button>
-      <p className="settings-description">Save settings to apply assignments. Exit the app or use the tray’s Disable single-key mode command to restore your keys. Print Screen may already be owned by Windows or another app.</p>
+      <p className="settings-description">Changes apply at once. Exit the app or use the tray’s Disable single-key mode command to restore your keys. Print Screen may already be owned by Windows or another app.</p>
       <p role="status">{message}</p>{error&&<p role="alert" className="error-text">{error}</p>}
       {recording&&<button type="button" className="text-button" onClick={()=>void finishRecording()}>Cancel recording</button>}
     </fieldset>

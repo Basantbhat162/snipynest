@@ -145,7 +145,6 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .preference-toggle input[type="checkbox"]:checked::before { background: var(--on-accent); transform: translateX(20px); }
 .preference-toggle input[type="checkbox"]:checked:hover::before { transform: translateX(20px) scale(1.15); }
 .preference-toggle input[type="checkbox"]:disabled { cursor: default; opacity: .45; }
-.preferences-save { position: sticky; bottom: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 -20px; padding: 12px 20px; border-top: 1px solid var(--border); background: var(--surface); font-size: 12px; color: var(--success); }
 /* Storage tiles and the key reference */
 .storage-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 4px; margin: 0 0 4px; }
 .storage-list > div { display: flex; flex-direction: column-reverse; gap: 2px; padding: 12px 16px; border: 1px solid var(--border); border-radius: var(--radius-m); background: var(--panel); }
@@ -165,7 +164,6 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 /* ---------- Narrow, short, reduced motion, forced colours ---------- */
 @media (max-width: 350px) {
   .dialog-body { padding-inline: 14px; }
-  .preferences-save { margin-inline: -14px; padding-inline: 14px; }
   .preference-toggle { padding-inline: 12px; }
 }
 @media (max-width: 380px) {

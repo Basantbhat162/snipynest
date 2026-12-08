@@ -4,7 +4,7 @@
 //! hides on its own when it loses focus.
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 use super::position::{active_monitor_work_area, monitor_work_area_at, MonitorBounds};
 
@@ -97,9 +97,17 @@ fn bounds_of(window: &WebviewWindow) -> Option<Bounds> {
     Some(Bounds { x: position.x, y: position.y, width: size.width as i32, height: size.height as i32 })
 }
 
+/// Places the window's outer rectangle (frame and title bar included), the same rectangle
+/// `bounds_of` reads. Setting the inner size instead grew the window by its frame each time,
+/// so its bottom slid under the taskbar.
 fn apply(window: &WebviewWindow, b: Bounds) {
-    let _ = window.set_size(tauri::PhysicalSize::new(b.width as u32, b.height as u32));
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SetWindowPos, SWP_NOACTIVATE, SWP_NOZORDER};
+    let Ok(hwnd) = window.hwnd() else { return };
+    // Moving first lets Windows rescale the window for the target display's DPI.
     let _ = window.set_position(tauri::PhysicalPosition::new(b.x, b.y));
+    unsafe {
+        SetWindowPos(hwnd.0 as _, std::ptr::null_mut(), b.x, b.y, b.width, b.height, SWP_NOZORDER | SWP_NOACTIVATE);
+    }
 }
 
 fn editor_expanded(app: &AppHandle) -> bool {
@@ -189,7 +197,14 @@ pub fn show(app: &AppHandle) -> Result<(), String> {
         place(&window);
     }
     window.show().map_err(|e| e.to_string())?;
-    window.set_focus().map_err(|e| e.to_string())
+    window.set_focus().map_err(|e| e.to_string())?;
+    // Messages from startup (settings repaired, a key refused) are shown the first time the
+    // Library is on screen, so they are never shown to a hidden window and lost.
+    let notices: Vec<String> = std::mem::take(&mut *app.state::<crate::AppState>().startup_notices.lock());
+    if !notices.is_empty() {
+        let _ = app.emit_to(LABEL, "capture-error", serde_json::json!({ "message": notices.join(" ") }));
+    }
+    Ok(())
 }
 
 /// Hides the Library. It keeps running in the tray, and the next opening restores it.

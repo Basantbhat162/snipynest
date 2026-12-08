@@ -91,6 +91,7 @@ test('the toast says what happened to the capture',()=>{
  assert.equal(toastText({clip_type:'file'},{copied:true},1,false).title,'PDF saved to Library');
  assert.equal(toastText(image,{copied:true},4,true).sub,'800 × 600 · saving paused');
  assert.equal(toastText(null,null,0,false).title,'Your captures appear here');
+ assert.equal(toastText(null,null,0,false,'Page Up').sub,'Snip with Page Up','the hint names the snip shortcut the person chose');
 });
 
 test('Delete moves the capture to Trash and Undo restores it; a new capture ends the Undo',async()=>{

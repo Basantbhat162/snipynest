@@ -18,7 +18,7 @@ export function ThemeChoice() {
       </select>
     </label>
     <label className="preference-toggle">
-      <span>Accent colour<small>Windows uses your accent from Personalization. Colours are adjusted to stay readable.</small></span>
+      <span>Accent colour<small>Windows uses your accent from Personalization. Colours are adjusted to stay readable, and grey accents use the SnipyNest teal.</small></span>
       <select aria-label="Accent colour" value={accent} onChange={event => {
         try { setAccentChoice(event.target.value as AccentChoice); setError(""); }
         catch { setError("Could not save the accent colour. Please try again."); }

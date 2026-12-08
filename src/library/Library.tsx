@@ -20,7 +20,7 @@ import { selectionAfterDrop, selectRange } from "../lib/selection";
 import { eraseMessage, skipMessage, type SkipReason } from "../lib/privacy";
 import { perfMark } from "../lib/perf";
 import { Settings, type Page } from "./Settings";
-import { NAV, TITLES, navCounts, clipsN, buildItems, gridColumns, tileHeight, HEAD_HEIGHT, ROW_HEIGHT, libraryKey, type Section, type Mode } from "./model";
+import { NAV, TITLES, navCounts, clipsN, buildItems, gridColumns, tileHeight, HEAD_HEIGHT, ROW_HEIGHT, libraryKey, pressStartsDrag, type Section, type Mode } from "./model";
 import type { Clip, ClipFilter, Preferences, StorageStats } from "../types/clip";
 import "../App.css";
 import "./library.css";
@@ -97,9 +97,8 @@ const Row = memo(function Row({ clip, index, active, checked, query, trash, tool
       aria-selected={checked}
       className={"lrow" + (menuOpen ? " mopen" : "")}
       data-active={active || undefined}
-      title={tools && !trash ? (clip.clip_type === "image" ? "Click to copy · double-click to edit · drag into any app" : "Click to copy · drag into any app") : undefined}
       {...(trash ? {} : drag)}
-      onPointerDown={event => { dragged.current = false; if (!trash && !(event.target as Element).closest(".rb")) drag.onPointerDown(event); }}
+      onPointerDown={event => { dragged.current = false; if (!trash && pressStartsDrag(event.target)) drag.onPointerDown(event); }}
       onClick={event => { if (dragged.current) { dragged.current = false; return; } if (!(event.target as Element).closest(".rb")) actions.click(index, event); }}
       onDoubleClick={event => { if (!(event.target as Element).closest(".rb")) actions.double(index); }}
       onContextMenu={event => { event.preventDefault(); actions.menu(index, { left: event.clientX, top: event.clientY, right: event.clientX, bottom: event.clientY }, true); }}
@@ -146,7 +145,7 @@ const Tile = memo(function Tile({ clip, index, active, checked, actions }: {
       data-active={active || undefined}
       onContextMenu={event => { event.preventDefault(); actions.menu(index, { left: event.clientX, top: event.clientY, right: event.clientX, bottom: event.clientY }, true); }}
       {...drag}
-      onPointerDown={event => { dragged.current = false; drag.onPointerDown(event); }}
+      onPointerDown={event => { dragged.current = false; if (pressStartsDrag(event.target)) drag.onPointerDown(event); }}
       onClick={event => { if (dragged.current) { dragged.current = false; return; } actions.click(index, event); }}
       onDoubleClick={() => actions.double(index)}
     >
@@ -220,7 +219,7 @@ function RowMenu({ menu, onClose }: { menu: RowMenuState; onClose: (refocus: boo
 /** The drag control in the selection bar: drags every selected clip into another app. */
 function DragSelected({ disabled, onDrag }: { disabled: boolean; onDrag: () => void }) {
   const drag = useNativeDrag(() => { if (!disabled) onDrag(); });
-  return <button className="btn" type="button" disabled={disabled} title="Drag the selected clips into another app" {...drag}><Ic name="select" />Drag</button>;
+  return <button className="btn" type="button" disabled={disabled} aria-label="Drag" title="Drag the selected clips into another app" {...drag}><Ic name="select" /><span className="bl">Drag</span></button>;
 }
 
 type MenuItem = { label: string; onSelect: () => void; disabled?: boolean; danger?: boolean; checked?: boolean; radio?: boolean; separator?: boolean };
@@ -348,6 +347,8 @@ export function Library() {
   const dragPending = useRef(false);
   const [layout, setLayout] = useState<Layout | null>(null);
   const panel = !!layout?.panel;
+  /** Set while the Library is a window only because the panel opened Settings or Trash. */
+  const fromPanel = useRef(false);
   // A panel is always narrow: the preview slides over the list.
   const narrow = useMedia(NARROW) || panel;
   const listRef = useRef<HTMLDivElement>(null);
@@ -426,6 +427,7 @@ export function Library() {
     void invoke<Layout>("get_library_layout").then(setLayout).catch(() => {});
     const subscription = listen<Layout>("library-layout", event => {
       setLayout(event.payload);
+      if (event.payload.panel) fromPanel.current = false;
       if (event.payload.panel) requestAnimationFrame(() => { if (!document.querySelector("dialog[open]")) searchRef.current?.focus({ preventScroll: true }); });
     });
     return () => { void subscription.then(unlisten => unlisten()); };
@@ -658,7 +660,12 @@ export function Library() {
     return () => window.removeEventListener("focus", recover);
   }, [report]);
   const hide = () => void invoke("hide_library").catch(report);
-  const asWindow = (next?: Section) => void invoke("set_library_as_window", { asWindow: true }).then(() => { if (next) setSection(next); }).catch(report);
+  const asWindow = (next?: Section) => void invoke("set_library_as_window", { asWindow: true }).then(() => { fromPanel.current = true; if (next) setSection(next); }).catch(report);
+  /** Back from Settings: to the panel it came from, or to the last list. */
+  const back = () => {
+    setSection(lastView);
+    if (fromPanel.current) { fromPanel.current = false; void invoke("set_library_as_window", { asWindow: false }).catch(report); }
+  };
   const panelOptions = (options: { side?: "left" | "right"; keepOpen?: boolean; pushAside?: boolean; width?: number }) =>
     void invoke<Layout>("set_panel_options", options).then(setLayout).catch(report);
   const chooseSection = (next: Section) => {
@@ -732,6 +739,16 @@ export function Library() {
     restore: (clip: Clip) => void restore([clip.id]),
     purge: (clip: Clip) => setConfirm({ kind: "purge", ids: [clip.id] }),
   });
+
+  // The list's focus ring shows only while it is driven from the keyboard, not after a click.
+  useEffect(() => {
+    const root = document.documentElement;
+    const pointer = () => { root.dataset.input = "pointer"; };
+    const keys = (event: KeyboardEvent) => { if (/^(Arrow|Tab$|Home$|End$|Page)/.test(event.key)) root.dataset.input = "keyboard"; };
+    addEventListener("pointerdown", pointer, true);
+    addEventListener("keydown", keys, true);
+    return () => { removeEventListener("pointerdown", pointer, true); removeEventListener("keydown", keys, true); };
+  }, []);
 
   // ---------- keys ----------
   useEffect(() => {
@@ -850,7 +867,10 @@ export function Library() {
       <main className="lmain" aria-label={title}>
         {settings ? (
           <>
-            <div className="lhead"><h1>Settings</h1></div>
+            <div className="lhead">
+              <button className="ib" type="button" aria-label={fromPanel.current ? "Back to the panel" : "Back"} title={fromPanel.current ? "Back to the panel" : "Back"} onClick={back}><Ic name="back" /></button>
+              <h1>Settings</h1>
+            </div>
             <Settings
               page={page}
               onPageChange={setPage}
@@ -897,6 +917,7 @@ export function Library() {
               </>
             ) : (
             <div className="lhead">
+              {fromPanel.current && <button className="ib" type="button" aria-label="Back to the panel" title="Back to the panel" onClick={back}><Ic name="back" /></button>}
               <h1>{title}</h1>
               <span className="count" aria-live="polite">{count === null ? "" : clipsN(count)}</span>
               {searchBox}
@@ -958,16 +979,16 @@ export function Library() {
                 <b>{checked.size.toLocaleString("en-US")} selected</b>
                 {trash ? (
                   <>
-                    <button className="btn" type="button" disabled={busy} onClick={() => void restore([...checked])}><Ic name="undo" />Restore</button>
-                    <button className="btn danger" type="button" disabled={busy} onClick={() => setConfirm({ kind: "purge", ids: [...checked] })}><Ic name="del" />Delete for good</button>
+                    <button className="btn" type="button" disabled={busy} aria-label="Restore" title="Restore" onClick={() => void restore([...checked])}><Ic name="undo" /><span className="bl">Restore</span></button>
+                    <button className="btn danger" type="button" disabled={busy} aria-label="Delete for good" title="Delete for good" onClick={() => setConfirm({ kind: "purge", ids: [...checked] })}><Ic name="del" /><span className="bl">Delete for good</span></button>
                   </>
                 ) : (
                   <>
-                    <button className="btn" type="button" disabled={busy} onClick={() => void copyChecked()} title="Copy the text of the selected clips, in list order"><Ic name="copy" />Copy text</button>
-                    <button className="btn" type="button" disabled={busy} onClick={() => void pinChecked()}><Ic name="pin" />Pin</button>
+                    <button className="btn" type="button" disabled={busy} aria-label="Copy text" onClick={() => void copyChecked()} title="Copy the text of the selected clips, in list order"><Ic name="copy" /><span className="bl">Copy text</span></button>
+                    <button className="btn" type="button" disabled={busy} aria-label="Pin" title="Pin" onClick={() => void pinChecked()}><Ic name="pin" /><span className="bl">Pin</span></button>
                     <DragSelected disabled={busy} onDrag={() => startDrag(checkedInOrder().map(clip => clip.id))} />
-                    <button className="btn" type="button" disabled={busy} onClick={() => void exportChecked()}><Ic name="save" />Export…</button>
-                    <button className="btn danger" type="button" disabled={busy} onClick={() => void moveToTrash(checkedInOrder().map(clip => clip.id))}><Ic name="del" />Move to Trash</button>
+                    <button className="btn" type="button" disabled={busy} aria-label="Export" title="Export…" onClick={() => void exportChecked()}><Ic name="save" /><span className="bl">Export…</span></button>
+                    <button className="btn danger" type="button" disabled={busy} aria-label="Move to Trash" title="Move to Trash (Delete)" onClick={() => void moveToTrash(checkedInOrder().map(clip => clip.id))}><Ic name="del" /><span className="bl">Move to Trash</span></button>
                   </>
                 )}
                 <button className="ib" type="button" aria-label="Clear selection" title="Clear selection (Esc)" onClick={() => { setChecked(new Set()); focusList(); }}><Ic name="close" /></button>

@@ -57,6 +57,14 @@ export function accentTokens(hex: string, theme: Theme): AccentTokens {
   };
 }
 
+/** The accent SnipyNest paints with: the Windows accent, unless it is missing or so grey that
+ *  buttons, ticks and the current tab would look disabled; then the brand teal. */
+export function usableAccent(system: string | null): string {
+  const rgb = system ? parse(system) : null;
+  if (!rgb) return BRAND_ACCENT;
+  return Math.max(...rgb) - Math.min(...rgb) < 40 ? BRAND_ACCENT : format(rgb);
+}
+
 export function getAccentChoice(): AccentChoice {
   try { return localStorage.getItem(ACCENT_KEY) === "brand" ? "brand" : "system"; } catch { return "system"; }
 }
@@ -66,7 +74,7 @@ const listeners = new Set<() => void>();
 
 function paint() {
   const theme = getTheme();
-  const hex = getAccentChoice() === "system" && systemAccent ? systemAccent : BRAND_ACCENT;
+  const hex = getAccentChoice() === "system" ? usableAccent(systemAccent) : BRAND_ACCENT;
   const tokens = accentTokens(hex, theme);
   const style = document.documentElement.style;
   style.setProperty("--accent", tokens.accent);

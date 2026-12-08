@@ -177,3 +177,11 @@ export function libraryKey(e: KeyLike, c: KeyContext): Command | null {
   }
   return null;
 }
+
+/** A press on a row starts a drag, except on its buttons and its checkbox: those handle
+ *  their own clicks. (The drag holds the pointer, so the click would land on the row and
+ *  copy the clip instead of ticking the box.) */
+export function pressStartsDrag(target: EventTarget | null): boolean {
+  const element = target as { closest?: (selector: string) => unknown } | null;
+  return !(typeof element?.closest === "function" && element.closest(".rb, .cb"));
+}
