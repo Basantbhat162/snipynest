@@ -193,6 +193,59 @@ html, body, #root { height: 100%; }
 .settings-column .preferences-save { position: sticky; bottom: 0; z-index: 1; padding: 12px 0; background: var(--content); }
 .settings-column > :last-child { margin-bottom: 24px; }
 
+/* ---------- side panel (ADR 0029) ----------
+   The same Library, one column wide, docked to a screen edge: search and four buttons, a
+   row of filters, the list, and a footer. The preview slides over the list. */
+.library.panel { display: flex; flex-direction: column; background: var(--content); }
+.library.panel .lmain { flex: 1; margin: 0; border-radius: 0; box-shadow: none; }
+.pgrip { position: absolute; top: 0; bottom: 0; width: 6px; z-index: 26; cursor: ew-resize; touch-action: none; }
+.library.panel[data-side=right] .pgrip { left: 0; }
+.library.panel[data-side=left] .pgrip { right: 0; }
+.pgrip::after { content: ""; position: absolute; top: 50%; width: 2px; height: 32px; margin-top: -16px; border-radius: 1px; background: var(--line2); opacity: 0; transition: opacity var(--t1) linear; }
+.library.panel[data-side=right] .pgrip::after { left: 2px; }
+.library.panel[data-side=left] .pgrip::after { right: 2px; }
+@media (hover: hover) { .pgrip:hover::after { opacity: 1; } }
+.pgrip:focus-visible::after { opacity: 1; background: var(--accent); }
+.phead { display: flex; align-items: center; gap: 2px; padding: 10px 8px 6px 12px; }
+.phead .search { flex: 1; min-width: 0; margin-right: 4px; }
+.phead .snipb { color: var(--accent); }
+.phead .ib[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); }
+.pchips { display: flex; gap: 4px; padding: 2px 12px 8px; overflow-x: auto; scrollbar-width: none; }
+.pchip { flex: none; height: 28px; padding: 0 10px; border: 1px solid var(--line2); border-radius: 14px; background: transparent; color: var(--ink); font-size: 12.5px; white-space: nowrap; }
+@media (hover: hover) { .pchip:hover { background: var(--hover); } }
+.pchip[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.library.panel .lscroll { padding: 0 6px 6px; }
+.library.panel .lrow { gap: 10px; padding: 0 8px 0 6px; }
+.library.panel .lrow .when { width: auto; min-width: 40px; }
+.library.panel .lrow:has(.lead img) .lead { width: 72px; height: 40px; }
+.pfoot { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 8px 4px 14px; border-top: 1px solid var(--line); font-size: 12px; color: var(--ink2); }
+.pfoot > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pfoot .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none; }
+.pfoot .dot.off { background: var(--ink3); }
+.pfoot .lnk { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border: 0; border-radius: var(--r1); background: transparent; color: var(--accent); font-size: 12px; white-space: nowrap; }
+.pfoot .lnk .ic { font-size: 12px; }
+@media (hover: hover) { .pfoot .lnk:hover { background: var(--hover); } }
+.library.panel .selbar { margin: 0 6px 6px; }
+.library.panel .lprev { left: 6px; right: 6px; top: 6px; bottom: 6px; width: auto; }
+.library.panel .lmenu { right: 0; }
+.lmenu.rmenu { position: fixed; right: auto; top: auto; z-index: 40; overscroll-behavior: contain; }
+.lmenu.rmenu button { gap: 10px; padding: 0 10px; }
+.lmenu.rmenu button > span { flex: 1; }
+.lmenu.rmenu button > .ic { width: 16px; color: var(--ink2); }
+.lmenu.rmenu button.danger > .ic { color: inherit; }
+.lmenu.rmenu small { color: var(--ink3); font-size: 12px; }
+/* Panel rows: Edit, Copy, Pin and More appear on the row under the pointer, over its time. */
+.lrow .racts { display: none; position: absolute; right: 6px; top: 50%; transform: translateY(-50%); gap: 0; padding: 2px; border-radius: var(--r1); background: var(--card); box-shadow: 0 0 0 1px var(--edge); }
+.lrow .racts .ib { width: 28px; height: 28px; }
+@media (hover: hover) { .lrow:hover .racts { display: flex; } }
+.lrow.mopen .racts, .lrow[data-active]:focus-within .racts { display: flex; }
+.lscroll:focus-visible .lrow[data-active] .racts { display: flex; }
+@media (hover: none) { .library.panel .lrow .racts { display: flex; position: static; transform: none; box-shadow: none; background: transparent; } .library.panel .lrow .when { display: none; } }
+.lmenu hr { margin: 4px 0; border: 0; border-top: 1px solid var(--line); }
+.lmenu button.checkable { padding-left: 8px; gap: 8px; }
+.lmenu .mcheck { width: 16px; display: grid; place-items: center; color: var(--accent); }
+.lmenu .mcheck .ic { font-size: 12px; }
+
 /* ---------- narrow windows ---------- */
 @media (max-width: 1000px) {
   .library, .library.nopreview { grid-template-columns: 184px minmax(0, 1fr); }
@@ -219,8 +272,12 @@ html, body, #root { height: 100%; }
 }
 @media (forced-colors: active) {
   .navi[aria-current=page], .lrow[data-active], .tile[data-active] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .pchip[aria-pressed=true] { forced-color-adjust: none; background: Highlight; border-color: Highlight; color: HighlightText; }
+  .pgrip::after { background: CanvasText; }
+  .lrow .racts, .lmenu.rmenu { border: 1px solid CanvasText; }
   .lrow[aria-selected=true] .cb, .tile[aria-selected=true] .cb { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   .library .search { border: 1px solid CanvasText; }
   /* System colours are kept as written; without this, white text sits on a white backplate. */
   .library .btn.primary { forced-color-adjust: none; background: Highlight; border-color: Highlight; color: HighlightText; }
 }
+@media (max-width: 340px) { .pchips { gap: 3px; padding-inline: 10px; } .pchip { padding: 0 8px; } }

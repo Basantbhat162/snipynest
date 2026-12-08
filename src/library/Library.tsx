@@ -1,7 +1,8 @@
 // The Library window: every saved clip, a preview, selection tools, Trash and Settings.
-// It replaces the right-side History sidebar (ADR 0027). The window is a normal window;
-// Rust shows, hides and places it (src-tauri/src/window/library.rs).
-import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+// It replaces the right-side History sidebar (ADR 0027). Rust shows, hides and places it
+// (src-tauri/src/window/library.rs), as a normal window or as a side panel docked to a
+// screen edge (ADR 0029, src-tauri/src/window/panel.rs); the panel draws a compact layout.
+import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -13,6 +14,7 @@ import { AnnotatorModal } from "../components/AnnotatorModal";
 import { Dialog } from "../components/Dialog";
 import { readDraft } from "../annotation/drafts";
 import { useNativeDrag } from "../lib/useNativeDrag";
+import { swallowNextClick } from "../lib/menuGuard";
 import { useStableHandlers } from "../lib/useStableHandlers";
 import { selectionAfterDrop, selectRange } from "../lib/selection";
 import { eraseMessage, skipMessage, type SkipReason } from "../lib/privacy";
@@ -38,6 +40,9 @@ type Confirm =
   | { kind: "trash-all"; includePinned: boolean };
 
 const MODE_KEY = "snipynest.library.mode";
+/** What Rust made the window: a side panel (and how) or a normal window. */
+export type Layout = { panel: boolean; side: "left" | "right"; keepOpen: boolean; pushAside: boolean; width: number };
+const PANEL_MIN = 320, PANEL_MAX = 600, PANEL_DEFAULT = 380;
 const NARROW = "(max-width: 1000px)";
 
 function Ic({ name }: { name: IconName }) {
@@ -62,7 +67,14 @@ type RowActions = {
   check: (index: number, range: boolean) => void;
   double: (index: number) => void;
   drag: (id: string) => void;
+  /** Opens the clip's menu at a rectangle taken now: the virtual list may replace the row. */
+  menu: (index: number, anchor: Anchor, point: boolean) => void;
+  copy: (index: number) => void;
+  pin: (index: number) => void;
+  edit: (index: number) => void;
 };
+type Anchor = { left: number; top: number; right: number; bottom: number };
+const rect = (el: Element): Anchor => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
 
 function Highlighted({ text, query }: { text: string; query: string }) {
   const [before, match, after] = highlight(text, query);
@@ -70,8 +82,10 @@ function Highlighted({ text, query }: { text: string; query: string }) {
 }
 
 /** One clip in the list. Memoised: it re-renders only when its own props change. */
-const Row = memo(function Row({ clip, index, active, checked, query, trash, actions }: {
-  clip: Clip; index: number; active: boolean; checked: boolean; query: string; trash: boolean; actions: RowActions;
+const Row = memo(function Row({ clip, index, active, checked, query, trash, tools, menuOpen, actions }: {
+  clip: Clip; index: number; active: boolean; checked: boolean; query: string; trash: boolean;
+  /** The side panel shows Edit, Copy, Pin and More on the row under the pointer. */
+  tools: boolean; menuOpen: boolean; actions: RowActions;
 }) {
   const dragged = useRef(false);
   const drag = useNativeDrag(() => { if (!trash) { dragged.current = true; actions.drag(clip.id); } });
@@ -81,12 +95,14 @@ const Row = memo(function Row({ clip, index, active, checked, query, trash, acti
       role="option"
       id={`clip-${clip.id}`}
       aria-selected={checked}
-      className="lrow"
+      className={"lrow" + (menuOpen ? " mopen" : "")}
       data-active={active || undefined}
+      title={tools && !trash ? (clip.clip_type === "image" ? "Click to copy · double-click to edit · drag into any app" : "Click to copy · drag into any app") : undefined}
       {...(trash ? {} : drag)}
-      onPointerDown={event => { dragged.current = false; if (!trash) drag.onPointerDown(event); }}
-      onClick={event => { if (dragged.current) { dragged.current = false; return; } actions.click(index, event); }}
-      onDoubleClick={() => actions.double(index)}
+      onPointerDown={event => { dragged.current = false; if (!trash && !(event.target as Element).closest(".rb")) drag.onPointerDown(event); }}
+      onClick={event => { if (dragged.current) { dragged.current = false; return; } if (!(event.target as Element).closest(".rb")) actions.click(index, event); }}
+      onDoubleClick={event => { if (!(event.target as Element).closest(".rb")) actions.double(index); }}
+      onContextMenu={event => { event.preventDefault(); actions.menu(index, { left: event.clientX, top: event.clientY, right: event.clientX, bottom: event.clientY }, true); }}
     >
       <span className="cb" aria-hidden="true" onClick={event => { event.stopPropagation(); actions.check(index, event.shiftKey); }}><Ic name="check" /></span>
       <span className="lead">
@@ -100,6 +116,15 @@ const Row = memo(function Row({ clip, index, active, checked, query, trash, acti
       </span>
       <span className="pinmark" title={clip.is_pinned ? "Pinned" : undefined}>{clip.is_pinned && <Ic name="pin" />}</span>
       <span className="when">{ago(trash && clip.deleted_at ? clip.deleted_at : clip.created_at)}</span>
+      {tools && !trash && (
+        <span className="racts">
+          {clip.clip_type === "image" && <button className="ib rb" type="button" tabIndex={-1} aria-label="Edit" title="Edit (Ctrl+E)" onClick={() => actions.edit(index)}><Ic name="edit" /></button>}
+          <button className="ib rb" type="button" tabIndex={-1} aria-label="Copy" title="Copy (Enter)" onClick={() => actions.copy(index)}><Ic name="copy" /></button>
+          <button className="ib rb" type="button" tabIndex={-1} aria-label={clip.is_pinned ? "Unpin" : "Pin"} title={`${clip.is_pinned ? "Unpin" : "Pin"} (Ctrl+P)`} onClick={() => actions.pin(index)}><Ic name={clip.is_pinned ? "unpin" : "pin"} /></button>
+          <button className="ib rb" type="button" tabIndex={-1} aria-label="More actions" title="More (Shift+F10)" aria-haspopup="menu" aria-expanded={menuOpen}
+            onClick={event => actions.menu(index, rect(event.currentTarget), false)}><Ic name="more" /></button>
+        </span>
+      )}
     </div>
   );
 });
@@ -119,6 +144,7 @@ const Tile = memo(function Tile({ clip, index, active, checked, actions }: {
       aria-label={`${oneLine(clip) || "Empty clip"}, ${appName(clip)}`}
       className="tile"
       data-active={active || undefined}
+      onContextMenu={event => { event.preventDefault(); actions.menu(index, { left: event.clientX, top: event.clientY, right: event.clientX, bottom: event.clientY }, true); }}
       {...drag}
       onPointerDown={event => { dragged.current = false; drag.onPointerDown(event); }}
       onClick={event => { if (dragged.current) { dragged.current = false; return; } actions.click(index, event); }}
@@ -133,27 +159,92 @@ const Tile = memo(function Tile({ clip, index, active, checked, actions }: {
   );
 });
 
+type RowItem = { label: string; icon: IconName; keys?: string; danger?: boolean; run: () => void } | "-";
+type RowMenuState = { id: string; anchor: Anchor; point: boolean; items: RowItem[] };
+
+/** A clip's menu, placed from a rectangle taken when it opened. It flips above when there is no
+ *  room below, scrolls when it is taller than the window, and closes like a Windows menu. */
+function RowMenu({ menu, onClose }: { menu: RowMenuState; onClose: (refocus: boolean) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [style, setStyle] = useState<CSSProperties>({ opacity: 0 });
+  useLayoutEffect(() => {
+    const el = ref.current!;
+    const r = menu.anchor, floor = innerHeight - 4, roof = 4;
+    const below = floor - (r.bottom + 4), above = r.top - 4 - roof;
+    const up = el.scrollHeight > below && above > below;
+    const maxHeight = Math.max(96, up ? above : below);
+    el.style.maxHeight = `${maxHeight}px`;
+    const { width, height } = el.getBoundingClientRect();
+    const x = Math.max(4, Math.min(menu.point ? r.left : r.right - width, innerWidth - width - 4));
+    const y = Math.max(roof, Math.min(up ? r.top - 4 - height : r.bottom + 4, floor - height));
+    setStyle({ left: x, top: y, maxHeight });
+    el.querySelector<HTMLButtonElement>("button")?.focus();
+  }, [menu]);
+  useEffect(() => {
+    const away = (e: PointerEvent) => { if (ref.current?.contains(e.target as Node)) return; swallowNextClick(); onClose(false); };
+    const wheel = (e: WheelEvent) => { if (!ref.current?.contains(e.target as Node)) onClose(false); };
+    const gone = () => onClose(false);
+    addEventListener("pointerdown", away, true);
+    addEventListener("wheel", wheel, { capture: true, passive: true });
+    addEventListener("blur", gone);
+    addEventListener("resize", gone);
+    return () => {
+      removeEventListener("pointerdown", away, true);
+      removeEventListener("wheel", wheel, true);
+      removeEventListener("blur", gone);
+      removeEventListener("resize", gone);
+    };
+  }, [onClose]);
+  const keys = (e: ReactKeyboardEvent) => {
+    const buttons = [...ref.current!.querySelectorAll<HTMLButtonElement>("button")];
+    const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    const go = (i: number) => { e.preventDefault(); buttons[(i + buttons.length) % buttons.length]?.focus(); };
+    e.stopPropagation();
+    if (e.key === "ArrowDown") go(at + 1);
+    else if (e.key === "ArrowUp") go(at - 1);
+    else if (e.key === "Home") go(0);
+    else if (e.key === "End") go(buttons.length - 1);
+    else if (e.key === "Escape" || e.key === "Tab") { e.preventDefault(); onClose(true); }
+  };
+  return (
+    <div ref={ref} className="lmenu rmenu" role="menu" aria-label="Clip actions" style={style} onKeyDown={keys}>
+      {menu.items.map((item, i) => item === "-" ? <hr key={i} /> : (
+        <button key={item.label} type="button" role="menuitem" className={item.danger ? "danger" : undefined} onClick={() => { onClose(true); item.run(); }}>
+          <Ic name={item.icon} /><span>{item.label}</span><small>{item.keys ?? ""}</small>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** The drag control in the selection bar: drags every selected clip into another app. */
 function DragSelected({ disabled, onDrag }: { disabled: boolean; onDrag: () => void }) {
   const drag = useNativeDrag(() => { if (!disabled) onDrag(); });
   return <button className="btn" type="button" disabled={disabled} title="Drag the selected clips into another app" {...drag}><Ic name="select" />Drag</button>;
 }
 
-function Menu({ label, items }: { label: string; items: { label: string; onSelect: () => void; disabled?: boolean; danger?: boolean }[] }) {
+type MenuItem = { label: string; onSelect: () => void; disabled?: boolean; danger?: boolean; checked?: boolean; radio?: boolean; separator?: boolean };
+function Menu({ label, items, icon = "more" }: { label: string; items: MenuItem[]; icon?: IconName }) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    menu.current?.querySelector<HTMLButtonElement>("[role=menuitem]:not(:disabled)")?.focus();
-    const away = (event: PointerEvent) => { if (!menu.current?.contains(event.target as Node) && !button.current?.contains(event.target as Node)) setOpen(false); };
+    menu.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+    // A press anywhere else, the opening button included, only closes the menu (as in Windows).
+    const away = (event: PointerEvent) => { if (menu.current?.contains(event.target as Node)) return; swallowNextClick(); setOpen(false); };
+    const wheel = (event: WheelEvent) => { if (!menu.current?.contains(event.target as Node)) setOpen(false); };
+    const gone = () => setOpen(false);
     window.addEventListener("pointerdown", away, true);
-    return () => window.removeEventListener("pointerdown", away, true);
+    window.addEventListener("wheel", wheel, { capture: true, passive: true });
+    window.addEventListener("blur", gone);
+    window.addEventListener("resize", gone);
+    return () => { window.removeEventListener("pointerdown", away, true); window.removeEventListener("wheel", wheel, true); window.removeEventListener("blur", gone); window.removeEventListener("resize", gone); };
   }, [open]);
   const close = () => { setOpen(false); button.current?.focus(); };
   return (
     <div className="menuwrap">
-      <button ref={button} className="ib" type="button" aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Ic name="more" /></button>
+      <button ref={button} className="ib" type="button" aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(true)}><Ic name={icon} /></button>
       {open && (
         <div
           ref={menu}
@@ -161,7 +252,7 @@ function Menu({ label, items }: { label: string; items: { label: string; onSelec
           role="menu"
           aria-label={label}
           onKeyDown={event => {
-            const entries = [...(menu.current?.querySelectorAll<HTMLButtonElement>("[role=menuitem]:not(:disabled)") ?? [])];
+            const entries = [...(menu.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
             const at = entries.indexOf(document.activeElement as HTMLButtonElement);
             if (event.key === "Escape" || event.key === "Tab") { event.preventDefault(); event.stopPropagation(); close(); }
             else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -169,14 +260,56 @@ function Menu({ label, items }: { label: string; items: { label: string; onSelec
               const next = entries[(at + (event.key === "ArrowDown" ? 1 : -1) + entries.length) % entries.length];
               next?.focus();
             }
+            else if (event.key === "Home" || event.key === "End") { event.preventDefault(); entries[event.key === "Home" ? 0 : entries.length - 1]?.focus(); }
           }}
         >
-          {items.map(item => (
-            <button key={item.label} type="button" role="menuitem" className={item.danger ? "danger" : undefined} disabled={item.disabled} onClick={() => { close(); item.onSelect(); }}>{item.label}</button>
+          {items.map(item => item.separator ? <hr key={item.label} /> : (
+            <button key={item.label} type="button" role={item.checked === undefined ? "menuitem" : item.radio ? "menuitemradio" : "menuitemcheckbox"}
+              aria-checked={item.checked} className={(item.danger ? "danger" : "") + (item.checked !== undefined ? " checkable" : "")} disabled={item.disabled}
+              onClick={() => { close(); item.onSelect(); }}>
+              {item.checked !== undefined && <span className="mcheck" aria-hidden="true">{item.checked ? <Ic name="check" /> : null}</span>}{item.label}
+            </button>
           ))}
         </div>
       )}
     </div>
+  );
+}
+
+/** The panel's inner edge: drag (or arrow keys) to make the panel wider or narrower.
+ *  The width follows the pointer live; the end is saved. Double-click resets it. */
+function PanelGrip({ layout, onWidth, onDone }: { layout: Layout; onWidth: (width: number) => void; onDone: (width: number) => void }) {
+  const drag = useRef<{ id: number; edge: number; width: number; frame: number } | null>(null);
+  const clamp = (w: number) => Math.round(Math.max(PANEL_MIN, Math.min(PANEL_MAX, w)));
+  const widthAt = (screenX: number) => clamp(layout.side === "right" ? drag.current!.edge - screenX : screenX - drag.current!.edge);
+  return (
+    <div className="pgrip" role="separator" aria-orientation="vertical" aria-label="Panel width" tabIndex={0}
+      aria-valuemin={PANEL_MIN} aria-valuemax={PANEL_MAX} aria-valuenow={layout.width} title="Drag to resize · double-click for the default width"
+      onPointerDown={event => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        // The far edge stays put while the near edge follows the pointer.
+        const edge = layout.side === "right" ? window.screenX + window.outerWidth : window.screenX;
+        drag.current = { id: event.pointerId, edge, width: layout.width, frame: 0 };
+      }}
+      onPointerMove={event => {
+        const d = drag.current;
+        if (!d || d.id !== event.pointerId) return;
+        d.width = widthAt(event.screenX);
+        if (!d.frame) d.frame = requestAnimationFrame(() => { if (drag.current) { drag.current.frame = 0; onWidth(drag.current.width); } });
+      }}
+      onPointerUp={event => { const d = drag.current; if (!d || d.id !== event.pointerId) return; drag.current = null; cancelAnimationFrame(d.frame); onDone(d.width); }}
+      onLostPointerCapture={() => { const d = drag.current; if (d) { drag.current = null; cancelAnimationFrame(d.frame); onDone(d.width); } }}
+      onDoubleClick={() => onDone(PANEL_DEFAULT)}
+      onKeyDown={event => {
+        const step = event.shiftKey ? 64 : 16;
+        const grow = layout.side === "right" ? "ArrowLeft" : "ArrowRight", shrink = layout.side === "right" ? "ArrowRight" : "ArrowLeft";
+        const next = event.key === grow ? layout.width + step : event.key === shrink ? layout.width - step : event.key === "Home" ? PANEL_MIN : event.key === "End" ? PANEL_MAX : null;
+        if (next === null) return;
+        event.preventDefault(); event.stopPropagation();
+        onDone(clamp(next));
+      }} />
   );
 }
 
@@ -201,6 +334,7 @@ export function Library() {
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const anchor = useRef<string | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [rowMenu, setRowMenu] = useState<RowMenuState | null>(null);
   const [full, setFull] = useState<Clip | null>(null);
   const [count, setCount] = useState<number | null>(null);
   const [stats, setStats] = useState<StorageStats | null>(null);
@@ -212,7 +346,10 @@ export function Library() {
   const [quickCrop, setQuickCrop] = useState(false);
   const [draft, setDraft] = useState<Clip | null>(null);
   const dragPending = useRef(false);
-  const narrow = useMedia(NARROW);
+  const [layout, setLayout] = useState<Layout | null>(null);
+  const panel = !!layout?.panel;
+  // A panel is always narrow: the preview slides over the list.
+  const narrow = useMedia(NARROW) || panel;
   const listRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const [width, setWidth] = useState(800);
@@ -256,6 +393,7 @@ export function Library() {
     setChecked(new Set());
     anchor.current = null;
     setPreviewOpen(false);
+    setRowMenu(null);
     listRef.current?.scrollTo({ top: 0 });
   }, [section, search, settings, history, refreshCount]);
 
@@ -282,6 +420,18 @@ export function Library() {
       subscriptions.forEach(subscription => void subscription.then(unlisten => unlisten()).catch(() => {}));
     };
   }, [refreshAll, refreshStats, report]);
+
+  // Rust says what the window is each time it shows: a panel opens with the search ready.
+  useEffect(() => {
+    void invoke<Layout>("get_library_layout").then(setLayout).catch(() => {});
+    const subscription = listen<Layout>("library-layout", event => {
+      setLayout(event.payload);
+      if (event.payload.panel) requestAnimationFrame(() => { if (!document.querySelector("dialog[open]")) searchRef.current?.focus({ preventScroll: true }); });
+    });
+    return () => { void subscription.then(unlisten => unlisten()); };
+  }, []);
+  // The panel shows clips; Trash and Settings open the Library as a window.
+  useEffect(() => { if (panel && (section === "settings" || section === "trash")) setSection("recent"); }, [panel]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Only the image editor blocks closing the window (it asks to keep or discard changes).
   useEffect(() => {
@@ -315,7 +465,7 @@ export function Library() {
   }, [history, report]);
 
   // ---------- layout ----------
-  const grid = mode === "grid" && !trash;
+  const grid = mode === "grid" && !trash && !panel;
   const cols = grid ? gridColumns(width) : 1;
   const { items, itemOf } = useMemo(() => buildItems(clips, view, mode, cols, now), [clips, view, mode, cols, now]);
   const tileH = tileHeight(width, cols);
@@ -486,6 +636,8 @@ export function Library() {
     if (clip.clip_type !== "image") return;
     if (editing) { report("Close the current editor first."); return; }
     setQuickCrop(false);
+    // From the panel, the editor opens in a large window; it docks back when it closes.
+    if (panel) void invoke("set_editor_mode", { mode: "window" }).catch(report);
     setEditing(clip);
   };
   const openFile = (clip: Clip) => run(async () => { await invoke("open_clip_file", { id: clip.id }); });
@@ -508,6 +660,9 @@ export function Library() {
     return () => window.removeEventListener("focus", recover);
   }, [report]);
   const hide = () => void invoke("hide_library").catch(report);
+  const asWindow = (next?: Section) => void invoke("set_library_as_window", { asWindow: true }).then(() => { if (next) setSection(next); }).catch(report);
+  const panelOptions = (options: { side?: "left" | "right"; keepOpen?: boolean; pushAside?: boolean; width?: number }) =>
+    void invoke<Layout>("set_panel_options", options).then(setLayout).catch(report);
   const chooseSection = (next: Section) => {
     if (next === section) { if (!settings) listRef.current?.scrollTo({ top: 0 }); return; }
     setSection(next);
@@ -522,7 +677,9 @@ export function Library() {
       if (event.shiftKey) { toggleCheck(index, true); setActive(index); return; }
       anchor.current = clip.id;
       setActive(index);
-      if (narrow) setPreviewOpen(true);
+      // In the panel a click copies, ready to paste with Ctrl+V; → shows the whole clip.
+      if (panel && !trash) { if (!checked.size) void copy(clip); }
+      else if (narrow) setPreviewOpen(true);
     },
     check: (index: number, range: boolean) => { focusList(); toggleCheck(index, range); setActive(index); },
     double: (index: number) => {
@@ -533,7 +690,35 @@ export function Library() {
       else void copy(clip);
     },
     drag: (id: string) => startDrag(checked.has(id) ? checkedInOrder().map(clip => clip.id) : [id]),
+    menu: (index: number, anchor: Anchor, point: boolean) => {
+      const clip = clips[index];
+      if (!clip) return;
+      // The same ⋯ again closes the menu: its press was used up closing it, so this click never arrives.
+      setActive(index);
+      setRowMenu({ id: clip.id, anchor, point, items: clipMenu(clip) });
+    },
+    copy: (index: number) => { const clip = clips[index]; if (clip) { setActive(index); void copy(clip); } },
+    pin: (index: number) => { const clip = clips[index]; if (clip) { setActive(index); void togglePin(clip); } },
+    edit: (index: number) => { const clip = clips[index]; if (clip) { setActive(index); edit(clip); } },
   });
+  const closeRowMenu = useCallback((refocus: boolean) => { setRowMenu(null); if (refocus) listRef.current?.focus({ preventScroll: true }); }, []);
+  /** What the clip's menu offers: the same actions as the preview, with their keys. */
+  function clipMenu(clip: Clip): RowItem[] {
+    if (trash) return [
+      { icon: "undo", label: "Restore", run: () => void restore([clip.id]) },
+      "-",
+      { icon: "del", label: "Delete for good…", keys: "Del", danger: true, run: () => setConfirm({ kind: "purge", ids: [clip.id] }) },
+    ];
+    const items: RowItem[] = [{ icon: "copy", label: "Copy", keys: panel ? "Enter" : "Ctrl+C", run: () => void copy(clip) }];
+    if (narrow) items.push({ icon: "doc", label: "Preview", keys: panel ? "→" : undefined, run: () => setPreviewOpen(true) });
+    if (clip.clip_type === "image") items.push({ icon: "edit", label: "Edit", keys: "Ctrl+E", run: () => edit(clip) });
+    if (clip.clip_type === "link") items.push({ icon: "open", label: "Open link", run: () => void openLink(clip) });
+    if (clip.clip_type === "file") items.push({ icon: "open", label: "Open", run: () => void openFile(clip) });
+    items.push({ icon: clip.is_pinned ? "unpin" : "pin", label: clip.is_pinned ? "Unpin" : "Pin", keys: "Ctrl+P", run: () => void togglePin(clip) });
+    if (panel) items.push({ icon: "library", label: "Show in the Library window", run: () => asWindow() });
+    items.push("-", { icon: "del", label: "Move to Trash", keys: "Del", danger: true, run: () => { setPreviewOpen(false); void moveToTrash([clip.id]); } });
+    return items;
+  }
 
   const navActions = useStableHandlers({
     choose: (next: Section) => chooseSection(next),
@@ -557,6 +742,16 @@ export function Library() {
       const target = event.target as HTMLElement;
       const inList = !!listRef.current && listRef.current.contains(target);
       const inSearch = target === searchRef.current;
+      if (inList && ((event.key === "F10" && event.shiftKey) || event.key === "ContextMenu") && clips[active]) {
+        event.preventDefault();
+        const row = document.getElementById(`clip-${clips[active].id}`);
+        if (row) rowActions.menu(active, rect(row), false);
+        return;
+      }
+      if (panel && inList && !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey) {
+        if (event.key === "ArrowRight" && clips[active]) { event.preventDefault(); setPreviewOpen(true); return; }
+        if (event.key === "ArrowLeft" && previewOpen) { event.preventDefault(); setPreviewOpen(false); focusList(); return; }
+      }
       const command = libraryKey(event, { inList, inSearch, grid, cols, trash, canUndo: !!notice?.undo });
       if (!command) return;
       if (command.type === "escape") {
@@ -588,7 +783,8 @@ export function Library() {
         case "check-all": setChecked(new Set(clips.map(item => item.id))); break;
         case "open":
           if (!clip) break;
-          if (narrow && !previewOpen) setPreviewOpen(true);
+          if (panel && !trash) void copy(clip);
+          else if (narrow && !previewOpen) setPreviewOpen(true);
           else if (trash) setPreviewOpen(true);
           else void copy(clip);
           break;
@@ -627,9 +823,31 @@ export function Library() {
     return <Empty title="Nothing here yet">Clips of this kind appear as soon as you copy one.</Empty>;
   };
 
+  const searchBox = (
+    <label className="search">
+      <Ic name="search" />
+      <input
+        ref={searchRef}
+        type="text"
+        value={query}
+        onChange={event => setQuery(event.target.value)}
+        placeholder={trash ? "Search Trash" : panel ? "Search clips" : "Search all clips"}
+        aria-label={trash ? "Search Trash" : `Search ${title.toLowerCase()}`}
+        aria-controls="clip-list"
+        autoComplete="off"
+        spellCheck={false}
+        maxLength={200}
+      />
+      {query && <button className="clear" type="button" aria-label="Clear search" title="Clear search (Esc)" onClick={() => { setQuery(""); searchRef.current?.focus(); }}><Ic name="close" /></button>}
+    </label>
+  );
+  const snipShortcut = preferences?.snipShortcut ?? "Ctrl+Shift+S";
+
   return (
-    <div className={"library" + (showPreview ? "" : " nopreview") + (narrow ? " narrow" : "")}>
-      <Nav section={section} counts={counts} busy={busy} snipShortcut={preferences?.snipShortcut ?? "Ctrl+Shift+S"} actions={navActions} />
+    <div className={"library" + (panel ? " panel" : "") + (showPreview ? "" : " nopreview") + (narrow ? " narrow" : "")} data-side={panel ? layout!.side : undefined}>
+      {panel
+        ? <PanelGrip layout={layout!} onWidth={width => void invoke("resize_panel", { width }).catch(report)} onDone={width => panelOptions({ width })} />
+        : <Nav section={section} counts={counts} busy={busy} snipShortcut={snipShortcut} actions={navActions} />}
 
       <main className="lmain" aria-label={title}>
         {settings ? (
@@ -651,25 +869,39 @@ export function Library() {
           </>
         ) : (
           <>
+            {panel ? (
+              <>
+                <div className="phead">
+                  {searchBox}
+                  <button className="ib snipb" type="button" disabled={busy} aria-label="New snip" title={`New snip (${snipShortcut})`} onClick={navActions.snip}><Ic name="snip" /></button>
+                  <button className="ib" type="button" aria-pressed={layout!.keepOpen} aria-label="Keep open"
+                    title={layout!.keepOpen ? "Stays open while you work. Click to hide it when you click elsewhere." : "Hides when you click elsewhere. Click to keep it open."}
+                    onClick={() => panelOptions({ keepOpen: !layout!.keepOpen })}><Ic name="pin" /></button>
+                  <Menu label="Panel options" items={[
+                    { label: "Dock on the right", checked: layout!.side === "right", radio: true, onSelect: () => panelOptions({ side: "right" }) },
+                    { label: "Dock on the left", checked: layout!.side === "left", radio: true, onSelect: () => panelOptions({ side: "left" }) },
+                    { label: "sep-dock", separator: true, onSelect: () => {} },
+                    { label: "Keep open while I work", checked: layout!.keepOpen, onSelect: () => panelOptions({ keepOpen: !layout!.keepOpen }) },
+                    { label: "Push other windows aside", checked: layout!.pushAside, onSelect: () => panelOptions({ pushAside: !layout!.pushAside }) },
+                    { label: "sep-keep", separator: true, onSelect: () => {} },
+                    { label: paused ? "Resume saving copies" : "Pause saving copies", onSelect: () => void run(async () => { await invoke("set_capture_paused", { paused: !paused }); }) },
+                    { label: `Trash${counts.trash ? ` (${counts.trash.toLocaleString("en-US")})` : ""}`, onSelect: () => asWindow("trash") },
+                    { label: "Open as a window", onSelect: () => asWindow() },
+                    { label: "Settings", onSelect: () => asWindow("settings") },
+                  ]} />
+                  <button className="ib" type="button" aria-label="Close" title="Close (Esc)" onClick={hide}><Ic name="close" /></button>
+                </div>
+                <div className="pchips" role="toolbar" aria-label="Show">
+                  {NAV.map(item => (
+                    <button key={item.id} className="pchip" type="button" aria-pressed={section === item.id} onClick={() => chooseSection(item.id)}>{item.id === "recent" ? "All" : item.label}</button>
+                  ))}
+                </div>
+              </>
+            ) : (
             <div className="lhead">
               <h1>{title}</h1>
               <span className="count" aria-live="polite">{count === null ? "" : clipsN(count)}</span>
-              <label className="search">
-                <Ic name="search" />
-                <input
-                  ref={searchRef}
-                  type="text"
-                  value={query}
-                  onChange={event => setQuery(event.target.value)}
-                  placeholder={trash ? "Search Trash" : "Search all clips"}
-                  aria-label={trash ? "Search Trash" : `Search ${title.toLowerCase()}`}
-                  aria-controls="clip-list"
-                  autoComplete="off"
-                  spellCheck={false}
-                  maxLength={200}
-                />
-                {query && <button className="clear" type="button" aria-label="Clear search" title="Clear search (Esc)" onClick={() => { setQuery(""); searchRef.current?.focus(); }}><Ic name="close" /></button>}
-              </label>
+              {searchBox}
               {trash ? (
                 <button className="btn danger" type="button" disabled={busy || !counts.trash} onClick={() => setConfirm({ kind: "empty", count: counts.trash ?? clips.length })}><Ic name="del" />Empty Trash</button>
               ) : (
@@ -684,6 +916,7 @@ export function Library() {
                 { label: "Refresh", onSelect: () => void refreshAll() },
               ]} />
             </div>
+            )}
             {paused && <div className="lbanner" role="status"><Ic name="pause" /><span>Saving copies is paused. New copies aren’t kept.</span><button className="btn" type="button" disabled={busy} onClick={() => void run(async () => { await invoke("set_capture_paused", { paused: false }); })}>Resume</button></div>}
             {draft && !editing && <div className="lbanner"><Ic name="edit" /><span>An image edit wasn’t finished.</span><button className="btn" type="button" onClick={() => { setEditing(draft); setDraft(null); }}>Resume editing</button></div>}
             {trash && !!clips.length && <p className="lnote">Clips in Trash are deleted for good after {preferences?.trashRetentionDays ?? 30} days.</p>}
@@ -708,7 +941,7 @@ export function Library() {
                     if (item.kind === "head") return <div key={row.key} className="lgrp" role="presentation" style={style}>{item.label}</div>;
                     if (item.kind === "row") {
                       const clip = clips[item.index];
-                      return <div key={row.key} className="vitem" role="presentation" style={style}><Row clip={clip} index={item.index} active={item.index === active} checked={checked.has(clip.id)} query={search} trash={trash} actions={rowActions} /></div>;
+                      return <div key={row.key} className="vitem" role="presentation" style={style}><Row clip={clip} index={item.index} active={item.index === active} checked={checked.has(clip.id)} query={search} trash={trash} tools={panel} menuOpen={rowMenu?.id === clip.id} actions={rowActions} /></div>;
                     }
                     return (
                       <div key={row.key} className="vitem lgrid" role="presentation" style={{ ...style, gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
@@ -742,6 +975,13 @@ export function Library() {
                 <button className="ib" type="button" aria-label="Clear selection" title="Clear selection (Esc)" onClick={() => { setChecked(new Set()); focusList(); }}><Ic name="close" /></button>
               </div>
             )}
+            {panel && !selecting && (
+              <div className="pfoot">
+                <i className={"dot" + (paused ? " off" : "")} aria-hidden="true" />
+                <span>{count === null ? "" : `${clipsN(count)} · `}{paused ? "saving paused" : "saving copies"}</span>
+                <button className="lnk" type="button" onClick={() => asWindow()}>Open as window <Ic name="open" /></button>
+              </div>
+            )}
           </>
         )}
       </main>
@@ -753,6 +993,8 @@ export function Library() {
           )}
         </aside>
       )}
+
+      {rowMenu && <RowMenu menu={rowMenu} onClose={closeRowMenu} />}
 
       {notice && (
         <div className={"toastmsg" + (notice.error ? " error" : "")} role={notice.error ? "alert" : "status"}>

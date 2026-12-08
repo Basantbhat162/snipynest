@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "The main window: the Library, Settings and the image editor.",
+  "description": "The main window: the Library (as a window or a side panel), Settings and the image editor.",
   "windows": [
     "main"
   ],
@@ -25,6 +25,7 @@
     "allow-get-clip-by-id",
     "allow-get-clips",
     "allow-get-interaction-status",
+    "allow-get-library-layout",
     "allow-get-preferences",
     "allow-get-shortcut-error",
     "allow-get-storage-stats",
@@ -40,12 +41,15 @@
     "allow-prepare-clip-batch",
     "allow-preview-capture-sound",
     "allow-reset-capture-pad",
+    "allow-resize-panel",
     "allow-restore-clip",
     "allow-save-annotated-image",
     "allow-save-image-pdf",
     "allow-set-capture-paused",
     "allow-set-editor-mode",
     "allow-set-interaction-active",
+    "allow-set-library-as-window",
+    "allow-set-panel-options",
     "allow-set-window-appearance",
     "allow-show-region-capture",
     "allow-single-key-status",

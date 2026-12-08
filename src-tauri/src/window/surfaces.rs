@@ -315,6 +315,14 @@ pub fn set_editor_mode(app: AppHandle, mode: String) -> Result<(), String> {
         .state::<crate::AppState>()
         .editor_expanded
         .swap(expanded, Ordering::Relaxed);
+    if super::panel::dressed() {
+        // A panel's editor opens in a large centred window and docks back when it closes.
+        w.set_fullscreen(mode == "fullscreen").map_err(|e| e.to_string())?;
+        if mode != "fullscreen" {
+            super::panel::editor_mode(&app, &w, expanded);
+        }
+        return Ok(());
+    }
     if expanded && !was_expanded {
         MAXIMIZED_BEFORE_EDITOR.store(w.is_maximized().unwrap_or(false), Ordering::Relaxed);
     }

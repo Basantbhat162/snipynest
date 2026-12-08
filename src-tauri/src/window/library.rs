@@ -130,27 +130,32 @@ fn place(window: &WebviewWindow) {
 /// Restores the saved rectangle at startup, if it is still on a connected display.
 pub fn restore(app: &AppHandle) {
     let Some(window) = app.get_webview_window(LABEL) else { return };
+    restore_window_bounds(app, &window);
+}
+
+/// Puts the window where the user left it as a window: after start, or after being a panel.
+pub fn restore_window_bounds(app: &AppHandle, window: &WebviewWindow) {
     let path = app.state::<crate::AppState>().data_dir.join(FILE);
     let saved = std::fs::read(&path).ok().and_then(|bytes| serde_json::from_slice::<Saved>(&bytes).ok());
     match saved {
         Some(saved) => {
             let area = monitor_work_area_at(saved.bounds.center());
             if contains(area, saved.bounds.center()) {
-                apply(&window, clamp(area, saved.bounds));
+                apply(window, clamp(area, saved.bounds));
             } else {
-                apply(&window, default_bounds(active_monitor_work_area()));
+                apply(window, default_bounds(active_monitor_work_area()));
             }
             if saved.maximized {
                 let _ = window.maximize();
             }
         }
-        None => apply(&window, default_bounds(active_monitor_work_area())),
+        None => apply(window, default_bounds(active_monitor_work_area())),
     }
 }
 
 /// Saves the rectangle so the next start opens the Library where it was left.
 fn save(app: &AppHandle, window: &WebviewWindow) {
-    if window.is_minimized().unwrap_or(false) || window.is_fullscreen().unwrap_or(false) || editor_expanded(app) {
+    if super::panel::dressed() || window.is_minimized().unwrap_or(false) || window.is_fullscreen().unwrap_or(false) || editor_expanded(app) {
         return;
     }
     let path = app.state::<crate::AppState>().data_dir.join(FILE);
@@ -180,7 +185,7 @@ pub fn show(app: &AppHandle) -> Result<(), String> {
     if window.is_minimized().unwrap_or(false) {
         let _ = window.unminimize();
     }
-    if hidden && !editor_expanded(app) {
+    if !super::panel::show(app, &window) && hidden && !editor_expanded(app) {
         place(&window);
     }
     window.show().map_err(|e| e.to_string())?;
@@ -194,6 +199,7 @@ pub fn hide(app: &AppHandle) -> Result<(), String> {
         save(app, &window);
     }
     crate::commands::hide_history_window(&window)?;
+    super::panel::hidden();
     super::history_closed(app);
     Ok(())
 }
@@ -201,9 +207,9 @@ pub fn hide(app: &AppHandle) -> Result<(), String> {
 /// The Library shortcut and the tray icon: hide it when it is in front, otherwise bring it there.
 pub fn toggle(app: &AppHandle) {
     let Some(window) = app.get_webview_window(LABEL) else { return };
-    let front = window.is_visible().unwrap_or(false)
-        && !window.is_minimized().unwrap_or(false)
-        && window.is_focused().unwrap_or(false);
+    let visible = window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false);
+    // A docked panel toggles on visibility: a kept-open panel beside your work is "open".
+    let front = visible && (super::panel::dressed() || window.is_focused().unwrap_or(false));
     if front && !editor_expanded(app) {
         let _ = hide(app);
     } else {
@@ -213,6 +219,7 @@ pub fn toggle(app: &AppHandle) {
 
 /// Saves the rectangle before SnipyNest quits from the tray.
 pub fn before_exit(app: &AppHandle) {
+    super::panel::release();
     if let Some(window) = app.get_webview_window(LABEL) {
         if window.is_visible().unwrap_or(false) {
             save(app, &window);

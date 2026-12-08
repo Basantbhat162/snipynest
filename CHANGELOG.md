@@ -2,6 +2,13 @@
 
 ## 2.0.0 — unreleased
 
+- The Library opens as a side panel on the right or left edge of the screen: compact rows, filter chips, click to copy, drag into any app, → to preview. It hides when you click elsewhere, or stays with Keep open, and can push other windows aside like the taskbar. Drag its edge to resize it. "Open as a window" (and Settings › General) still give the full Library window.
+- The Capture toast has Delete, with Undo, and no longer shows a Windows title bar around its card.
+- Drag clips out of the clipboard popup into any app.
+- Panel rows show Edit, Copy, Pin and ⋯ under the pointer; ⋯, right-click or Shift+F10 opens the Clip's menu, which flips above the row near the bottom of the screen. The Library window has the same right-click menu.
+- Menus close like Windows menus: pressing ⋯ again closes the menu, and a press outside it doesn't also act on what is behind it.
+- Fixed: pasting from the clipboard popup always said "The clipboard changed. Automatic paste was cancelled."
+
 - Screen snip freezes the screen as soon as it has taken its picture, on every display at once, instead of waiting for the selection tools to load. Capturing is also faster (a DIB section instead of a separate pixel read).
 - The Capture toast replaces the Capture Pad: after a capture, a card in the corner shows the picture, whether it was copied or only saved, and Edit and Save as… (PNG, JPEG or PDF through the Windows Save dialog). Drag the picture into any app; drag the title to move the card.
 - The Library replaces the History sidebar. It is a normal window you can resize, snap and find on the taskbar, and it remembers where you left it. Sections for Recent, Pinned, Images, Text, Links and Files; one endless list grouped by day, or a grid; a preview pane with the clip's actions; Settings as pages inside it. Peek and Pinned modes are gone: the clipboard popup does the quick glance, and the Library stays until you hide it.

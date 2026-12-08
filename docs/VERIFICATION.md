@@ -1,3 +1,22 @@
+# Verification: redesign Phase 7: the side panel, toast Delete, popup drag and paste fix, December 8, 2026
+
+- **What changed:** ADR 0029.
+  - **Side panel:** the Library window is dressed as a panel on the right or left edge of the monitor's work area: no frame, no taskbar button, DWM rounded corners, 320–600 px wide. It hides 90 ms after focus moves to another process, unless Keep open is on. With Keep open on, Push other windows aside reserves the strip as an AppBar. "Open as a window", Trash and Settings show the normal Library window.
+  - **Panel rows:** click copies, Enter copies, → previews, ← closes the preview, drag into any app. Edit, Copy, Pin and ⋯ appear under the pointer. ⋯, right-click and Shift+F10 open the Clip menu, placed from a rectangle taken at click time; it flips above near the bottom and scrolls when tall. The Library window gets the same right-click menu.
+  - **Menus:** a press outside an open menu, the ⋯ that opened it included, only closes it; the click that follows is swallowed (`src/lib/menuGuard.ts`, shared with the clipboard popup). Wheel, blur and resize close menus; Home/End move within them.
+  - **Capture toast:** Delete (with Undo, Delete and Ctrl+Z keys), and no Windows caption: Tao keeps WS_CAPTION/WS_SYSMENU on undecorated tool windows, so `strip_frame` removes them for the toast and the clipboard popup.
+  - **Clipboard popup:** drag a row into any app; the popup closes when the drag starts.
+  - **Paste fix (ae1537e):** the paste guard reads the clipboard sequence after CloseClipboard, so a paste from the popup is no longer reported as "The clipboard changed".
+- **Checks:** `pnpm check`, `pnpm test` (220, including 2 new menu-guard tests), `pnpm build` and `cargo test --locked` (140 passed, 7 ignored) passed. New Rust tests cover panel bounds, scale and width limits, a narrow display, the AppBar strip, and the caption-free style.
+- **Visual and gesture check:** `tests/ui-harness.html?layout=panel` in headless Edge through the DevTools protocol, CPU slowed 4×:
+  - 320 (docked left), 380 and 600 px; dark, light and forced colours. No horizontal overflow; the header buttons and the six filter chips fit on one line at 320 px.
+  - Panel options: opens; pressing ⋯ again closes it; Escape closes it and returns focus to ⋯; a press on a row closes it without copying the row.
+  - Row ⋯: opens in view; pressing it again closes it. Right-click on the last row opens the menu above, in view; Escape closes it. Shift+F10 opens it for the active row.
+  - The Images chip shows only images; → opens and ← closes the preview.
+  - The screenshots stayed local and are not committed.
+- **Installer:** `python scripts/build-public.py` built `SnipyNest_2.0.0_x64-setup.exe` with the toast, popup drag and paste fix, but before the side panel (2.89 MiB, SHA-256 648ea7168f4448875ffb68fd590ed8bb492450988d97fd9acdeeadb915277f8e). It is kept in the git-ignored `artifacts/phase-7/`. A second installer with the panel is recorded below when built.
+- **Not verified:** the real panel window on Windows: placement on each of three monitors, mixed DPI, rounded corners, focus-loss hiding, the AppBar push and its release on exit, resizing by the edge, and the editor opening as a centred window from the panel and docking back. Paste from the popup into Notepad, a browser and Windows Terminal; the toast's Delete/Undo and caption removal on the installed build; dragging from the popup into Explorer, WhatsApp or a browser. Narrator announcements.
+
 # Verification: redesign Phase 6: snip freeze and the Capture toast, December 8, 2026
 
 - **What changed:** ADR 0028.

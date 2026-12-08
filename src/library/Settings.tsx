@@ -161,6 +161,33 @@ export function Settings({
                     <input aria-label="Trash retention days" type="number" min="1" max="365" required value={draft.trashRetentionDays} onChange={(e) => edit({ ...draft, trashRetentionDays: Number(e.target.value) })} />
                   </label>
                 </fieldset>
+                <fieldset className="settings-section" disabled={busy}>
+                  <legend>The Library</legend>
+                  <label className="preference-toggle">
+                    <span>Open the Library as<small>A side panel sits along the edge of the screen while you work. A window can be moved and resized.</small></span>
+                    <select aria-label="Open the Library as" value={draft.libraryLayout ?? "panel"} onChange={(e) => edit({ ...draft, libraryLayout: e.target.value as "panel" | "window" })}>
+                      <option value="panel">Side panel</option>
+                      <option value="window">Window</option>
+                    </select>
+                  </label>
+                  {(draft.libraryLayout ?? "panel") === "panel" && <>
+                    <label className="preference-toggle">
+                      <span>Panel side</span>
+                      <select aria-label="Panel side" value={draft.panelSide ?? "right"} onChange={(e) => edit({ ...draft, panelSide: e.target.value as "right" | "left" })}>
+                        <option value="right">Right</option>
+                        <option value="left">Left</option>
+                      </select>
+                    </label>
+                    <label className="preference-toggle">
+                      <span>Keep the panel open while I work<small>Off: it hides when you click into another app.</small></span>
+                      <input type="checkbox" role="switch" checked={draft.panelKeepOpen ?? false} onChange={(e) => edit({ ...draft, panelKeepOpen: e.target.checked, panelPushAside: e.target.checked ? draft.panelPushAside : false })} />
+                    </label>
+                    <label className="preference-toggle">
+                      <span>Push other windows aside<small>Maximized windows end where the panel begins, like they do at the taskbar.</small></span>
+                      <input type="checkbox" role="switch" checked={draft.panelPushAside ?? false} onChange={(e) => edit({ ...draft, panelPushAside: e.target.checked, panelKeepOpen: e.target.checked ? true : draft.panelKeepOpen })} />
+                    </label>
+                  </>}
+                </fieldset>
               </div>
               <div data-page="clipboard" hidden={page !== "clipboard"}>
                 <fieldset className="settings-section" disabled={busy}>

@@ -35,6 +35,16 @@ pub struct Preferences {
     pub terminal_images: crate::paste::TerminalImages,
     /// Paste keys chosen for particular apps; they win over the automatic choice.
     pub paste_overrides: Vec<crate::paste::PasteOverride>,
+    /// How the Library opens: "panel" (docked to a screen edge) or "window".
+    pub library_layout: String,
+    /// The edge the panel docks to: "right" or "left".
+    pub panel_side: String,
+    /// The panel stays open (and on top) while you work in other apps.
+    pub panel_keep_open: bool,
+    /// A kept-open panel reserves its strip of the screen, so other windows make room.
+    pub panel_push_aside: bool,
+    /// Panel width in logical pixels, 320 to 600.
+    pub panel_width: u16,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -64,6 +74,11 @@ impl Default for Preferences {
             secret_allowed_apps: Vec::new(),
             terminal_images: crate::paste::TerminalImages::AltV,
             paste_overrides: Vec::new(),
+            library_layout: "panel".into(),
+            panel_side: "right".into(),
+            panel_keep_open: false,
+            panel_push_aside: false,
+            panel_width: crate::window::panel::DEFAULT_WIDTH,
         }
     }
 }
@@ -101,6 +116,15 @@ impl Preferences {
         crate::paste::validate_overrides(&self.paste_overrides)?;
         if !(1..=365).contains(&self.trash_retention_days) {
             return Err("Trash retention must be between 1 and 365 days".into());
+        }
+        if !["panel", "window"].contains(&self.library_layout.as_str()) {
+            return Err("Choose how the Library opens: side panel or window".into());
+        }
+        if !["right", "left"].contains(&self.panel_side.as_str()) {
+            return Err("The panel docks on the right or the left".into());
+        }
+        if !(crate::window::panel::MIN_WIDTH..=crate::window::panel::MAX_WIDTH).contains(&self.panel_width) {
+            return Err("Panel width must be between 320 and 600".into());
         }
         if !["arrival", "always", "off"].contains(&self.pad_mode.as_str()) {
             return Err("Invalid Capture Pad mode".into());

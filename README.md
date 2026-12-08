@@ -48,7 +48,11 @@ Open **Settings → General → Theme** and choose **System**, **Light** or **Da
 
 ## The Library
 
-The Library is SnipyNest's main window. It is a normal Windows window: resize it, snap it, maximize it, or find it on the taskbar and in Alt+Tab. It remembers its size and place. Ctrl+Shift+V or a click on the tray icon brings it to the front, and hides it when it is already in front. X or Escape hides it; SnipyNest keeps running in the tray. When you press the shortcut with the pointer on another display, it opens there. A screen snip hides it while you choose an area and shows it again afterwards.
+The Library opens as a **side panel** along the right edge of the screen, so you can keep working beside it. Ctrl+Shift+V or a click on the tray icon opens it on the display under the pointer, and closes it when it is open. It hides when you click into another app; turn on **Keep open** (the pin at the top) to keep it there while you work. With Keep open on, ⋯ › **Push other windows aside** makes maximized windows end where the panel begins, as they do at the taskbar. ⋯ also docks it on the left. Drag its inner edge to make it wider or narrower.
+
+In the panel, click a Clip to copy it, drag it into any app, double-click an image to edit it, and press → to see all of it. Point at a Clip for Edit, Copy, Pin and ⋯; ⋯, a right-click or Shift+F10 opens its menu (Copy, Preview, Edit, Open, Pin, Show in the Library window, Move to Trash). Menus close like Windows menus: press ⋯ again, press Escape, or click anywhere else, and that click does nothing else. The filter chips (All, Pinned, Images, Text, Links, Files) sit under the search. Trash, Settings and **Open as a window** in ⋯ open the full Library window. Settings › General › The Library chooses whether it opens as a side panel or a window.
+
+As a window, the Library is a normal Windows window: resize it, snap it, maximize it, or find it on the taskbar and in Alt+Tab. It remembers its size and place. Ctrl+Shift+V or a click on the tray icon brings it to the front, and hides it when it is already in front. X or Escape hides it; SnipyNest keeps running in the tray. When you press the shortcut with the pointer on another display, it opens there. A screen snip hides it while you choose an area and shows it again afterwards.
 
 The sections on the left are Recent, Pinned, Images, Text (including code), Links and Files, with Trash and Settings at the bottom and **New snip** at the top. The list scrolls through every saved Clip, grouped by day, with pinned Clips first in Recent. Choose list or grid at the top. The pane on the right shows the current Clip in full with Copy, Edit, Open, Pin and Delete; in windows narrower than 1,000 pixels it opens over the list when you click a Clip or press Enter.
 
@@ -67,7 +71,7 @@ With Clips selected, the bar at the bottom copies their text, pins them, drags o
 
 Settings opens inside the Library, with pages for General, Clipboard, Privacy, Capture, Shortcuts, Storage and About. Changes apply when you press **Save**.
 
-2.0 removes the old right-edge History sidebar with its Peek and Pinned modes: the clipboard popup now does the quick glance, and the Library stays open until you hide it.
+2.0 replaces the old right-edge History sidebar and its Peek and Pinned modes with the side panel. The clipboard popup does the quick glance at the text cursor.
 
 ## Everyday use
 

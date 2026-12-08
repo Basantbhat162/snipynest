@@ -526,6 +526,9 @@ pub fn run() {
             if window.label() != "main" {
                 return;
             }
+            if let tauri::WindowEvent::Focused(false) = event {
+                window::panel::focus_lost(window.app_handle());
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 if window
@@ -575,6 +578,10 @@ pub fn run() {
             window::open_from_pad,
             window::get_pad_unread,
             save_as::save_clip_as,
+            window::panel::get_library_layout,
+            window::panel::set_library_as_window,
+            window::panel::set_panel_options,
+            window::panel::resize_panel,
             window::set_editor_mode,
             commands::get_shortcut_error,
             commands::get_interaction_status,

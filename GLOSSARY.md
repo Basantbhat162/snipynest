@@ -9,8 +9,12 @@ An individual captured item (text, image, link, or file reference) along with it
 _Avoid_: Snippet, clipboard item, record, entry
 
 **Library**:
-The main window: a normal, resizable window for finding, sorting and editing Clips, with sections (Recent, Pinned, Images, Text, Links, Files, Trash), search, a list or grid, a preview pane and Settings. It replaced the Sidebar in 2.0.
+The main window for finding, sorting and editing Clips. It opens as the Side panel or, by choice, as a normal resizable window with sections (Recent, Pinned, Images, Text, Links, Files, Trash), search, a list or grid, a preview pane and Settings. It replaced the Sidebar in 2.0.
 _Avoid_: Sidebar, history panel, dashboard
+
+**Side panel**:
+The Library docked to the right or left edge of a display: one column of Clips with search and filter chips. It hides when focus moves to another app unless Keep open is on, and can push other windows aside (it reserves its strip of the screen as the taskbar does). Same window as the Library, in a compact layout (ADR 0029).
+_Avoid_: Sidebar, drawer, dock
 
 **Window material**:
 The backdrop behind a window: Mica (the Windows 11 blurred, tinted wallpaper) where supported, otherwise solid.

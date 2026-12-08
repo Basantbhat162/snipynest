@@ -68,4 +68,9 @@ export interface Preferences {
   secretAllowedApps?: string[];
   terminalImages?: "alt-v" | "path";
   pasteOverrides?: PasteOverride[];
+  libraryLayout?: "panel" | "window";
+  panelSide?: "right" | "left";
+  panelKeepOpen?: boolean;
+  panelPushAside?: boolean;
+  panelWidth?: number;
 }

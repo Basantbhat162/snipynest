@@ -8,7 +8,7 @@ One Rust process (`omnicopy.exe`, legacy name kept on purpose) owns everything. 
 
 | WebView label | Created | React root (`src/main.tsx`) | Purpose |
 | --- | --- | --- | --- |
-| `main` | `tauri.conf.json`, hidden | `MainWorkspace` → `Library` | The Library: a normal decorated window with sections, the clip list or grid, a preview pane, Settings, and the Annotator (inline/window/fullscreen). Placement and saved bounds in `window/library.rs` (ADR 0027). |
+| `main` | `tauri.conf.json`, hidden | `MainWorkspace` → `Library` | The Library: the side panel (borderless, docked to a display edge, hides on focus loss unless kept open, optional appbar strip; `window/panel.rs`, ADR 0029) or a normal decorated window with sections, the clip list or grid, a preview pane, Settings, and the Annotator (inline/window/fullscreen). Window placement and saved bounds in `window/library.rs` (ADR 0027). |
 | `clipboard` | `tauri.conf.json`, hidden, loads `clipboard.html` | `src/clipboard/main.tsx` → `ClipboardPopup` | The clipboard popup (Quick Clipboard). Stays loaded while hidden; Rust moves it to the text cursor and shows it (ADR 0026). |
 | `capture-overlay` | `tauri.conf.json`, hidden | `RegionCapture` → `AnnotatorModal` (`regionCapture`) | Screen snip over the whole virtual desktop. Native snip-freeze windows (`snip_freeze.rs`, one per display) show the captured frame until it appears (ADR 0028). |
 | `capture-pad` | `window::ensure_pad`, lazily | `CaptureToast` | The Capture toast: latest image or PDF, copied or saved, Edit/Open, Save as (`save_as.rs`), Open Library, dismiss, drag-out. Excluded from capture via display affinity (ADR 0028). |

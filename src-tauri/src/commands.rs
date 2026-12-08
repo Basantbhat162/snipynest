@@ -615,6 +615,7 @@ fn update_preferences_core(
     drop(current);
     let handle = app.clone();
     if let Err(error) = app.run_on_main_thread(move || {
+        crate::window::panel::relayout(&handle);
         let mode = handle.state::<AppState>().preferences.read().pad_mode.clone();
         let result = match mode.as_str() {
             "off" if handle.get_webview_window("capture-pad").is_some() => crate::window::hide_pad_native(&handle),

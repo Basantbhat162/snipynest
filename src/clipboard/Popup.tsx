@@ -6,6 +6,7 @@ import { ClipThumb } from "../components/ClipThumb";
 import { clipThumbUrl } from "../lib/media";
 import { perfMark } from "../lib/perf";
 import { useNativeDrag } from "../lib/useNativeDrag";
+import { swallowNextClick } from "../lib/menuGuard";
 import { FILTERS, ICONS, ROW_HEIGHT, ago, appName, detail, highlight, keyCommand, leadIcon, oneLine, type IconName, type PopupModel } from "./model";
 
 const Icon = ({ name }: { name: IconName }) => <i className="ic" aria-hidden="true">{ICONS[name]}</i>;
@@ -14,19 +15,6 @@ const Kbd = ({ children }: { children: ReactNode }) => <kbd>{children}</kbd>;
 type Item = { key: string; icon: IconName; label: string; keys?: string; danger?: boolean; run: () => void } | "-";
 type Anchor = { left: number; top: number; right: number; bottom: number };
 type MenuState = { items: Item[]; anchor: Anchor; point: boolean; label: string };
-
-/** A press outside an open menu closes it and is used up, as in Windows menus: pressing the
- *  button that opened it closes it instead of opening it again, and a row behind it is not
- *  pasted. The guard outlives the menu, so it is a window listener that removes itself. */
-function swallowNextClick() {
-  const stop = (e: Event) => { e.preventDefault(); e.stopPropagation(); done(); };
-  const done = () => { removeEventListener("click", stop, true); removeEventListener("pointerdown", later, true); clearTimeout(timer); };
-  // A later press (the click never came: the pointer was dragged away) ends the guard.
-  const later = () => done();
-  addEventListener("click", stop, true);
-  const timer = setTimeout(done, 1500);
-  setTimeout(() => addEventListener("pointerdown", later, true), 0);
-}
 
 /** A menu placed by a rectangle taken at click time: a virtual list may replace the clicked row.
  *  It is measured while transparent (not hidden), so it can take focus at once. */

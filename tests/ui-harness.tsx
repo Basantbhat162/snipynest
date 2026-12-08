@@ -59,6 +59,8 @@ let quickBatch: string[]=[];
 const copiedPng = document.createElement("img");
 copiedPng.id = "fixture-copy"; copiedPng.alt = "Copied crop verification";
 copiedPng.style.cssText = "position:fixed;width:1px;height:1px;opacity:0;pointer-events:none";
+// ?layout=panel draws the Library as the side panel (ADR 0029); &side=left docks it left.
+let panelLayout={panel:new URLSearchParams(location.search).get("layout")==="panel",side:new URLSearchParams(location.search).get("side")==="left"?"left":"right",keepOpen:false,pushAside:false,width:380};
 let preferences = {
   capturePaused: false,
   trashRetentionDays: 30,
@@ -107,6 +109,10 @@ mockIPC(
       case "trash_clip_batch": clips.forEach(c=>{if(quickBatch.includes(c.id))c.is_deleted=true;});return quickBatch.length;
       case "undo_clip_batch": clips.forEach(c=>{if(quickBatch.includes(c.id))c.is_deleted=false;});return quickBatch.length;
       case "get_pad_unread": return 3;
+      case "get_library_layout": return panelLayout;
+      case "set_panel_options": panelLayout={...panelLayout,...Object.fromEntries(Object.entries(payload).filter(([,v])=>v!==undefined))};if(payload.pushAside)panelLayout.keepOpen=true;panelLayout.pushAside=panelLayout.keepOpen&&panelLayout.pushAside;return panelLayout;
+      case "set_library_as_window": panelLayout={...panelLayout,panel:!payload.asWindow};await emit("library-layout",panelLayout);return;
+      case "resize_panel": document.body.dataset.panelWidth=String(payload.width);return;
       case "save_clip_as": return "C:/Fixture/Pictures/SnipyNest capture.png";
       case "show_region_capture": document.body.dataset.regionShown = "true"; return;
       case "cancel_region_capture": document.body.dataset.closed = "true"; return;
