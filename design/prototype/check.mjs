@@ -15,7 +15,7 @@ const out = resolve(args.out || "prototype-check");
 mkdirSync(out, { recursive: true });
 // With no --only, each group runs in its own fresh browser: one long headless session
 // sometimes stops painting after many pages, which makes later steps time out.
-const GROUPS = ["layout", "keyboard", "menu", "states", "motion", "perf", "forced", "snip", "r2layout", "libkeys", "libsafety", "edtext", "edperf", "libperf", "ext", "r2special"];
+const GROUPS = ["layout", "keyboard", "menu", "states", "motion", "perf", "forced", "snip", "r2layout", "libkeys", "libsafety", "edtext", "edperf", "libperf", "ext", "r2special", "r3layout", "r3keys", "r3perf"];
 if (!args.only) {
   const { readFileSync, existsSync } = await import("node:fs");
   const merged = { runs: [], failed: [] };
@@ -98,13 +98,13 @@ const PROBES = String.raw`
 window.__probe = {
   overflow() {
     const d = document.documentElement, bad = [];
-    for (const sel of [".pop", ".prev", ".menu", ".tb", ".toast", ".loupe", ".hint", ".appwin", ".browser", ".xpop", ".selbar", ".toastmsg", ".lprev", ".pagepick .hint"]) for (const el of document.querySelectorAll(sel)) {
+    for (const sel of [".pop", ".prev", ".menu", ".tb", ".toast", ".loupe", ".hint", ".appwin", ".browser", ".xpop", ".selbar", ".toastmsg", ".lprev", ".pagepick .hint", ".spanel", ".psheet", ".pcopied", ".qwin", ".qpop", ".qbar"]) for (const el of document.querySelectorAll(sel)) {
       if (el.hidden || getComputedStyle(el).display === "none") continue;
       const r = el.getBoundingClientRect();
       if (r.left < -0.5 || r.top < -0.5 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5) bad.push(sel + " " + [r.left, r.top, r.right, r.bottom].map(Math.round).join(","));
     }
     const clipped = [];
-    for (const el of document.querySelectorAll(".pop .chip, .pop .search, .foot, .tb button, .prev footer .btn, .appwin .btn, .appwin .navi, .pivot button, .xpop .btn, .xpop .xact, .ctx .segt button, .lhead h1, .edbar .title")) {
+    for (const el of document.querySelectorAll(".pop .chip, .pop .search, .foot, .tb button, .prev footer .btn, .appwin .btn, .appwin .navi, .pivot button, .xpop .btn, .xpop .xact, .ctx .segt button, .lhead h1, .edbar .title, .spanel .chip, .ph .search, .pf .lnk, .psel b, .qbar .btn, .psheet .sa .btn")) {
       if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== "auto") clipped.push((el.className || el.tagName) + ":" + (el.textContent || "").trim().slice(0, 24));
     }
     return { pageScroll: d.scrollWidth > innerWidth + 1, offscreen: bad, clipped };
@@ -171,6 +171,150 @@ async function r2Layout(label, cfg, name) {
   const contrast = await js(`__probe.contrast(${JSON.stringify(s.scope)})`);
   const focus = await js(`__probe.focusDesc()`);
   log({ test: "round 2 layout", screen: name, label, focus, layout, contrast, shot: await shot(`r2-${name}-${label}`) });
+}
+// Round 3: the side panel and Quick edit -------------------------------------
+const R3 = {
+  panel: { hash: "#panel", scope: ".spanel" },
+  "panel-left": { hash: "#panel", scope: ".spanel", prep: `(() => { const s = document.getElementById("panSide"); s.value = "left"; s.dispatchEvent(new Event("change")); })()` },
+  "panel-preview": { hash: "#panel", scope: ".spanel", prep: `(() => { const pl = document.getElementById("pl"); pl.focus(); pl.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); })()` },
+  quick: { hash: "#panel", scope: ".qwin", prep: `__proto.go("editor", { img: "dash", quick: true, back: "panel" })` },
+  "quick-style": { hash: "#panel", scope: ".qwin, .qpop", prep: `(() => { __proto.go("editor", { img: "dash", quick: true, back: "panel" }); document.querySelector("[data-cmd=stylepop]").click(); })()` },
+};
+async function r3Layout(label, cfg, name) {
+  const s = R3[name];
+  await setup(cfg);
+  await open("", s.hash);
+  await js(PROBES);
+  if (s.prep) await js(s.prep);
+  await sleep(300);
+  // Measure the resting layout: a stalled headless frame can leave an entrance animation mid-way.
+  await js(`document.getAnimations().forEach((a) => { try { a.finish(); } catch {} })`);
+  const layout = await js(`__probe.overflow()`);
+  const contrast = await js(`__probe.contrast(${JSON.stringify(s.scope)})`);
+  const panel = await js(`(() => { const p = document.querySelector(".spanel"); if (!p || !p.getBoundingClientRect().width) return null; const r = p.getBoundingClientRect(), chips = [...p.querySelectorAll(".chip")], last = chips.at(-1)?.getBoundingClientRect(); return { width: Math.round(r.width), side: p.dataset.side, chipsFit: !last || last.right <= r.right - 4 }; })()`);
+  log({ test: "round 3 layout", screen: name, label, panel, layout, contrast, errors: pageErrors.splice(0), shot: await shot(`r3-${name}-${label}`) });
+}
+async function panelKeyboard(cfg) {
+  await setup(cfg);
+  await open("", "#panel");
+  await js(PROBES);
+  await sleep(300);
+  const r = {};
+  const active = () => js(`document.getElementById("pl")?.getAttribute("aria-activedescendant")`);
+  r.startsInSearch = await js(`document.activeElement?.id === "pq"`);
+  await key("ArrowDown");
+  r.downEntersList = await js(`document.activeElement?.id === "pl"`);
+  const a0 = await active(); await key("ArrowDown"); await key("ArrowDown");
+  r.arrowsMove = a0 !== (await active());
+  await key("Enter");
+  r.enterCopies = await until(`document.querySelector(".pcopied")?.textContent.includes("opied")`, 1500);
+  await key("ArrowRight");
+  r.rightOpensPreview = await until(`document.querySelector(".psheet")`);
+  await key("ArrowLeft");
+  r.leftClosesPreview = await until(`!document.querySelector(".psheet") && document.activeElement?.id === "pl"`);
+  await key(" ");
+  r.spaceSelects = await until(`document.querySelectorAll("#pl .pr[aria-checked=true]").length === 1 && document.querySelector(".psel")`);
+  await key("Escape");
+  r.escapeClearsSelection = await until(`!document.querySelector("#pl .pr[aria-checked=true]") && document.querySelector(".pf")`);
+  await key("o", 0, "o");
+  r.typingSearches = await until(`document.getElementById("pq")?.value === "o"`, 1500);
+  await sleep(250);
+  await key("Escape");
+  r.escapeClearsSearch = await until(`document.getElementById("pq")?.value === ""`);
+  await key("Escape");
+  r.escapeCloses = await until(`!document.querySelector(".spanel")`);
+  await key("V", CTRL | SHIFT);
+  r.shortcutReopens = await until(`document.querySelector(".spanel") && document.activeElement?.id === "pq"`);
+  // Panel menu: radios for the side, Escape returns focus.
+  await js(`document.querySelector('[data-act="more"]').click()`);
+  r.menuOpens = await until(`document.querySelector(".menu [role=menuitemradio]")`);
+  await key("ArrowDown");
+  r.menuArrows = await js(`document.activeElement?.closest(".menu") && document.activeElement.textContent.includes("left")`);
+  await key("Escape");
+  r.menuEscapeReturnsFocus = await until(`!document.querySelector(".menu") && document.activeElement?.dataset.act === "more"`);
+  await js(`document.querySelector('[data-act="more"]').click()`);
+  await js(`[...document.querySelectorAll(".menu button")].find(b => b.textContent.includes("Dock on the left")).click()`);
+  r.docksLeft = await until(`document.querySelector(".spanel")?.dataset.side === "left" && document.querySelector(".spanel").getBoundingClientRect().left < 20`);
+  // Hides on an outside click unless kept open; "make room" moves the window aside.
+  await js(`document.querySelector(".dwin").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }))`);
+  r.outsideClickHides = await until(`!document.querySelector(".spanel")`);
+  await js(`document.getElementById("panelBtn").click()`);
+  await until(`document.querySelector(".spanel")`);
+  await js(`document.querySelector('[data-act="keep"]').click()`);
+  await js(`document.querySelector(".dwin").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }))`);
+  await sleep(200);
+  r.keepOpenStays = await js(`!!document.querySelector(".spanel")`);
+  await js(`(() => { const c = document.getElementById("panRoom"); c.checked = true; c.dispatchEvent(new Event("change")); })()`);
+  await sleep(400);
+  await js(`document.getAnimations().forEach((a) => { try { a.finish(); } catch {} })`);
+  r.makeRoom = await js(`(() => { const p = document.querySelector(".spanel").getBoundingClientRect(), w = document.querySelector(".dwin").getBoundingClientRect(); return w.left >= p.right; })()`);
+  // Width from the keyboard on the grip.
+  const w0 = await js(`document.querySelector(".spanel").getBoundingClientRect().width`);
+  await js(`document.querySelector(".spanel .grip").focus()`);
+  await key("ArrowRight");
+  r.gripResizes = (await js(`document.querySelector(".spanel").getBoundingClientRect().width`)) - w0;
+  log({ test: "side panel keyboard and behaviour", label: cfg.label, ...r, errors: pageErrors.splice(0), shot: await shot(`r3-panel-keys-${cfg.label}`) });
+}
+async function quickFlow(cfg) {
+  await setup(cfg);
+  await open("", "#panel");
+  await js(PROBES);
+  await sleep(300);
+  const r = {};
+  const img = await js(`__proto.mods.panel.state.list.findIndex(c => c.k === "image")`);
+  await key("ArrowDown");
+  for (let i = 0; i < img; i++) await key("ArrowDown");
+  await key("e", CTRL);
+  r.ctrlEOpensQuickEdit = await until(`document.querySelector(".qwin") && document.getElementById("edTitle").textContent.startsWith("Quick edit")`);
+  r.oneBar = await js(`({ bars: document.querySelectorAll(".qwin .qbar").length, rail: document.querySelectorAll(".qwin .rail").length, ctxVisible: !document.getElementById("edCtx").hidden, tools: document.querySelectorAll(".qbar .tool").length })`);
+  r.startsOnPen = await js(`document.querySelector('.qbar [data-tool="pen"]').getAttribute("aria-pressed") === "true"`);
+  const [x, y] = await center("#edWrap");
+  await drag(x - 120, y - 40, x + 80, y + 30, 20);
+  r.penDraws = await js(`__proto.mods.editor.state.objs.length === 1`);
+  await key("a", 0, "a");
+  r.letterPicksArrow = await js(`document.querySelector('.qbar [data-tool="arrow"]').getAttribute("aria-pressed") === "true"`);
+  await js(`document.querySelector("[data-cmd=stylepop]").click()`);
+  r.stylePopOpens = await until(`!document.getElementById("qkPop").hidden && document.activeElement?.closest("#qkPop")`);
+  await key("Escape");
+  r.escapeClosesPop = await until(`document.getElementById("qkPop").hidden && document.activeElement?.classList.contains("qcolor")`);
+  await js(`document.getElementById("edCv").focus()`);
+  await key("Escape");
+  r.firstEscapeWarns = await until(`document.querySelector(".qwin") && document.querySelector(".toastmsg")?.textContent.includes("Esc again")`);
+  await key("Escape");
+  r.secondEscapeReturnsToPanel = await until(`location.hash === "#panel" && document.querySelector(".spanel")`);
+  await key("ArrowDown");
+  for (let i = 0; i < img; i++) await key("ArrowDown");
+  await key("e", CTRL);
+  await until(`document.querySelector(".qwin")`);
+  await js(`document.querySelector("[data-cmd=quickmore]").click()`);
+  await js(`[...document.querySelectorAll(".menu button")].find(b => b.textContent.includes("full editor")).click()`);
+  r.moreOpensFullEditor = await until(`document.querySelector(".appwin .rail") && !document.querySelector(".qwin")`);
+  log({ test: "quick edit flow", label: cfg.label, ...r, errors: pageErrors.splice(0), shot: await shot(`r3-quick-${cfg.label}`) });
+}
+async function panelPerf(cfg) {
+  await setup({ ...cfg, cpu: 4 });
+  await open("", "#panel");
+  await js(PROBES);
+  await sleep(300);
+  await js(`__probe.perfStart()`);
+  await js(`new Promise((res) => { const sc = document.getElementById("pl"); let n = 0; const step = () => { sc.scrollTop += 120; if (++n < 120) requestAnimationFrame(step); else res(); }; requestAnimationFrame(step); setTimeout(() => res("frames stalled"), 20000); })`);
+  const scroll = await js(`__probe.perfStop()`);
+  await open("", "#panel"); await js(PROBES); await sleep(300);
+  await key("ArrowDown");
+  await js(`__probe.perfStart()`);
+  for (let i = 0; i < 30; i++) await key("ArrowDown");
+  const arrows = await js(`__probe.perfStop()`);
+  await open("", "#panel"); await js(PROBES); await sleep(300);
+  await js(`document.getElementById("pq").focus()`);
+  await js(`__probe.perfStart()`);
+  for (const ch of "report") { await cdp("Input.insertText", { text: ch }); await sleep(60); }
+  await sleep(200);
+  const typing = await js(`__probe.perfStop()`);
+  await open("", "#panel"); await js(PROBES); await sleep(300);
+  await js(`__probe.perfStart()`);
+  await js(`(async () => { for (const f of ["image","text","link","pinned","all"]) { document.querySelector('[data-f="' + f + '"]').click(); await new Promise(r => setTimeout(r, 120)); } })()`);
+  const filters = await js(`__probe.perfStop()`);
+  log({ test: "side panel smoothness, CPU 4x", label: cfg.label, scroll, arrows, typing, filters, errors: pageErrors.splice(0) });
 }
 async function libKeyboard(cfg) {
   await setup(cfg);
@@ -589,6 +733,12 @@ try {
   if (want("r2perf") || want("libperf")) await libPerf({ label: "1366", w: 1366, h: 768 });
   if (want("ext")) { await extFlow("1366", { w: 1366, h: 768 }); await extFlow("390", { w: 390, h: 844 }); }
   if (want("r2special")) await r2Special({ w: 1366, h: 768 });
+  if (want("r3layout")) {
+    const r3sizes = [...sizes, ...extra, { label: "1366-scale125", w: 1366, h: 768, dpr: 1.25 }, { label: "1366-scale150", w: 1366, h: 768, dpr: 1.5 }, { label: "1366-scale200", w: 1366, h: 768, dpr: 2 }, { label: "portrait", w: 1080, h: 1920 }, { label: "1366-dark", w: 1366, h: 768, scheme: "dark" }, { label: "1366-forced", w: 1366, h: 768, forced: true }];
+    for (const s of r3sizes) for (const name of Object.keys(R3)) await r3Layout(s.label + (s.scheme === "dark" && !s.label.endsWith("dark") ? "-dark" : ""), s, name);
+  }
+  if (want("r3keys")) { await panelKeyboard({ label: "1366", w: 1366, h: 768 }); await panelKeyboard({ label: "390", w: 390, h: 844 }); await quickFlow({ label: "1366", w: 1366, h: 768 }); await quickFlow({ label: "1366-motion", w: 1366, h: 768, motion: "reduce" }); }
+  if (want("r3perf")) await panelPerf({ label: "1366", w: 1366, h: 768 });
   if (pageErrors.length) log({ test: "page errors", errors: pageErrors.splice(0) });
   if (want("snip")) { for (const s of sizes) await snipFlow(s.label + (s.scheme === "dark" ? "-dark" : ""), s); }
   if (want("snip") || want("snipperf")) await snipFlow("1366-perf", { w: 1366, h: 768 }, true);

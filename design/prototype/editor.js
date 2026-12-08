@@ -16,13 +16,15 @@ const TOOLS = [
   { k: "step", key: "N", icon: null, label: "Step number" }, { k: "hide", key: "X", icon: "hide", label: "Hide (blocks or pixels)" }, "-",
   { k: "dropper", key: "I", icon: "dropper", label: "Pick a colour from the image" },
 ];
+// Quick edit (round 3): the tools people use on a screenshot, in one bar. The rest live in More.
+const QUICK = ["select", "crop", "-", "pen", "highlight", "arrow", "box", "text", "-", "hide", "step"];
 const COLORS = [["Red", "#e5352b"], ["Amber", "#f5b400"], ["Green", "#16a34a"], ["Blue", "#1d6fe0"], ["Black", "#111111"], ["White", "#ffffff"]];
 const WIDTHS = [["Thin", 2], ["Medium", 4], ["Thick", 8]];
 const RATIOS = [["Free", 0], ["16:9", 16 / 9], ["4:3", 4 / 3], ["1:1", 1]];
 const ZOOMS = [0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.5, 2, 3, 4];
 const RECT = new Set(["box", "ellipse", "hide", "highlight"]), LINE = new Set(["arrow", "line"]);
 const E = { built: false, img: null, W: 1280, H: 720, src: "", pix: "", data: null, objs: [], sel: new Set(), tool: "select", color: "#e5352b", width: 4, size: 28, bold: true, bg: true, hideStyle: "pixels", zoom: "fit", z: 1, crop: null, draft: null, ratio: 0, undo: [], redo: [], editing: null, drag: null, guides: [], next: 1, name: "" };
-let raf = 0, toastTimer = 0, menu = null;
+let raf = 0, toastTimer = 0, menu = null, sceneBound = false;
 
 /* ---------- image and document ---------- */
 function loadImage(kind = "dash") {
@@ -85,6 +87,7 @@ function hit(p) {
 
 /* ---------- frame ---------- */
 function frame() {
+  if (E.quick) return quickFrame();
   scene.innerHTML = `
   <section class="appwin" aria-label="SnipyNest editor">
     <div class="wtitle"><i class="appmark" aria-hidden="true">${X.I.edit}</i><span>SnipyNest editor</span><i aria-hidden="true">&#xE921;</i><i aria-hidden="true">&#xE922;</i><i aria-hidden="true">&#xE8BB;</i></div>
@@ -107,7 +110,31 @@ function frame() {
     </div>
   </section>
   <div class="taskbar plain"><span class="clock">3:42 PM</span></div>`;
-  E.built = true;
+  E.built = true; E.builtQuick = false;
+  bind();
+}
+function quickFrame() {
+  scene.innerHTML = `
+  <section class="qwin" aria-label="Quick edit">
+    <div class="wtitle"><i class="appmark" aria-hidden="true">${X.I.edit}</i><span id="edTitle"></span><i aria-hidden="true">&#xE921;</i><i aria-hidden="true">&#xE922;</i><button class="ib" type="button" data-cmd="close" aria-label="Close" title="Close (Esc)" style="width:46px;height:32px;border-radius:0">${ic("close", ' style="font-size:10px"')}</button></div>
+    <div class="qbar" role="toolbar" aria-label="Quick edit">
+      <div class="rail" id="edRail" aria-label="Tools"></div>
+      <span class="sep"></span>
+      <button class="ib" type="button" data-cmd="undo" aria-label="Undo" title="Undo (Ctrl+Z)">${ic("undo")}</button>
+      <button class="ib" type="button" data-cmd="redo" aria-label="Redo" title="Redo (Ctrl+Y)">${ic("redo")}</button>
+      <span class="grow"></span>
+      <button class="btn primary" type="button" data-cmd="copy" title="Copy (Ctrl+C)">${ic("copy")}Copy</button>
+      <button class="btn" type="button" data-cmd="savemenu" aria-haspopup="menu" title="Save options">${ic("save")}Save ${ic("down", ' style="font-size:10px"')}</button>
+      <button class="ib" type="button" data-cmd="quickmore" aria-haspopup="menu" aria-label="More tools" title="More tools">${ic("more")}</button>
+    </div>
+    <div id="qkPop" class="qpop" role="dialog" aria-label="Colour and size" hidden></div>
+    <p class="sr" role="status" id="edLive"></p><div class="cv" id="edCv" tabindex="0" aria-label="Image. Use the tools to mark it up. Tab moves between marks."><div class="wrap" id="edWrap"><div class="clipper"><div class="stage" id="edStage"></div></div><div class="hl" id="edHl"></div></div></div>
+    <div class="ctx float" id="edCtx" role="toolbar" aria-label="Crop" hidden></div>
+    <span class="qhint" id="qkHint"></span>
+    <button class="qzoom" type="button" data-cmd="zoommenu" aria-haspopup="menu" aria-label="Zoom" id="zoomv">100%</button>
+  </section>
+  <div class="taskbar plain"><span class="clock">3:42 PM</span></div>`;
+  E.built = true; E.builtQuick = true;
   bind();
 }
 
@@ -124,11 +151,21 @@ function announce() {
 }
 function renderTitle() {
   const v = vis();
+  if (E.quick) { $("#edTitle").textContent = `Quick edit · ${E.name} · ${Math.round(v.w).toLocaleString("en-US")} × ${Math.round(v.h).toLocaleString("en-US")}`; $('[data-cmd="undo"]', scene).disabled = !E.undo.length; $('[data-cmd="redo"]', scene).disabled = !E.redo.length; return; }
   $("#edTitle").innerHTML = `<b>${E.name}</b> · ${Math.round(v.w).toLocaleString("en-US")} × ${Math.round(v.h).toLocaleString("en-US")}${E.objs.length ? ` · ${E.objs.length} mark${E.objs.length === 1 ? "" : "s"}` : ""}`;
   $('[data-cmd="undo"]', scene).disabled = !E.undo.length; $('[data-cmd="redo"]', scene).disabled = !E.redo.length;
 }
 function renderRail() {
   const n = E.objs.filter((o) => o.t === "step").length + 1;
+  if (E.quick) {
+    const list = QUICK.map((k) => k === "-" ? "-" : TOOLS.find((t) => t !== "-" && t.k === k));
+    const extra = TOOLS.find((t) => t !== "-" && t.k === E.tool && !QUICK.includes(t.k));
+    if (extra) list.push(extra);
+    const one = selected().length === 1 ? selected()[0] : null, colour = one?.color || E.color;
+    $("#edRail").innerHTML = list.map((t) => t === "-" ? "<hr>" : `<button class="tool" type="button" data-tool="${t.k}" aria-pressed="${E.tool === t.k}" aria-label="${t.label}" title="${t.label} (${t.key})">${t.icon ? ic(t.icon) : `<span class="num1">${n}</span>`}</button>`).join("")
+      + `<hr><button class="qcolor" type="button" data-cmd="stylepop" aria-haspopup="dialog" aria-expanded="${!$("#qkPop").hidden}" aria-label="Colour and size" title="Colour and size" style="--c:${colour}"><span class="dot"></span></button>`;
+    return;
+  }
   $("#edRail").innerHTML = TOOLS.map((t) => t === "-" ? "<hr>" : `<button class="tool" type="button" data-tool="${t.k}" aria-pressed="${E.tool === t.k}" aria-label="${t.label}" title="${t.label} (${t.key})">${t.icon ? ic(t.icon) : `<span class="num1">${n}</span>`}<span class="kb" aria-hidden="true">${t.key}</span></button>`).join("");
 }
 function render() {
@@ -211,7 +248,38 @@ function renderHl() {
 const handle = (k, x, y, kind = "") => `<span class="hd ${kind === "r" ? "r" : ""}" data-h="${k}" data-kind="${kind}" style="left:${x}px;top:${y}px;cursor:${kind === "r" ? "grab" : (k === "n" || k === "s" ? "ns" : k === "e" || k === "w" ? "ew" : k === "nw" || k === "se" ? "nwse" : "nesw") + "-resize"}"></span>`;
 
 /* ---------- context bar ---------- */
+function renderQuickCtx() {
+  const ctx = $("#edCtx"), pop = $("#qkPop"), sel = selected(), one = sel.length === 1 ? sel[0] : null;
+  const hints = { select: sel.length ? "Drag to move · Delete removes it" : "Click a mark to change it · drag to move it", pen: "Draw on the image", highlight: "Drag over what matters", arrow: "Drag from the tail to the point", box: "Drag a box", text: E.editing ? "Type · Esc or a click outside finishes" : "Click to type · double-click a label to change it", hide: "Drag over anything private", step: "Click to place the next number", crop: "Drag the edges · Enter applies" };
+  $("#qkHint").textContent = hints[E.tool] || "";
+  $("#qkHint").hidden = !hints[E.tool];
+  if (E.tool === "crop") {
+    ctx.hidden = false;
+    ctx.innerHTML = `<span class="segt" role="group" aria-label="Crop ratio">${RATIOS.map(([n, r]) => `<button type="button" data-ratio="${r}" aria-pressed="${E.ratio === r}">${n}</button>`).join("")}</span><span class="sep"></span><button class="btn primary" type="button" data-cmd="applycrop">${ic("check")}Apply</button><button class="btn" type="button" data-cmd="cancelcrop">Cancel</button>`;
+  } else { ctx.hidden = true; ctx.innerHTML = ""; }
+  if (pop.hidden) return;
+  const kind = one ? one.t : E.tool, color = one?.color || E.color, width = one?.width || E.width;
+  let h = "";
+  if (kind !== "hide") h += `<div class="row2"><span class="lbl">Colour</span>${COLORS.map(([n, c]) => `<button class="swatch" type="button" data-color="${c}" aria-label="${n}" title="${n}" aria-pressed="${color === c}" style="background:${c}"></button>`).join("")}<input type="color" value="${color}" aria-label="Custom colour" title="Custom colour" data-colorpick></div>`;
+  if (["arrow", "box", "pen", "step", "select"].includes(kind) && kind !== "select" || (one && one.width != null)) h += `<div class="row2"><span class="lbl">Size</span><span class="segt" role="group" aria-label="Size">${WIDTHS.map(([n, w]) => `<button type="button" data-width="${w}" aria-label="${n}" title="${n}" aria-pressed="${width === w}"><i class="w" style="height:${w / 2 + 1}px"></i></button>`).join("")}</span></div>`;
+  if (kind === "text") { const t = one || E; h += `<div class="row2"><span class="lbl">Text</span><input type="number" min="10" max="200" value="${Math.round(t.size)}" data-tsize aria-label="Text size"><span class="segt" role="group" aria-label="Text style"><button type="button" data-bold aria-pressed="${!!t.bold}" aria-label="Bold" title="Bold (Ctrl+B)"><b>B</b></button><button type="button" data-bg aria-pressed="${!!t.bg}" aria-label="Label background" title="Label background">${ic("box")}</button></span></div>`; }
+  if (kind === "hide") { const st = one?.style || E.hideStyle; h += `<div class="row2"><span class="lbl">Hide with</span><span class="segt" role="group" aria-label="Hide style"><button type="button" data-hide="pixels" aria-pressed="${st === "pixels"}">Pixels</button><button type="button" data-hide="solid" aria-pressed="${st === "solid"}">Solid block</button></span></div>`; }
+  pop.innerHTML = h || `<div class="row2" style="color:var(--ink2)">Pick a tool or a mark first.</div>`;
+  placePop();
+}
+function placePop() {
+  const pop = $("#qkPop"), b = $(".qcolor", scene), win = $(".qwin", scene); if (!pop || pop.hidden || !b) return;
+  const r = b.getBoundingClientRect(), w = win.getBoundingClientRect();
+  pop.style.top = r.bottom - w.top + 6 + "px";
+  pop.style.left = Math.max(8, Math.min(r.left - w.left - 12, w.width - pop.offsetWidth - 8)) + "px";
+}
+function togglePop(open = $("#qkPop").hidden) {
+  const pop = $("#qkPop"); pop.hidden = !open;
+  renderRail(); renderQuickCtx();
+  if (open) pop.querySelector("button,input")?.focus(); else $(".qcolor", scene)?.focus();
+}
 function renderCtx() {
+  if (E.quick) return renderQuickCtx();
   const ctx = $("#edCtx"), sel = selected(), one = sel.length === 1 ? sel[0] : null;
   const kind = one ? one.t : E.tool;
   if (E.tool === "crop") {
@@ -427,6 +495,22 @@ function cmd(c, btn) {
   else if (c === "applycrop") applyCrop(); else if (c === "cancelcrop") cancelCrop();
   else if (c === "resetcrop") { E.draft = { x: 0, y: 0, w: E.W, h: E.H }; renderAll(); }
   else if (c === "dup") dup(); else if (c === "fwd") arrange(1); else if (c === "back") arrange(-1); else if (c === "del") del();
+  else if (c === "stylepop") togglePop();
+  else if (c === "close") closeQuick(true);
+  else if (c === "quickmore") openMenu(btn, [
+    { k: "line", icon: "line", label: "Line", keys: "L", run: () => setTool("line") },
+    { k: "ellipse", icon: "ellipse", label: "Ellipse", keys: "E", run: () => setTool("ellipse") },
+    { k: "dropper", icon: "dropper", label: "Pick a colour from the image", keys: "I", run: () => setTool("dropper") }, "-",
+    { k: "ocr", icon: "font", label: "Copy text from image", run: () => say("Copied 38 words found in the image.") },
+    { k: "fit", icon: "fit", label: "Fit to window", keys: "Ctrl+0", run: () => setZoom("fit") },
+    { k: "full", icon: "open", label: "Open in the full editor", run: () => { const back = E.back; E.quick = false; frame(); E.back = back; renderAll(); requestAnimationFrame(render); } },
+  ]);
+}
+let discardArmed = false;
+function closeQuick(force) {
+  if (!force && E.undo.length && !discardArmed) { discardArmed = true; say("Press Esc again to close without saving your marks."); setTimeout(() => { discardArmed = false; }, 4000); return; }
+  discardArmed = false;
+  X.go(E.back || "panel");
 }
 function bind() {
   const cv = $("#edCv");
@@ -437,6 +521,8 @@ function bind() {
   cv.addEventListener("pointerup", up);
   cv.addEventListener("pointercancel", up);
   cv.addEventListener("dblclick", dbl);
+  if (sceneBound) return;
+  sceneBound = true;
   scene.addEventListener("click", (e) => {
     if (menu && !menu.contains(e.target) && !e.target.closest("[data-cmd]")) closeMenu();
     const t = e.target.closest("[data-tool]"); if (t) { setTool(t.dataset.tool); return; }
@@ -477,10 +563,15 @@ function keys(e) {
   if (ctrl && e.key === "1") { e.preventDefault(); setZoom(1); return; }
   if (ctrl && (e.key === "=" || e.key === "+")) { e.preventDefault(); stepZoom(1); return; }
   if (ctrl && e.key === "-") { e.preventDefault(); stepZoom(-1); return; }
-  if (t.closest?.(".edbar,.rail,.ctx") && (e.key === "Enter" || e.key === " ")) return;
+  if (t.closest?.(".edbar,.rail,.ctx,.qbar,.qpop") && (e.key === "Enter" || e.key === " ")) return;
   if (E.tool === "crop") { if (e.key === "Enter") { e.preventDefault(); applyCrop(); } else if (e.key === "Escape") { e.preventDefault(); cancelCrop(); } return; }
   if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); del(); return; }
-  if (e.key === "Escape") { e.preventDefault(); if (E.sel.size) E.sel.clear(); else E.tool = "select"; renderAll(); return; }
+  if (e.key === "Escape") {
+    e.preventDefault();
+    if (E.quick && !$("#qkPop").hidden) { togglePop(false); return; }
+    if (E.sel.size) E.sel.clear(); else if (E.quick) { closeQuick(false); return; } else E.tool = "select";
+    renderAll(); return;
+  }
   if (e.key === "Enter") { const s = selected(); if (s.length === 1 && s[0].t === "text") { e.preventDefault(); editText(s[0], true); } return; }
   if (e.key.startsWith("Arrow") && E.sel.size) { e.preventDefault(); const st = e.shiftKey ? 10 : 1; nudge(e.key === "ArrowLeft" ? -st : e.key === "ArrowRight" ? st : 0, e.key === "ArrowUp" ? -st : e.key === "ArrowDown" ? st : 0); return; }
   if (e.key === "Tab" && E.objs.length && t.closest?.("#edCv")) { e.preventDefault(); const cur = selected()[0], i = cur ? E.objs.indexOf(cur) : -1, n = E.objs[(i + (e.shiftKey ? -1 : 1) + E.objs.length) % E.objs.length]; E.sel = new Set([n.id]); renderCtx(); renderHl(); announce(); return; }
@@ -491,16 +582,19 @@ function keys(e) {
 $("#edReset").addEventListener("click", () => { seed(); E.zoom = "fit"; renderAll(); });
 window.SN_SCREENS.editor = {
   enter(arg = {}) {
-    if (!E.built) frame();
+    const quick = !!arg.quick;
+    E.quick = quick; E.back = arg.back || null;
+    if (!E.built || E.builtQuick !== quick) frame();
     if (arg.img || !E.src) { loadImage(arg.img || "dash"); seed(); }
+    if (quick) { E.objs = []; E.undo = []; E.redo = []; E.sel.clear(); E.tool = "pen"; E.next = 1; }
     E.zoom = "fit";
     renderAll();
     $("#edCv").focus({ preventScroll: true });
     requestAnimationFrame(render);
   },
-  leave() { if (E.editing != null) commitText(); closeMenu(); $(".toastmsg", scene)?.remove(); },
+  leave() { if (E.editing != null) commitText(); closeMenu(); $(".toastmsg", scene)?.remove(); const pop = $("#qkPop"); if (pop) pop.hidden = true; },
   keys,
-  resize() { if (E.built) render(); },
+  resize() { if (E.built) { render(); if (E.quick) placePop(); } },
   state: E,
 };
 }

@@ -68,7 +68,7 @@ kbd{font:600 11px/16px var(--font);padding:0 4px;border-radius:3px;background:va
 .hx b{font-weight:600;white-space:nowrap}
 .hx .seg{display:inline-flex;background:#262626;border-radius:6px;padding:2px}
 .hx button,.hx select,.hx label{height:28px;border:0;border-radius:5px;background:#262626;color:#d6d6d6;padding:0 10px;font:13px "Segoe UI",system-ui,sans-serif}
-.hx #clipTools,.hx #snipTools{display:inline-flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.hx #clipTools,.hx #snipTools,.hx #panelTools{display:inline-flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
 .hx .seg button{background:transparent}
 .hx .seg button[aria-current=true]{background:#3a3a3a;color:#fff}
 .hx label{background:transparent}
@@ -359,12 +359,14 @@ kbd{font:600 11px/16px var(--font);padding:0 4px;border-radius:3px;background:va
 .proto-picker[data-position="top"]{bottom:auto;top:24px}
 </style>
 <link rel="stylesheet" href="round2.css">
+<link rel="stylesheet" href="round3.css">
 </head>
 <body>
 <div class="hx" id="hx">
-  <b>SnipyNest prototype · round 2</b>
+  <b>SnipyNest prototype · round 3</b>
   <div class="seg" role="group" aria-label="Screen" style="max-width:100%;overflow-x:auto;scrollbar-width:thin;white-space:nowrap">
     <button id="goClip" data-go="clip" aria-current="true">Clipboard</button>
+    <button data-go="panel">Side panel</button>
     <button id="goSnip" data-go="snip">Screen snip</button>
     <button data-go="library">Library</button>
     <button data-go="editor">Editor</button>
@@ -377,6 +379,7 @@ kbd{font:600 11px/16px var(--font);padding:0 4px;border-radius:3px;background:va
     <button id="secretBtn">Copy an API key</button>
   </span>
   <span id="snipTools" hidden><button id="newSnip">New snip</button></span>
+  <span id="panelTools" hidden><select id="panSide" aria-label="Panel side"><option value="right">Right side</option><option value="left">Left side</option></select><label><input type="checkbox" id="panKeep"> Keep open</label><label><input type="checkbox" id="panRoom"> Push windows aside</label><select id="panState" aria-label="Panel state"><option value="working">With clips</option><option value="empty">Nothing copied yet</option></select></span>
   <span id="libraryTools" hidden><select id="libState" aria-label="Library state"><option value="working">With clips</option><option value="welcome">First start</option><option value="empty">Nothing copied yet</option></select></span>
   <span id="editorTools" hidden><button id="edReset">Reset sample</button></span>
   <span id="extensionTools" hidden><select id="extState" aria-label="Extension state"><option value="ready">Ready</option><option value="first">First full page (asks once)</option><option value="busy">Capturing</option><option value="done">Done</option><option value="offline">Desktop app closed</option><option value="blocked">Page can’t be captured</option></select></span>
@@ -416,6 +419,7 @@ kbd{font:600 11px/16px var(--font);padding:0 4px;border-radius:3px;background:va
   <div class="taskbar"><span class="clock">3:42 PM</span></div>
 </main>
 
+<main class="scene" id="panelScene" aria-label="Sample desktop with the SnipyNest side panel" hidden></main>
 <main class="scene" id="libraryScene" aria-label="SnipyNest Library" hidden></main>
 <main class="scene" id="editorScene" aria-label="SnipyNest editor" hidden></main>
 <main class="scene" id="extensionScene" aria-label="Browser with the SnipyNest extension" hidden></main>
@@ -1021,8 +1025,8 @@ addEventListener("resize", () => { moveHighlight(); if (S.open) { place(); drawR
 
 /* ---------- screens ---------- */
 let screen = "clip";
-const SCREENS = ["clip", "snip", "library", "editor", "extension"];
-const HASH = { clip: "clipboard", snip: "snip", library: "library", editor: "editor", extension: "extension" };
+const SCREENS = ["clip", "panel", "snip", "library", "editor", "extension"];
+const HASH = { clip: "clipboard", panel: "panel", snip: "snip", library: "library", editor: "editor", extension: "extension" };
 const MODS = (window.SN_SCREENS = window.SN_SCREENS || {});
 const fromHash = () => SCREENS.find((k) => "#" + HASH[k] === location.hash) || "clip";
 function go(name, arg) {
@@ -1372,6 +1376,7 @@ if (document.readyState === "loading") addEventListener("DOMContentLoaded", boot
 }
 </script>
 <script defer src="library.js"></script>
+<script defer src="panel.js"></script>
 <script defer src="editor.js"></script>
 <script defer src="extension.js"></script>
 </body>
