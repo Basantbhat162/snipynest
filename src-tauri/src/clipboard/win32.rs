@@ -383,11 +383,22 @@ unsafe fn mark_own_clipboard() {
             GlobalFree(handle);
         }
     }
-    LAST_WRITE_SEQUENCE.with(|value| value.set(windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber()));
+}
+
+/// Records the sequence a write left behind, after CloseClipboard. Closing adds the formats
+/// Windows derives (CF_LOCALE, CF_TEXT and CF_OEMTEXT for text) and each moves the sequence
+/// on, so a sequence read while the clipboard is open never matches later. The sequence
+/// counts only while our owner window still owns the clipboard; otherwise it is 0, and the
+/// paste guard refuses.
+unsafe fn record_write(owner: HWND, success: bool) {
+    use windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber;
+    let sequence = GetClipboardSequenceNumber();
+    let ours = success && !owner.is_null() && GetClipboardOwner() == owner && GetClipboardSequenceNumber() == sequence;
+    LAST_WRITE_SEQUENCE.with(|value| value.set(if ours { sequence } else { 0 }));
 }
 
 thread_local! { static LAST_WRITE_SEQUENCE: std::cell::Cell<u32> = const { std::cell::Cell::new(0) }; }
-/// Sequence captured while our publisher still holds the clipboard lock, on this thread.
+/// Sequence of this thread's last clipboard write, read after closing while we still owned it.
 pub fn last_write_sequence() -> u32 { LAST_WRITE_SEQUENCE.with(|value| value.get()) }
 
 /// Publish an independently staged file for native file paste.
@@ -431,6 +442,7 @@ pub fn set_clipboard_file_if(path: &std::path::Path, allowed: impl Fn() -> bool)
             mark_own_clipboard();
         }
         CloseClipboard();
+        record_write(owner.0, success);
         success
     }
 }
@@ -477,6 +489,7 @@ pub fn set_clipboard_text_if(text: &str, allowed: impl Fn() -> bool) -> bool {
             mark_own_clipboard();
         }
         CloseClipboard();
+        record_write(owner.0, success);
     }
 
     success
@@ -603,6 +616,7 @@ pub fn set_clipboard_pixels_if(png: &[u8], width: u32, height: u32, bgra: &[u8],
             mark_own_clipboard();
         }
         CloseClipboard();
+        record_write(owner.0, set_any);
     }
     set_any
 }
@@ -614,6 +628,23 @@ mod tests {
     use std::io::Cursor;
 
     static CLIPBOARD_TEST_LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
+    #[test]
+    #[ignore = "Mutates the live Windows clipboard; run explicitly in a disposable desktop session"]
+    fn the_paste_guard_sees_the_sequence_left_after_closing_the_clipboard() {
+        let _guard = CLIPBOARD_TEST_LOCK.lock();
+        // Closing adds CF_LOCALE, CF_TEXT and CF_OEMTEXT for text, and each moves the
+        // sequence on. A sequence read before closing never matches, and every automatic
+        // paste was cancelled as "the clipboard changed".
+        let now = || unsafe { windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber() };
+        assert!(set_clipboard_text("SnipyNest sequence check"));
+        assert_ne!(last_write_sequence(), 0);
+        assert_eq!(last_write_sequence(), now(), "text");
+        let mut png = Vec::new();
+        image::RgbaImage::new(1, 1).write_to(&mut Cursor::new(&mut png), ImageFormat::Png).unwrap();
+        assert!(set_clipboard_pixels_if(&png, 1, 1, &[0, 0, 0, 255], || true));
+        assert_eq!(last_write_sequence(), now(), "image");
+    }
 
     #[test]
     #[ignore = "Mutates the live Windows clipboard; run explicitly in a disposable desktop session"]
