@@ -3,18 +3,14 @@ import {invoke} from "@tauri-apps/api/core";
 import {listen} from "@tauri-apps/api/event";
 import type {Preferences} from "../types/clip";
 type Binding=NonNullable<Preferences["singleKeyBindings"]>[number];
-const actions:[Binding["action"],string][]=[["snip","Screen snip"],["snapshot","Quick snapshot"],["history","Open Library"],["browserVisible","Browser visible PNG"],["browserFull","Browser full PNG"],["browserPdf","Browser full PDF"]];
+const actions:[Binding["action"],string][]=[["snip","Screen snip"],["snapshot","Quick snapshot"],["history","Open Library"]];
 const keys=["PageUp","PageDown","Home","End","Insert","PrintScreen","Pause","ContextMenu","Backquote",...Array.from({length:11},(_,index)=>`F${index+1}`)];
 const label=(key:string)=>({PageUp:"Page Up",PageDown:"Page Down",PrintScreen:"Print Screen",ContextMenu:"Menu / Application",Backquote:"Key beside 1 (`)"}[key]||key);
 export function KeyboardSettings({draft,onChange,busy,onBusyChange}:{draft:Preferences;onChange:(draft:Preferences)=>void;busy:boolean;onBusyChange:(value:boolean)=>void}) {
   const [recording,setRecording]=useState<Binding["action"]|null>(null);
   const [message,setMessage]=useState("");
   const [error,setError]=useState("");
-  const [browser,setBrowser]=useState("brave");
   const [working,setWorking]=useState(false);
-  const [browserMessage,setBrowserMessage]=useState("");
-  const [browserError,setBrowserError]=useState("");
-  const [connection,setConnection]=useState<{connected:boolean;ready:boolean}|null>(null);
   const [keyStatus,setKeyStatus]=useState<{active:boolean;recording:boolean}|null>(null);
   const recordingToken=useRef<string|null>(null);
   const mounted=useRef(true);
@@ -48,7 +44,6 @@ export function KeyboardSettings({draft,onChange,busy,onBusyChange}:{draft:Prefe
     window.addEventListener("keydown",keydown,true);return()=>window.removeEventListener("keydown",keydown,true);
   });
   useEffect(()=>{let active=true;const refresh=()=>{
-    void invoke<{connected:boolean;ready:boolean}>("browser_control_status").then(value=>{if(active)setConnection(value);}).catch(()=>{});
     void invoke<{active:boolean;recording:boolean}>("single_key_status").then(value=>{if(active)setKeyStatus(value);}).catch(()=>{});
   };refresh();const timer=setInterval(refresh,2000);return()=>{active=false;clearInterval(timer);};},[]);
   const record=async(action:Binding["action"])=>{
@@ -71,13 +66,9 @@ export function KeyboardSettings({draft,onChange,busy,onBusyChange}:{draft:Prefe
       <p role="status">{message}</p>{error&&<p role="alert" className="error-text">{error}</p>}
       {recording&&<button type="button" className="text-button" onClick={()=>void finishRecording()}>Cancel recording</button>}
     </fieldset>
-    <fieldset className="settings-section" disabled={busy||working}>
-      <legend>Browser keys</legend>
-      <p className="settings-description">Connect Companion to use a single key for browser PNG/PDF capture. Browser access is optional and enabled separately in the extension.</p>
-      <label className="preference-toggle"><span>Browser</span><select aria-label="Browser for desktop keys" value={browser} onChange={event=>setBrowser(event.target.value)}><option value="brave">Brave</option><option value="chrome">Chrome</option><option value="edge">Edge</option></select></label>
-      <button type="button" className="button" onClick={()=>{setWorking(true);setBrowserError("");setBrowserMessage("Preparing browser helper…");void invoke<string>("install_browser_control",{browser}).then(setBrowserMessage).catch(error=>{setBrowserMessage("");setBrowserError(String(error));}).finally(()=>setWorking(false));}}>Set up browser connection</button>
-      <p role="status">{browserMessage}</p>{browserError&&<p role="alert" className="error-text">{browserError}</p>}
-      <p role="status" className="settings-description">{connection?.ready?"Companion connected; browser keys are permitted.":connection?.connected?"Companion connected; finish access setup in extension Settings.":"Companion not connected. Set up the helper here, then connect in extension Settings."}</p>
-    </fieldset>
+    <section className="settings-section">
+      <h3>Browser captures</h3>
+      <p className="settings-description">Keys for browser captures are set in your browser: open the SnipyNest extension, choose More ways to capture, then Shortcuts.</p>
+    </section>
   </>;
 }

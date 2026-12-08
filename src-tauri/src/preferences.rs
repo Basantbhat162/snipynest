@@ -136,6 +136,10 @@ impl Preferences {
             }
             // Lists keep every entry that still reads.
             if let Value::Array(items) = &mut value {
+                if key == "singleKeyBindings" {
+                    // Browser actions were removed in 2.1: they go without a "couldn't be read" notice.
+                    items.retain(|item| !item.get("action").and_then(Value::as_str).is_some_and(|action| crate::keyboard::REMOVED_ACTIONS.contains(&action)));
+                }
                 let before = items.len();
                 match key.as_str() {
                     "singleKeyBindings" => items.retain(|item| serde_json::from_value::<crate::keyboard::Binding>(item.clone()).is_ok()),
@@ -426,6 +430,13 @@ mod tests {
         assert_eq!(p.single_key_bindings, vec![crate::keyboard::Binding { key: "Home".into(), action: crate::keyboard::Action::History }]);
         assert!(p.single_key_enabled, "single keys stay on as the person left them");
         assert!(loaded.repaired.iter().any(|r| r == "Single keys"));
+    }
+    #[test]
+    fn browser_single_keys_from_2_0_are_dropped_quietly_and_the_rest_stay() {
+        let loaded = Preferences::load_stored(r#"{"singleKeyEnabled":true,"singleKeyBindings":[{"key":"F2","action":"browserFull"},{"key":"F3","action":"browserPdf"},{"key":"End","action":"snip"}],"theme":"dark"}"#);
+        assert_eq!(loaded.preferences.single_key_bindings, vec![crate::keyboard::Binding { key: "End".into(), action: crate::keyboard::Action::Snip }]);
+        assert!(loaded.preferences.single_key_enabled);
+        assert!(loaded.repaired.is_empty(), "no notice for a feature that was removed: {:?}", loaded.repaired);
     }
     #[test]
     fn a_key_cannot_be_both_a_shortcut_and_a_single_key() {

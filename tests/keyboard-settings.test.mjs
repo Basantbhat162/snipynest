@@ -30,11 +30,12 @@ test('duplicate mappings are rejected and Escape ends recording without assignin
   await f.nodes().find(n=>n.props?.['aria-label']==='Record key for Quick snapshot').props.onClick();await f.flush();
   f.press('F12');f.render();assert.equal(f.busy,true);f.press('Escape');await f.flush();assert.equal(f.busy,false);assert.equal(f.draft.singleKeyBindings.length,1);assert.equal(f.draft.singleKeyEnabled,true);
 });
-test('browser setup reports completion beside its own control',async()=>{
-  const f=fixture();f.nodes().find(n=>n.type==='button'&&n.props.children==='Set up browser connection').props.onClick();await f.flush();
-  assert.ok(f.calls.includes('install_browser_control'));
-  const browserGroup=f.nodes().find(n=>n.type==='fieldset'&&n.props.children[0].props.children==='Browser keys');
-  assert.ok(browserGroup.props.children.some(n=>n?.props?.role==='status'&&n.props.children==='Helper registered'));
+test('browser captures point to the browser, and no browser connection is offered',async()=>{
+  const f=fixture();await f.flush();
+  assert.ok(!f.nodes().some(n=>n.type==='button'&&n.props.children==='Set up browser connection'));
+  assert.ok(!f.nodes().some(n=>n.type==='option'&&/Browser/.test(String(n.props.children))),'no browser actions for single keys');
+  assert.ok(f.nodes().some(n=>n.type==='p'&&/set in your browser/.test(String(n.props.children))));
+  assert.ok(!f.calls.includes('browser_control_status'));
 });
 test('closing Settings during recording restores the previous registrations',async()=>{
   const f=fixture();await f.nodes().find(n=>n.props?.['aria-label']==='Record key for Screen snip').props.onClick();await f.flush();

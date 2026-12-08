@@ -17,10 +17,10 @@ pub enum Action {
     Snip,
     Snapshot,
     History,
-    BrowserVisible,
-    BrowserFull,
-    BrowserPdf,
 }
+/// Browser captures were single keys before 2.1 (through the browser-key connection, now
+/// removed). Stored bindings for them are dropped quietly when settings load.
+pub const REMOVED_ACTIONS: [&str; 3] = ["browserVisible", "browserFull", "browserPdf"];
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Binding {
     pub key: String,

@@ -18,8 +18,6 @@ const COMMANDS: &[&str] = &[
     "cancel_region_capture",
     "copy_region_capture",
     "finish_region_capture",
-    "browser_control_status",
-    "install_browser_control",
     "disarm",
     "single_key_status",
     "begin_key_recording",

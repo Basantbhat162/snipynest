@@ -1,4 +1,4 @@
-pub mod browser_bridge;
+pub mod legacy_cleanup;
 pub mod clipboard;
 pub mod commands;
 pub mod drag_drop;
@@ -58,10 +58,6 @@ pub struct AppState {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    if browser_bridge::is_host() {
-        let _ = browser_bridge::run_host();
-        return;
-    }
     let _instance =
         match lifecycle::acquire_instance(std::env::args().any(|arg| arg == "--background")) {
             Ok(Some(guard)) => guard,
@@ -123,12 +119,14 @@ pub fn run() {
     // window or the shortcuts. Titles are off by default, so new clips never get one meanwhile.
     {
         let db = db.clone();
+        let cleanup_dir = data_dir.clone();
         let (titles, retention) = (preferences.save_window_titles, i64::from(preferences.trash_retention_days));
         if titles { let _ = db.set_save_window_titles(true); }
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_secs(8));
             // Never empty Trash by a default the person may not have chosen.
             if settings_read { let _ = db.prune_old_trash(retention); }
+            legacy_cleanup::remove_browser_connection(&cleanup_dir);
             if !titles {
                 if let Err(error) = db.set_save_window_titles(false) {
                     eprintln!("Stored window titles could not be removed: {error}");
@@ -171,6 +169,7 @@ pub fn run() {
             }
         }
         while let Ok((item, monitor)) = capture_receiver.recv() {
+            let marked = item.marked;
             let weight = item.pdf.as_ref().map_or(0, |pdf| pdf.len())
                 + item.text.as_ref().map_or(0, |text| text.len())
                 + item.image_png.as_ref().map_or(0, |image| image.len());
@@ -233,7 +232,7 @@ pub fn run() {
                         let toast = matches!(clip.clip_type, ClipType::Image | ClipType::File)
                             && arrivals
                                 .lock()
-                                .should_notify_preview(&clip.hash, clip.source_app.as_deref(), if clip.clip_type==ClipType::Image {clip.thumbnail.as_deref()} else {None});
+                                .should_notify_marked(&clip.hash, clip.source_app.as_deref(), if clip.clip_type==ClipType::Image {clip.thumbnail.as_deref()} else {None}, marked);
                         crate::perf::mark_with("arrival", if toast { "toast" } else { "saved_quietly" }, || format!("type={:?},app={}", clip.clip_type, clip.source_app.as_deref().unwrap_or("-")));
                         if toast {
                             let app2 = app.clone();
@@ -349,7 +348,6 @@ pub fn run() {
                         })
                         .map_err(|e| e.to_string())
                     }
-                    action => browser_bridge::request(action),
                 };
                 if let Err(message) = result {
                     let _ = app.emit("capture-error", serde_json::json!({"message":message}));
@@ -414,9 +412,6 @@ pub fn run() {
         .manage(quick_clipboard::State::default())
         .setup(move |app| {
             let app_handle = app.handle().clone();
-            if let Err(message) = browser_bridge::start() {
-                let _ = app_handle.emit("capture-error", serde_json::json!({"message":message}));
-            }
             window::pad_timer::initialize(app_handle.clone());
             window::follow_pointer(app_handle.clone());
             if app.state::<AppState>().preferences.read().start_at_login {
@@ -613,8 +608,6 @@ pub fn run() {
             region_capture::cancel_region_capture,
             region_capture::copy_region_capture,
             region_capture::finish_region_capture,
-            browser_bridge::browser_control_status,
-            browser_bridge::install_browser_control,
             keyboard::disarm,
             keyboard::single_key_status,
             keyboard::begin_key_recording,

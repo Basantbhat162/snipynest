@@ -30,6 +30,8 @@ pub struct ClipboardItem {
     pub image_png: Option<Vec<u8>>,
     pub source_app: Option<String>,
     pub source_title: Option<String>,
+    /// Copied by SnipyNest's browser extension: a deliberate capture, always worth a toast.
+    pub marked: bool,
 }
 
 /// Safely open clipboard with retry loop to handle external process locks
@@ -181,6 +183,8 @@ fn read_snapshot(expected:Option<u32>) -> Option<ClipboardItem> {
             }
         }
 
+        let marked = read_registered_format("Web Custom Format Map", 64 * 1024)
+            .is_some_and(|metadata| super::pdf::capture_marker(&metadata));
         // Explicit PDF capture carries a normal PNG for paste plus a Chromium custom format.
         if let Some(pdf) = read_registered_format("Web Custom Format Map", 64 * 1024)
             .and_then(|metadata| super::pdf::format_name(&metadata))
@@ -197,6 +201,7 @@ fn read_snapshot(expected:Option<u32>) -> Option<ClipboardItem> {
                 text: None,
                 source_app,
                 source_title,
+                marked,
             });
         }
 
@@ -210,7 +215,7 @@ fn read_snapshot(expected:Option<u32>) -> Option<ClipboardItem> {
         if markers > 0 {
             if let Some(text) = read_unicode_text() {
                 CloseClipboard();
-                return Some(ClipboardItem { pdf: None, text: Some(text), image_png: None, source_app, source_title });
+                return Some(ClipboardItem { pdf: None, text: Some(text), image_png: None, source_app, source_title, marked });
             }
         }
 
@@ -244,6 +249,7 @@ fn read_snapshot(expected:Option<u32>) -> Option<ClipboardItem> {
                                 image_png: Some(clean_bytes),
                                 source_app: source_app.clone(),
                                 source_title: source_title.clone(),
+                                marked,
                             });
                         }
                         GlobalUnlock(handle as HGLOBAL);
@@ -267,14 +273,14 @@ fn read_snapshot(expected:Option<u32>) -> Option<ClipboardItem> {
                 GlobalUnlock(handle);CloseClipboard();
                 let image=super::dib::png(&bytes);
                 if image.is_err(){crate::perf::mark_with("arrival","dib_unreadable",||format!("bytes={size}"));}
-                return image.ok().map(|image_png| ClipboardItem{pdf:None,text:None,image_png:Some(image_png),source_app,source_title});
+                return image.ok().map(|image_png| ClipboardItem{pdf:None,text:None,image_png:Some(image_png),source_app,source_title,marked});
             }
         }
 
         // Priority 3: Unicode text.
         if item.is_none() {
             if let Some(text) = read_unicode_text() {
-                item = Some(ClipboardItem { pdf: None, text: Some(text), image_png: None, source_app: source_app.clone(), source_title });
+                item = Some(ClipboardItem { pdf: None, text: Some(text), image_png: None, source_app: source_app.clone(), source_title, marked });
             }
         }
         if item.is_none() {
