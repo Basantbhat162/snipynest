@@ -76,13 +76,16 @@ _Avoid_: Plugin, browser add-on, web scraper
 The soft-delete quarantine area retaining removed Clips for a configurable recovery window before permanent purging.
 _Avoid_: Recycle bin, deleted items, archive
 
-**Capture Pad**:
-The movable utility surface showing the latest capture and unread count. Click its image for Quick edit or its PDF for the default PDF app; the Library control opens the Library. Drag the thumbnail to share, or the top edge to reposition. It follows the cursor monitor sampled when a capture reaches the clipboard, preserving manual placement on that monitor. It can dock beside the taskbar but is not an embedded taskbar widget.
+**Capture toast**:
+The card that appears in the corner of the display after a capture: the picture, whether it was copied or only saved, Edit (Open for a PDF), Save as…, Open Library and Dismiss. Drag the picture to share it, or the title to move the card. It hides after a pause unless the pointer or focus is on it. It replaced the Capture Pad in 2.0; its window keeps the `capture-pad` label.
+_Avoid_: Pad, notification, popup
 
-In 1.6.0 it shows the latest image or PDF capture. Images have a Quick crop button; PDFs drag as files.
+**Snip freeze**:
+The native windows, one per display, that show the frozen desktop the moment a Screen snip is captured, until the snip overlay appears on top of them (ADR 0028).
+_Avoid_: Splash, placeholder
 
 **Quick crop**:
-The Capture Pad entry into a transient Annotator session, labelled Quick edit. It starts on Crop and includes all markup tools. Copy exports the pending selection with its annotations directly, Save creates a new image Clip, and Close discards only this transient session without affecting the original or regular-editor Draft.
+The Capture toast's Edit into a transient Annotator session, labelled Quick edit. It starts on Crop and includes all markup tools. Copy exports the pending selection with its annotations directly, Save creates a new image Clip, and Close discards only this transient session without affecting the original or regular-editor Draft.
 
 **Area capture**:
 A transient frozen view of the extended desktop, bounded to 32 megapixels. A selection can span displays; empty layout gaps appear black. Selecting an area and adding markup do not write the clipboard or create a Clip until Copy or Save. The Screen snip shortcut opens it; right-click Cancel, Escape, close and focus loss cancel it.

@@ -3,7 +3,7 @@ import { startAppearance } from "./lib/appearance";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import {MainWorkspace} from "./components/MainWorkspace";
-import { CapturePad } from "./components/CapturePad";
+import { CaptureToast } from "./components/CaptureToast";
 import { RegionCapture } from "./components/RegionCapture";
 import { AppErrorBoundary } from "./components/AppErrorBoundary";
 import { isTauri } from "@tauri-apps/api/core";
@@ -20,7 +20,7 @@ startAppearance();
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     <AppErrorBoundary>
-      {isRegion ? <RegionCapture /> : isPad ? <CapturePad /> : <MainWorkspace />}
+      {isRegion ? <RegionCapture /> : isPad ? <CaptureToast /> : <MainWorkspace />}
     </AppErrorBoundary>
   </React.StrictMode>,
 );

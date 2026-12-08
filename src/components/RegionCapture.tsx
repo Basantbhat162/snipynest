@@ -17,10 +17,11 @@ export function RegionCapture() {
     let imageUrl: string | null = null;
     let requestedId: string | null = null;
     const release = () => { if (imageUrl) URL.revokeObjectURL(imageUrl); imageUrl = null; };
-    const refresh = async () => {
+    // The start event carries the snapshot, saving a round trip; at load, ask for it.
+    const refresh = async (known?: Omit<Snapshot, "image">) => {
       const revision = ++generation.current;
       try {
-        const next = await invoke<Omit<Snapshot, "image"> | null>("get_region_capture_snapshot");
+        const next = known ?? await invoke<Omit<Snapshot, "image"> | null>("get_region_capture_snapshot");
         if (!active || revision !== generation.current) return;
         if (!next) { requestedId=null; release(); setSnapshot(null); return; }
         requestedId=next.id;
@@ -33,7 +34,7 @@ export function RegionCapture() {
         setSnapshot({...next, image: source, sourceDecoded:()=>{URL.revokeObjectURL(source);if(imageUrl===source)imageUrl=null;}}); setError("");
       } catch (error) { if (active && revision===generation.current) setError(String(error)); }
     };
-    const started = listen<string>("region-start", event => {perfMark("snip", "event_received");requestedId=event.payload;void refresh();});
+    const started = listen<Omit<Snapshot, "image">>("region-start", event => {perfMark("snip", "event_received");requestedId=event.payload.id;void refresh(event.payload);});
     const cleared = listen<string>("region-cleared", event => {
       if(requestedId!==event.payload)return;
       ++generation.current;requestedId=null;release();

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "capture-pad",
-  "description": "The Capture Pad: shows the latest image, opens or drags it, and dismisses itself. It cannot delete clips or change settings.",
+  "description": "The Capture toast: shows the latest capture, edits, opens, drags or saves it as a file, and dismisses itself. It cannot delete clips or change settings.",
   "windows": [
     "capture-pad"
   ],
@@ -16,6 +16,7 @@
     "allow-open-from-pad",
     "allow-perf-enabled",
     "allow-perf-mark",
+    "allow-save-clip-as",
     "allow-set-pad-interacting",
     "allow-set-window-appearance",
     "allow-start-native-drag",

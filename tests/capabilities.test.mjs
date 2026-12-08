@@ -53,7 +53,7 @@ const granted = (window) => new Set(capabilities[window].permissions.filter((p) 
 
 // The shell every window loads: theme, accent and timing marks.
 const shell = invoked([join(root, "src/lib/appearance.ts"), join(root, "src/lib/perf.ts")]);
-const windows = { main: "src/components/MainWorkspace.tsx", clipboard: "src/clipboard/main.tsx", "capture-pad": "src/components/CapturePad.tsx", "capture-overlay": "src/components/RegionCapture.tsx" };
+const windows = { main: "src/components/MainWorkspace.tsx", clipboard: "src/clipboard/main.tsx", "capture-pad": "src/components/CaptureToast.tsx", "capture-overlay": "src/components/RegionCapture.tsx" };
 
 test("the command manifest lists exactly the registered commands", () => {
   assert.deepEqual([...manifest].sort(), [...registered].sort());
@@ -74,7 +74,7 @@ for (const [window, entry] of Object.entries(windows)) {
   });
 }
 
-test("the Pad and the snip overlay cannot delete history, erase data or change settings", () => {
+test("the toast and the snip overlay cannot delete history, erase data or change settings", () => {
   const sensitive = ["erase_all_data", "empty_trash", "delete_clip_permanently", "trash_clip_batch", "update_preferences", "install_browser_control", "paste_quick_clip"];
   for (const window of ["capture-pad", "capture-overlay"]) {
     assert.deepEqual(sensitive.filter((command) => granted(window).has(command)), [], window);

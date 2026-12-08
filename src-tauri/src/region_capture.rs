@@ -25,6 +25,7 @@ pub fn cancel(app: &tauri::AppHandle) {
         if let Some(window) = app.get_webview_window("capture-overlay") { let _ = window.hide(); }
         let _ = app.emit_to("capture-overlay", "region-cleared", &session.id);
     }
+    crate::snip_freeze::close();
     crate::window::library::restore_after_capture(app);
 }
 
@@ -46,8 +47,9 @@ pub async fn start(app: tauri::AppHandle) -> Result<(), String> {
             let mut pointer = windows_sys::Win32::Foundation::POINT { x: 0, y: 0 };
             if unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut pointer) } == 0 { return Err("Windows could not locate the pointer".to_string()); }
             let rect = desktop_rect()?;
-            let mut screens=desktop_monitors(rect);
-            screens.sort_by_key(|screen| !(pointer.x>=screen.x && pointer.x<screen.x+screen.width && pointer.y>=screen.y && pointer.y<screen.y+screen.height));
+            let mut displays=desktop_monitors(rect);
+            displays.sort_by_key(|screen| !(pointer.x>=screen.x && pointer.x<screen.x+screen.width && pointer.y>=screen.y && pointer.y<screen.y+screen.height));
+            let mut screens=displays.clone();
             for screen in &mut screens {screen.x-=rect.x;screen.y-=rect.y;}
             let overlay = handle.get_webview_window("capture-overlay").ok_or("Area capture window is unavailable")?;
             crate::window::motion::disable_transitions(&overlay)?;
@@ -62,11 +64,11 @@ pub async fn start(app: tauri::AppHandle) -> Result<(), String> {
             crate::quick_clipboard::dismiss(&handle, None)?;
             crate::window::library::hide_for_capture(&handle)?;
             crate::window::hide_pad_native(&handle)?;
-            Ok::<_, String>((rect,screens,covered))
+            Ok::<_, String>((rect,screens,displays,covered))
         })();
         let _ = send.send(result);
     }).map_err(|e| e.to_string())?;
-    let (rect,screens,covered) = tauri::async_runtime::spawn_blocking(move || receive.recv()).await.map_err(|e| e.to_string())?.map_err(|_| "Area capture preparation stopped")??;
+    let (rect,screens,displays,covered) = tauri::async_runtime::spawn_blocking(move || receive.recv()).await.map_err(|e| e.to_string())?.map_err(|_| "Area capture preparation stopped")??;
     crate::perf::mark("snip", "prepared");
     let frame = tauri::async_runtime::spawn_blocking(move || {
         // A just-hidden SnipyNest window must leave the composed desktop before it freezes.
@@ -87,8 +89,20 @@ pub async fn start(app: tauri::AppHandle) -> Result<(), String> {
     crate::perf::mark_with("snip", "captured", || format!("px={}x{}", rect.width, rect.height));
     let id = uuid::Uuid::new_v4().to_string();
     restore.disarm();
-    *app.state::<RegionState>().0.lock() = Some(Session { id: id.clone(), frame: Arc::new(frame), screens, active:Arc::new(std::sync::atomic::AtomicBool::new(true)), copying:Arc::new(std::sync::atomic::AtomicBool::new(false)), _guard: guard });
-    if let Err(error) = app.emit_to("capture-overlay", "region-start", &id) { cancel(&app); return Err(error.to_string()); }
+    let frame = Arc::new(frame);
+    *app.state::<RegionState>().0.lock() = Some(Session { id: id.clone(), frame: frame.clone(), screens: screens.clone(), active:Arc::new(std::sync::atomic::AtomicBool::new(true)), copying:Arc::new(std::sync::atomic::AtomicBool::new(false)), _guard: guard });
+    // Freeze the screen now; the overlay replaces the freeze when it has drawn the frame.
+    // A freeze that cannot show only costs the head start, never the snip.
+    let (sent, shown) = std::sync::mpsc::channel();
+    let freeze_app = app.clone();
+    let freeze_id = id.clone();
+    let _ = app.run_on_main_thread(move || {
+        let current = freeze_app.state::<RegionState>().0.lock().as_ref().is_some_and(|session| session.id == freeze_id);
+        let _ = sent.send(current && crate::snip_freeze::show(&freeze_app, frame, rect, &displays).is_ok());
+    });
+    let frozen = tauri::async_runtime::spawn_blocking(move || shown.recv_timeout(std::time::Duration::from_secs(2)).unwrap_or(false)).await.unwrap_or(false);
+    crate::perf::mark_with("snip", "frozen", || format!("shown={frozen}"));
+    if let Err(error) = app.emit_to("capture-overlay", "region-start", &Snapshot { id: id.clone(), screens }) { cancel(&app); return Err(error.to_string()); }
     crate::perf::mark("snip", "event_sent");
     // A failed WebView load cannot retain the screenshot/capture reservation forever.
     std::thread::spawn(move || {
@@ -128,6 +142,7 @@ pub fn show_region_capture(window: tauri::WebviewWindow, state: tauri::State<'_,
     if !state.0.lock().as_ref().is_some_and(|session| session.id == id) { return Err("This area capture has ended".into()); }
     window.show().map_err(|e| e.to_string())?;
     let focused = window.set_focus().map_err(|e| e.to_string());
+    crate::snip_freeze::close_soon(window.app_handle());
     crate::perf::mark("snip", "shown");
     focused
 }
@@ -146,7 +161,7 @@ pub fn finish_region_capture(app: tauri::AppHandle, window: tauri::WebviewWindow
     cancel(&app);
     if let Some(id) = clip_id {
         if let Some(clip) = app.state::<AppState>().db.get_clip(&id).map_err(|e| e.to_string())? {
-            crate::window::image_arrived(&app, &clip, crate::window::active_monitor_work_area());
+            crate::window::image_arrived(&app, &clip, crate::window::active_monitor_work_area(), false);
         }
     }
     Ok(())
@@ -215,7 +230,7 @@ pub async fn copy_region_capture(app: tauri::AppHandle, window: tauri::WebviewWi
         crate::perf::mark_with("snip_copy", "clipboard_written", || format!("copied={copied}"));
         let paused = handle.state::<AppState>().capture_paused.load(std::sync::atomic::Ordering::Relaxed);
         if !paused {
-            archive(handle.clone(), png, monitor);
+            archive(handle.clone(), png, monitor, copied);
         }
         // History keeps the capture when the clipboard is busy, unless capture is paused.
         if !copied {
@@ -229,28 +244,28 @@ pub async fn copy_region_capture(app: tauri::AppHandle, window: tauri::WebviewWi
     }).await.map_err(|e| e.to_string())?
 }
 
-fn archive(app: tauri::AppHandle, png: Vec<u8>, monitor: crate::window::MonitorBounds) {
+fn archive(app: tauri::AppHandle, png: Vec<u8>, monitor: crate::window::MonitorBounds, copied: bool) {
     use std::sync::atomic::Ordering;
     let weight = png.len();
     if app.state::<RegionState>().1.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |used| used.checked_add(weight).filter(|n| *n <= 64 * 1024 * 1024)).is_err() {
         let _ = app.emit("capture-error", serde_json::json!({"message":"Image copied. History queue is full; this capture was not archived."}));
         return;
     }
-    type Job=(tauri::AppHandle,Vec<u8>,crate::window::MonitorBounds);
+    type Job=(tauri::AppHandle,Vec<u8>,crate::window::MonitorBounds,bool);
     static QUEUE:std::sync::OnceLock<std::sync::mpsc::SyncSender<Job>>=std::sync::OnceLock::new();
     let sender=QUEUE.get_or_init(||{
         let (sender,receiver)=std::sync::mpsc::sync_channel::<Job>(2);
-        std::thread::spawn(move||while let Ok((app,png,monitor))=receiver.recv(){
-            archive_one(app,png,monitor);
+        std::thread::spawn(move||while let Ok((app,png,monitor,copied))=receiver.recv(){
+            archive_one(app,png,monitor,copied);
         });
         sender
     });
-    if sender.try_send((app.clone(),png,monitor)).is_err(){
+    if sender.try_send((app.clone(),png,monitor,copied)).is_err(){
         app.state::<RegionState>().1.fetch_sub(weight,Ordering::SeqCst);
         let _=app.emit("capture-error",serde_json::json!({"message":"Image copied. History queue is full; this capture was not archived."}));
     }
 }
-fn archive_one(app:tauri::AppHandle,png:Vec<u8>,monitor:crate::window::MonitorBounds){
+fn archive_one(app:tauri::AppHandle,png:Vec<u8>,monitor:crate::window::MonitorBounds,copied:bool){
         let weight=png.len();
         let state = app.state::<AppState>();
         let result = state.db.insert_image(&png, Some("SnipyNest"), Some("Area capture"));
@@ -260,7 +275,7 @@ fn archive_one(app:tauri::AppHandle,png:Vec<u8>,monitor:crate::window::MonitorBo
                 state.image_arrivals.lock().should_notify(&clip.hash, None);
                 let _ = app.emit("new-clip", &clip);
                 let handle = app.clone();
-                let _ = app.run_on_main_thread(move || crate::window::image_arrived(&handle, &clip, monitor));
+                let _ = app.run_on_main_thread(move || crate::window::image_arrived(&handle, &clip, monitor, copied));
             }
             Err(error) => { let _ = app.emit("capture-error", serde_json::json!({"message":format!("Image copied, but history could not save it: {error}")})); }
         }

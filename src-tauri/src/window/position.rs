@@ -82,8 +82,9 @@ pub fn monitor_work_area_at(cursor: (i32, i32)) -> MonitorBounds {
     }
 }
 
-pub const PAD_WIDTH: f64 = 216.0;
-pub const PAD_HEIGHT: f64 = 112.0;
+/// The Capture toast window: a 280 x 246 card plus an 8 px margin for its shadow.
+pub const PAD_WIDTH: f64 = 296.0;
+pub const PAD_HEIGHT: f64 = 262.0;
 
 /// Preserve a user's position on this monitor; follow arrivals to a different one.
 pub fn pad_placement(
@@ -162,13 +163,19 @@ mod tests {
             height: 600,
             scale_factor: 2.0,
         };
+        // The window is 592 x 524 at 200%: the most it can sit at is (208, 76).
         assert_eq!(
-            pad_placement(area, Some((200, 100, 432, 176))),
-            (200, 100, 432, 224)
+            pad_placement(area, Some((200, 50, 592, 524))),
+            (200, 50, 592, 524)
         );
         assert_eq!(
-            pad_placement(area, Some((550, 450, 432, 176))),
-            (368, 376, 432, 224)
+            pad_placement(area, Some((150, 40, 592, 524))),
+            (150, 40, 592, 524)
+        );
+        assert_eq!(
+            pad_placement(area, Some((300, 60, 400, 400))),
+            (208, 60, 592, 524),
+            "a position left over from the smaller Pad is clamped onto the display"
         );
         let tiny = MonitorBounds {
             width: 100,

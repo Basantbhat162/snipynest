@@ -107,6 +107,7 @@ mockIPC(
       case "trash_clip_batch": clips.forEach(c=>{if(quickBatch.includes(c.id))c.is_deleted=true;});return quickBatch.length;
       case "undo_clip_batch": clips.forEach(c=>{if(quickBatch.includes(c.id))c.is_deleted=false;});return quickBatch.length;
       case "get_pad_unread": return 3;
+      case "save_clip_as": return "C:/Fixture/Pictures/SnipyNest capture.png";
       case "show_region_capture": document.body.dataset.regionShown = "true"; return;
       case "cancel_region_capture": document.body.dataset.closed = "true"; return;
       case "save_image_pdf": document.body.dataset.pdf = payload.dataBase64; return {...clips[0], id:"pdf-fixture", clip_type:"file"};
@@ -192,7 +193,7 @@ mockIPC(
   { shouldMockEvents: true },
 );
 const { Library } = await import("../src/library/Library");
-const { CapturePad } = await import("../src/components/CapturePad");
+const { CaptureToast } = await import("../src/components/CaptureToast");
 const { AnnotatorModal } = await import("../src/components/AnnotatorModal");
 const { ClipboardPopup } = await import("../src/clipboard/Popup");
 const { PopupModel } = await import("../src/clipboard/model");
@@ -222,6 +223,6 @@ function PdfFixture() {
 }
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    {isQuick ? <QuickFixture/> : isPad ? <><div style={{ width:216, height:112 }}><CapturePad /></div><p id="fixture-status" role="status">Pad fixture: native actions are simulated</p></> : isQuickCrop || isRegion ? <AnnotatorModal regionCapture={isRegion ? {id:"fixture-region", image} : undefined} quickCrop clip={clips[0]} onClose={()=>{document.body.dataset.closed="true";}} onSave={async png=>{document.body.dataset.saved=png;}} onCopyResult={async png=>{copiedPng.src=png;document.body.append(copiedPng);}}/> : isPdf ? <PdfFixture/> : <Library />}
+    {isQuick ? <QuickFixture/> : isPad ? <><div style={{ position:"relative", width:296, height:262 }}><CaptureToast /></div><p id="fixture-status" role="status">Toast fixture: native actions are simulated</p></> : isQuickCrop || isRegion ? <AnnotatorModal regionCapture={isRegion ? {id:"fixture-region", image} : undefined} quickCrop clip={clips[0]} onClose={()=>{document.body.dataset.closed="true";}} onSave={async png=>{document.body.dataset.saved=png;}} onCopyResult={async png=>{copiedPng.src=png;document.body.append(copiedPng);}}/> : isPdf ? <PdfFixture/> : <Library />}
   </React.StrictMode>,
 );

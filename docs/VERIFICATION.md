@@ -1,3 +1,49 @@
+# Verification: redesign Phase 6: snip freeze and the Capture toast, December 8, 2026
+
+- **What changed:** ADR 0028.
+  - **Snip freeze:** Screen snip now shows the captured desktop at once in native windows, one per display, while the overlay loads underneath. The freeze closes 120 ms after the overlay shows. Escape on the freeze cancels the snip.
+  - **Faster capture:** `capture_frame` uses a DIB section instead of GetDIBits.
+  - **Fewer round trips:** the `region-start` event carries the snapshot.
+  - **Capture toast:** it replaces the Capture Pad. It shows the picture (click to edit, drag to share); "Copied to clipboard", "Saved to Library" or "PDF saved to Library" with the size; Open Library; Dismiss; Edit or Open; and **Save as…**. Save as is the Windows Save dialog: PNG original, JPEG or PDF for an image, PDF for a PDF capture.
+  - **Copied or saved:** `image_arrived` now says whether the capture was copied.
+  - **Renames:** the Pad settings now name the toast.
+- **Checks:** `pnpm check`, `pnpm test` (216), `pnpm build` and `cargo test --locked` (135 passed, 6 ignored) passed.
+  - **New Rust tests:**
+    - `snip_freeze`: a display paints its own part of the frame, checked pixel by pixel in a memory DC. This caught that `StretchDIBits` counts source rows from the bottom.
+    - `save_as`: typed extensions and the picked file type decide the format; PNG is the untouched original; JPEG and PDF are valid.
+    - The toast placement test was updated for the larger window.
+  - **New JS tests:** `tests/capture-toast.test.mjs` (5) replaces `tests/pad-lifecycle.test.mjs`. It covers listeners attached before the first read and stale responses ignored; one native share per gesture; Dismiss and Open Library, with no window action during a share; Edit for an image and Open for a PDF; Save as naming the saved file; and the wording for copied, saved, PDF, several new captures and paused saving.
+  - `tests/region-session.test.mjs` now sends the snapshot in the start event. `tests/capabilities.test.mjs` checks the toast's grants, including `save_clip_as`.
+- **Capture timing on the owner's PC** (three displays, 4366 × 1920 bounding box, release build, `live_desktop_capture_timing`; only reads pixels into memory):
+  - the old capture: median 72–74 ms;
+  - the DIB section: 56–69 ms across runs;
+  - per-display parallel capture, tried and dropped: 58–67 ms, no reliable gain;
+  - the BMP copy for the overlay: about 5 ms.
+- **Browser check of the toast:** headless Edge ran the UI harness (`?surface=pad`) at 296 × 262. It covered 1×, 1.25×, 1.5× and 2× scale, light, dark and forced colours. All 17 checks passed:
+  - every element inside the card, with no scrolling;
+  - the detail line is not cut off;
+  - every control has a name;
+  - Save as reports the file;
+  - keyboard focus is visible;
+  - Escape dismisses, and Open Library works;
+  - no page errors.
+- **Installer:** `scripts/build-public.py` built `SnipyNest_2.0.0_x64-setup.exe` (3,026,451 bytes, unsigned; SHA-256 `93ce4986d0bc3ff27e9bebb13b497c95739bdec86d175bd2eb7fa9599551714b`) from this branch and passed the local-path check. Local only, not installed.
+- **Not checked:**
+  - **The installed app on the owner's PC:**
+    - the hotkey-to-freeze and hotkey-to-overlay times (`SNIPYNEST_PERF_LOG`, steps `snip: frozen` and `snip: shown`) against the plan's 100 ms gate;
+    - that the freeze lines up pixel for pixel with each display, including the portrait one;
+    - that the overlay replaces the freeze without a flash;
+    - Escape during the freeze;
+    - the toast's corner placement, transparency and shadow on Windows;
+    - the Save dialog;
+    - dragging from the toast.
+  - **Not built:**
+    - DXGI Desktop Duplication;
+    - per-display WebView overlays with selections handed between them.
+  - Narrator.
+
+## Earlier verification
+
 # Verification: redesign Phase 5: the Library, December 8, 2026
 
 - **What changed:** ADR 0027. The `main` window is now the Library: a normal Windows window (title bar, taskbar button, Alt+Tab, Snap, resizing, minimum 380 × 420) that opens centred at 1100 × 720 and remembers its place in `library-window.json`. It replaces the right-edge History sidebar; Peek and Pinned modes, the pin button and the custom title bar are gone. The shortcut and tray toggle it, X and Escape hide it, and a snip hides it and shows it again afterwards. Inside: sections with counts, a header count (`count_clips`), search, an endless grouped list or a grid, a preview pane, a selection bar, Trash with Undo, "Move all that match to Trash…", and Settings as pages. New storage kind `words` (text and code) and `link_clips` in the statistics. The popup's "Show in History" and "Open History", the Pad button and the shortcut list now say Library. Sidebar-only rules were removed from `App.css` (27.3 KB → 15.4 KB).

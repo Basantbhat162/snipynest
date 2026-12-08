@@ -140,7 +140,9 @@ fn place_pad(pad: &WebviewWindow, area: super::MonitorBounds, preserve: bool) {
     let _ = pad.set_position(tauri::PhysicalPosition::new(x, y));
     let _ = pad.set_size(tauri::PhysicalSize::new(width, height));
 }
-pub fn image_arrived(app: &AppHandle, clip: &crate::storage::Clip, monitor: super::MonitorBounds) {
+/// A new image or PDF capture was saved. `copied` says whether it is also on the clipboard,
+/// so the Capture toast can say "Copied" or "Saved".
+pub fn image_arrived(app: &AppHandle, clip: &crate::storage::Clip, monitor: super::MonitorBounds, copied: bool) {
     let state = app.state::<crate::AppState>();
     if !matches!(
         clip.clip_type,
@@ -152,7 +154,7 @@ pub fn image_arrived(app: &AppHandle, clip: &crate::storage::Clip, monitor: supe
     if state.preferences.read().capture_sound {
         crate::sound::play(state.preferences.read().sound_volume);
     }
-    let _ = app.emit("pad-updated", ());
+    let _ = app.emit("pad-updated", serde_json::json!({ "copied": copied }));
     super::pad_timer::arrival(app, monitor);
 }
 

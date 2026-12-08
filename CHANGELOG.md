@@ -2,6 +2,8 @@
 
 ## 2.0.0 — unreleased
 
+- Screen snip freezes the screen as soon as it has taken its picture, on every display at once, instead of waiting for the selection tools to load. Capturing is also faster (a DIB section instead of a separate pixel read).
+- The Capture toast replaces the Capture Pad: after a capture, a card in the corner shows the picture, whether it was copied or only saved, and Edit and Save as… (PNG, JPEG or PDF through the Windows Save dialog). Drag the picture into any app; drag the title to move the card.
 - The Library replaces the History sidebar. It is a normal window you can resize, snap and find on the taskbar, and it remembers where you left it. Sections for Recent, Pinned, Images, Text, Links and Files; one endless list grouped by day, or a grid; a preview pane with the clip's actions; Settings as pages inside it. Peek and Pinned modes are gone: the clipboard popup does the quick glance, and the Library stays until you hide it.
 - Redesigned History:
   - Screen snip sits beside the title.

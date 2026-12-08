@@ -264,6 +264,8 @@ impl CaptureFrame {
         Ok(Self { width, height, bmp })
     }
     pub fn bmp(&self) -> &[u8] { &self.bmp }
+    /// Top-down opaque BGRA pixels, `width * height * 4` bytes.
+    pub fn pixels(&self) -> &[u8] { &self.bmp[54..] }
     /// Top-down BGRA pixels of `selection`, copied row by row from the frame.
     pub fn crop_bgra(&self, selection: ScreenRect) -> Result<Vec<u8>, String> {
         if selection.x < 0 || selection.y < 0 || selection.width < 1 || selection.height < 1
@@ -313,8 +315,18 @@ pub fn capture_frame(rect: ScreenRect) -> Result<CaptureFrame, String> {
             return Err("Windows screen capture is unavailable in this session".into());
         }
         capture.memory = CreateCompatibleDC(capture.screen);
-        capture.bitmap = CreateCompatibleBitmap(capture.screen, rect.width, rect.height);
-        if capture.memory.is_null() || capture.bitmap.is_null() {
+        // A top-down 32-bit DIB section lives in system memory, so BitBlt writes the pixels
+        // where they can be read directly: no GetDIBits conversion pass afterwards.
+        let mut info: BITMAPINFO = std::mem::zeroed();
+        info.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+        info.bmiHeader.biWidth = rect.width;
+        info.bmiHeader.biHeight = -rect.height;
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        info.bmiHeader.biCompression = BI_RGB;
+        let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
+        capture.bitmap = CreateDIBSection(capture.screen, &info, DIB_RGB_COLORS, &mut bits, std::ptr::null_mut(), 0);
+        if capture.memory.is_null() || capture.bitmap.is_null() || bits.is_null() {
             return Err("Windows could not allocate the screen capture".into());
         }
         capture.previous = SelectObject(capture.memory, capture.bitmap as _);
@@ -338,28 +350,10 @@ pub fn capture_frame(rect: ScreenRect) -> Result<CaptureFrame, String> {
         {
             return Err("Windows could not capture this screen".into());
         }
-        SelectObject(capture.memory, capture.previous);
-        capture.previous = std::ptr::null_mut();
-        let mut info: BITMAPINFO = std::mem::zeroed();
-        info.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
-        info.bmiHeader.biWidth = rect.width;
-        info.bmiHeader.biHeight = -rect.height;
-        info.bmiHeader.biPlanes = 1;
-        info.bmiHeader.biBitCount = 32;
-        info.bmiHeader.biCompression = BI_RGB;
-        let mut bmp = vec![0u8; 54 + length];
-        if GetDIBits(
-            capture.memory,
-            capture.bitmap,
-            0,
-            rect.height as u32,
-            bmp[54..].as_mut_ptr() as _,
-            &mut info,
-            DIB_RGB_COLORS,
-        ) != rect.height
-        {
-            return Err("Windows could not read the screen pixels".into());
-        }
+        GdiFlush();
+        let mut bmp = Vec::with_capacity(54 + length);
+        bmp.resize(54, 0);
+        bmp.extend_from_slice(std::slice::from_raw_parts(bits as *const u8, length));
         // Pixel transfer is complete; release the native bitmap before PNG encoding.
         drop(capture);
         CaptureFrame::from_bmp_buffer(rect.width, rect.height, bmp)
@@ -404,6 +398,22 @@ mod tests {
             binary.sort_by(f64::total_cmp);compressed.sort_by(f64::total_cmp);
             eprintln!("Synthetic {width}x{height}: BMP construction+binary copy median={:.2}ms, PNG compression alone median={:.2}ms",binary[5],compressed[5]);
         }
+    }
+    #[test]
+    #[ignore="Reads the live desktop into memory (nothing is saved); run explicitly for timing"]
+    fn live_desktop_capture_timing() {
+        let rect=desktop_rect().unwrap();
+        let mut capture=Vec::new(); let mut copy=Vec::new();
+        for _ in 0..7 {
+            let start=std::time::Instant::now();
+            let frame=capture_frame(rect).unwrap();
+            capture.push(start.elapsed().as_secs_f64()*1000.);
+            let start=std::time::Instant::now();
+            std::hint::black_box(frame.bmp().to_vec());
+            copy.push(start.elapsed().as_secs_f64()*1000.);
+        }
+        capture.sort_by(f64::total_cmp);copy.sort_by(f64::total_cmp);
+        eprintln!("Live desktop {}x{}: one BitBlt median={:.1}ms max={:.1}ms; BMP copy for IPC median={:.1}ms",rect.width,rect.height,capture[3],capture[6],copy[3]);
     }
     #[test]
     fn live_extended_desktop_bounds_enclose_all_attached_monitors() {
@@ -517,7 +527,7 @@ pub async fn capture_monitor(app: tauri::AppHandle) -> Result<(), String> {
     if let Some(clip) = clip {
         let _ = app.emit("new-clip", &clip);
         let handle = app.clone();
-        app.run_on_main_thread(move || crate::window::image_arrived(&handle, &clip, area))
+        app.run_on_main_thread(move || crate::window::image_arrived(&handle, &clip, area, copied))
             .map_err(|e| e.to_string())?;
     }
     if copied {

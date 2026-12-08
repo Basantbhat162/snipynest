@@ -1,6 +1,6 @@
 # SnipyNest
 
-A Windows clipboard workspace with searchable history, screenshot editing, a small Capture Pad, and a browser companion for webpage screenshots.
+A Windows clipboard workspace with searchable history, screenshot editing, a Capture toast, and a browser companion for webpage screenshots.
 
 **Current source: 2.0.0 development build.** 2.0 brings a Windows 11 redesign, faster Screen snip and drag, an indexed history search, a Select tool and more editing tools, and a redesigned Companion; see CHANGELOG.md. Quick Clipboard adds compact search, filters, pins and one-action paste. Screen snip uses a binary frozen frame and disables native window transitions. Search can reveal a Clip in history, Shift-click selects a range, and Screen snip spans the extended desktop with compact tools. Image editing supports keyboard zoom and lossless PDF export. The features below require the updated desktop and Companion. The public downloads below remain 1.5.1.
 
@@ -44,7 +44,7 @@ For updates, extract the new ZIP into the existing extension folder (or remove t
 
 ## Appearance
 
-Open **Settings → General → Theme** and choose **System**, **Light** or **Dark**. The choice saves immediately and applies to the Library, the clipboard popup, Capture Pad and the editor. Companion has its own theme selector in **Settings**; its choice is saved separately.
+Open **Settings → General → Theme** and choose **System**, **Light** or **Dark**. The choice saves immediately and applies to the Library, the clipboard popup, the Capture toast and the editor. Companion has its own theme selector in **Settings**; its choice is saved separately.
 
 ## The Library
 
@@ -83,10 +83,10 @@ Settings opens inside the Library, with pages for General, Clipboard, Privacy, C
 | Search the Library | Type, or Ctrl+F or Ctrl+K in the Library |
 | Open screenshot editor | Double-click an image, Ctrl+E, or Edit in the preview |
 | Editor fullscreen / fit / 100% | F11 / Ctrl+0 / Ctrl+1 |
-| Copy / save a quick crop | Crop button on Capture Pad, then Ctrl+C / Ctrl+S |
+| Copy / save a quick crop | Edit on the Capture toast, then Ctrl+C / Ctrl+S |
 | Save an edited copy | Ctrl+S inside the editor |
 
-Restoring one of the 64 most recently seen images updates the Library quietly instead of replaying capture sound or reopening the Pad. Explicit Windows snips still notify, even with identical pixels.
+Restoring one of the 64 most recently seen images updates the Library quietly instead of replaying capture sound or showing the Capture toast again. Explicit Windows snips still notify, even with identical pixels.
 
 In the clipboard popup, **Show in Library** opens the Library at that Clip in Recent, with the search cleared. Shift-click a second checkbox to select the range between; **Copy text** copies the full text, code or links of the selected Clips in the order shown, separated by blank lines. Mixed image and PDF selections use Export or Drag. Selection resets when you change sections or the search.
 
@@ -94,11 +94,13 @@ Quick Clipboard is a small popup in the style of the Windows clipboard. It opens
 
 In **Settings → Shortcuts → Global shortcuts**, problems show as you type: a missing Ctrl or Alt, two SnipyNest shortcuts that are the same, or a combination such as Ctrl+C that most apps use. If Windows refuses a shortcut because another app owns it, the message names that shortcut and your previous shortcuts stay active. The same page includes a separate Quick Clipboard shortcut and **Use SnipyNest for Win+V**. Win+V takeover is experimental and off by default. It uses a small chord-only Windows hook while running; disabling it or exiting releases it. It does not disable Windows history or change registry mappings. Keep the regular shortcut if another tool conflicts. Quick Clipboard picks the paste keys for the destination: Ctrl+V in apps; in Windows Terminal Ctrl+Shift+V for text, in the classic console and Git Bash Shift+Insert; images in a terminal use Alt+V, which Claude Code turns into `[Image #1]`. **Settings → Shortcuts → Paste** can type the image's file path instead, and set keys for particular apps. If focus restoration or input injection is refused, the Clip remains copied and a manual-paste message appears. Apps running as administrator can't receive keys from SnipyNest: the message says so and names the keys to press. SnipyNest never elevates itself.
 
-Desktop shortcuts can be changed in Settings. Click the Capture Pad image to open Quick edit, or a PDF to open it in your default PDF app. The Library control opens the Library. Drag the thumbnail into a compatible app, or drag the top edge to move the Pad. The count badge shows new captures; X hides the Pad. By default it hides after eight seconds of inactivity; hover, focus and drag pause the timer. Settings controls Pad visibility, sound and return after closing history. The Pad floats near the taskbar; it is not embedded in it.
+Desktop shortcuts can be changed in Settings. After each capture, the **Capture toast** appears in the corner of the display: the picture, what happened ("Copied to clipboard", "Saved to Library" or "PDF saved to Library"), the size, and **Edit** (Open for a PDF) and **Save as…**. Save as opens the Windows Save dialog and saves an image as PNG (the original), JPEG or PDF. Click the picture to edit it, or drag it into any app. The Library button opens the Library; X or Escape dismisses the toast. Drag its title to move it. By default it hides after eight seconds; the pointer or keyboard focus on it pauses the timer. **Settings → Capture → Capture toast** sets when it appears, how long it stays, whether it hides its picture, and whether it appears when you close the Library. It replaces the Capture Pad of earlier builds.
 
 Select clips using their checkboxes. Open **Select** for **Select this page** and **Trash all matching…**. Bulk Trash requires confirmation and supports Undo. All matching excludes pinned clips unless you include them. A successful drop clears the transferred selection; cancelling keeps it selected. Images drag as files; text drags as text. For a mixed selection, use Export. Editing saves a new image and preserves the original.
 
 **Screen snip** (Ctrl+Shift+S or your assigned spare key) freezes the extended desktop. Drag on any display or across displays to select an area. A narrow icon strip appears beside it and a small action row appears underneath. Hover or focus an icon for its name. Color/stroke and More tools open only when needed. **Ctrl+C** copies and closes; **Ctrl+S** saves an image to history; **Ctrl+P** saves a PDF. No image is copied or saved just by selecting. While choosing the area, a magnifier beside the pointer shows the pixels under it, with their colour and position. Right-click offers **Cancel capture**; Escape, Close or switching to another app also cancels. The combined desktop is bounded to 32 megapixels; gaps between displays appear black in a spanning selection. Actual mixed-DPI spanning acceptance remains incomplete.
+
+The screen freezes as soon as Screen snip has taken its picture: SnipyNest shows the captured pixels on every display at once, then the selection tools appear on top a moment later. Escape cancels at any time.
 
 Crop opens with a full-image guide. Drag any edge or corner, or choose **Draw area** to draw a new selection. Focus a handle and use arrow keys for one-pixel adjustments (Shift for ten pixels), then choose **Apply crop**. **Open maximized window** gives the editor the full working area of its current monitor. Originals stay unchanged. **Ctrl+plus/minus** and **Ctrl+mouse wheel** zoom the image; **Ctrl+0** fits and **Ctrl+1** shows actual pixels.
 
@@ -112,11 +114,11 @@ Each tool has a one-letter shortcut, shown in its tooltip: **C** Crop, **S** Sel
 - Each change is one undo step.
 - The dashed outline is never part of the exported image.
 
-For a faster crop, use the small **Quick crop** button on Capture Pad. Quick edit starts on Crop and also includes Pen, Arrow, Line, Box, Ellipse, Highlight, Redact, Pixelate, Text and Step tools. Resize the guide, add markup, then press **Ctrl+C** to copy the selected area with your annotations. Switching tools keeps the crop. **Ctrl+S** saves a new image in history. **Save PDF** or **Ctrl+P** exports the selected area and markup as a PDF in history and Capture Pad, ready to drag into another app. It preserves the source pixels with lossless compression, splitting long images into A4 pages; raster text is not selectable. Neither image nor PDF export in Quick edit needs Apply crop first. Escape or Close leaves the original unchanged and closes without a discard prompt. Quick edit leaves unfinished regular-editor drafts alone.
+For a faster crop, choose **Edit** on the Capture toast. Quick edit starts on Crop and also includes Pen, Arrow, Line, Box, Ellipse, Highlight, Redact, Pixelate, Text and Step tools. Resize the guide, add markup, then press **Ctrl+C** to copy the selected area with your annotations. Switching tools keeps the crop. **Ctrl+S** saves a new image in the Library. **Save PDF** or **Ctrl+P** exports the selected area and markup as a PDF in the Library and the Capture toast, ready to drag into another app. It preserves the source pixels with lossless compression, splitting long images into A4 pages; raster text is not selectable. Neither image nor PDF export in Quick edit needs Apply crop first. Escape or Close leaves the original unchanged and closes without a discard prompt. Quick edit leaves unfinished regular-editor drafts alone.
 
 In the Library, double-click an image to open its editor, or a PDF to open an independent copy in your default PDF app; Edit and Open in the preview do the same. Drag rows or tiles into another app to share them; dragging a text Clip drags its complete stored text.
 
-In Companion, choose **PDF + PNG clipboard image** or press **Alt+Shift+P** for a full scrolling capture. The PDF contains image pages rather than selectable webpage text. The same capture copies a PNG for pasting. With the updated desktop running and monitoring enabled, the PDF appears in Capture Pad and All history; drag it to an app that accepts PDF files. Copy on a PDF history card copies the PDF as a file. Use **Save PDF** in the extension popup if clipboard delivery is blocked. Browser shortcut settings show actual assignments and conflicts. The extension captures page content, without browser chrome; use Ctrl+Alt+S for the whole monitor under the pointer.
+In Companion, choose **PDF + PNG clipboard image** or press **Alt+Shift+P** for a full scrolling capture. The PDF contains image pages rather than selectable webpage text. The same capture copies a PNG for pasting. With the updated desktop running and monitoring enabled, the PDF appears in the Capture toast and the Library; drag it to an app that accepts PDF files. Copy on a PDF history card copies the PDF as a file. Use **Save PDF** in the extension popup if clipboard delivery is blocked. Browser shortcut settings show actual assignments and conflicts. The extension captures page content, without browser chrome; use Ctrl+Alt+S for the whole monitor under the pointer.
 
 Quick monitor capture hides SnipyNest surfaces first. **Settings → Shortcuts → Exclude taskbar** is on by default; turn it off to include the entire monitor. It uses Windows work-area coordinates and trims a revealed auto-hide taskbar. When monitoring is paused it copies only to the clipboard, without adding history or playing capture feedback. Protected content may appear blank.
 

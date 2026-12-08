@@ -14,7 +14,9 @@ pub mod quick_clipboard;
 pub mod paste;
 pub mod perf;
 pub mod region_capture;
+pub mod save_as;
 pub mod screen_capture;
+pub mod snip_freeze;
 pub mod sound;
 pub mod storage;
 pub mod window;
@@ -213,7 +215,7 @@ pub fn run() {
                             let app2 = app.clone();
                             let arrival = clip.clone();
                             let _ = app.run_on_main_thread(move || {
-                                window::image_arrived(&app2, &arrival, monitor)
+                                window::image_arrived(&app2, &arrival, monitor, true)
                             });
                         }
                         let _ = app.emit("new-clip", clip);
@@ -572,6 +574,7 @@ pub fn run() {
             window::dismiss_capture_pad,
             window::open_from_pad,
             window::get_pad_unread,
+            save_as::save_clip_as,
             window::set_editor_mode,
             commands::get_shortcut_error,
             commands::get_interaction_status,

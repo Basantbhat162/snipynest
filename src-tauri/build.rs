@@ -36,6 +36,7 @@ const COMMANDS: &[&str] = &[
     "dismiss_capture_pad",
     "open_from_pad",
     "get_pad_unread",
+    "save_clip_as",
     "set_editor_mode",
     "get_shortcut_error",
     "get_interaction_status",

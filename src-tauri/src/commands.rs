@@ -286,7 +286,7 @@ pub async fn save_image_pdf(app: AppHandle, window: WebviewWindow, state: State<
         let handle = app.clone();
         let arrival = clip.clone();
         app.run_on_main_thread(move || {
-            crate::window::image_arrived(&handle, &arrival, crate::window::active_monitor_work_area());
+            crate::window::image_arrived(&handle, &arrival, crate::window::active_monitor_work_area(), false);
         }).map_err(|e| e.to_string())?;
     }
     Ok(clip)

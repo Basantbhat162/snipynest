@@ -32,7 +32,7 @@ test("old capture completion, clear and decode callbacks cannot dismiss or revok
   const original=tree.props;assert.equal(original.regionCapture.id,"a");
   const copy=original.onCopySelection({x:0,y:0,width:1,height:1});
   events.get("region-cleared")({payload:"a"});
-  nativeId="b";events.get("region-start")({payload:"b"});await tick();render();
+  nativeId="b";events.get("region-start")({payload:{id:"b",screens:[]}});await tick();render();
   const replacement=tree.props;assert.equal(replacement.regionCapture.id,"b");
   original.regionCapture.sourceDecoded();
   assert.ok(!revoked.includes(replacement.regionCapture.image),"Old decoding must not revoke the new frame");

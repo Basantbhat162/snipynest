@@ -181,13 +181,13 @@ export function Settings({
                   <label className="preference-toggle"><span>Exclude taskbar<small>Quick monitor captures use the monitor’s usable work area.</small></span><input type="checkbox" role="switch" checked={draft.excludeTaskbar ?? true} onChange={e => edit({ ...draft, excludeTaskbar: e.target.checked })} /></label>
                 </fieldset>
                 <fieldset className="settings-section" disabled={busy}>
-                  <legend>Capture Pad</legend>
-                  <p className="settings-description">A small shelf for your latest image. Choose when it appears and what it shows.</p>
-                  <label className="preference-toggle"><span>Capture Pad<small>Quiet access to new images; click to open the Library.</small></span><select value={draft.padMode ?? "arrival"} onChange={e => edit({ ...draft, padMode: e.target.value as Preferences["padMode"] })}><option value="arrival">On new images</option><option value="always">Always visible</option><option value="off">Off</option></select></label>
-                  <label className="preference-toggle"><span>Hide Pad after<small>The timer pauses while you use the Pad.</small></span><select value={draft.padHideSeconds ?? 8} onChange={e => edit({ ...draft, padHideSeconds: Number(e.target.value) })}>{[3, 5, 8, 15, 30, 0].map(seconds => <option key={seconds} value={seconds}>{seconds ? seconds + " seconds" : "Never"}</option>)}</select></label>
-                  <label className="preference-toggle"><span>Show Pad when closing the Library</span><input type="checkbox" role="switch" checked={draft.padOnHistoryClose ?? true} onChange={e => edit({ ...draft, padOnHistoryClose: e.target.checked })} /></label>
+                  <legend>Capture toast</legend>
+                  <p className="settings-description">A card in the corner after each capture, to edit it, save it as a file or drag it into an app.</p>
+                  <label className="preference-toggle"><span>Capture toast<small>Shows the latest capture with Edit and Save as.</small></span><select value={draft.padMode ?? "arrival"} onChange={e => edit({ ...draft, padMode: e.target.value as Preferences["padMode"] })}><option value="arrival">After each capture</option><option value="always">Always visible</option><option value="off">Off</option></select></label>
+                  <label className="preference-toggle"><span>Hide toast after<small>The timer pauses while the pointer or keyboard is on it.</small></span><select value={draft.padHideSeconds ?? 8} onChange={e => edit({ ...draft, padHideSeconds: Number(e.target.value) })}>{[3, 5, 8, 15, 30, 0].map(seconds => <option key={seconds} value={seconds}>{seconds ? seconds + " seconds" : "Never"}</option>)}</select></label>
+                  <label className="preference-toggle"><span>Show toast when closing the Library</span><input type="checkbox" role="switch" checked={draft.padOnHistoryClose ?? true} onChange={e => edit({ ...draft, padOnHistoryClose: e.target.checked })} /></label>
                   <label className="preference-toggle"><span>Hide thumbnail previews</span><input type="checkbox" role="switch" checked={draft.padPrivacy ?? false} onChange={e => edit({ ...draft, padPrivacy: e.target.checked })} /></label>
-                  <button type="button" className="button" onClick={() => void invoke("reset_capture_pad").catch(e => setError(String(e)))}>Show / reset Capture Pad</button>
+                  <button type="button" className="button" onClick={() => void invoke("reset_capture_pad").catch(e => setError(String(e)))}>Show / reset toast</button>
                 </fieldset>
                 <fieldset className="settings-section" disabled={busy}>
                   <legend>Sound and dragging</legend>
