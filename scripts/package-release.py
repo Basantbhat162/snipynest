@@ -32,5 +32,5 @@ print(f"Companion: {archive.name}, {archive.stat().st_size:,} bytes; {len(files)
 print("Included: " + ", ".join(p.name for p in files))
 
 checksums = artifacts / f'SHA256SUMS-{version}.txt'
-checksums.write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest() + '  ' + p.name + '\n' for p in [destination, archive]), encoding='utf-8')
+checksums.write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest() + '  ' + p.name + '\n' for p in [destination, archive]), encoding='utf-8', newline=chr(10))
 print('Wrote', checksums.name)

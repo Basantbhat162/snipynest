@@ -1,3 +1,13 @@
+# Verification: 2.0.0 release, December 8, 2026
+
+- **Merged:** pull request #25 (CI run https://github.com/Basantbhat162/snipynest/actions/runs/48080357055, passed) was merged into `main` as 246d334, a merge commit made locally by the owner with the GitHub noreply identity. The required review was bypassed by the owner, because GitHub doesn't let an author approve their own pull request. The merged tree is identical to the commit CI tested. Superseded pull requests #20–#24 were closed; #18 and #19 show as merged.
+- **Release:** https://github.com/Basantbhat162/snipynest/releases/tag/v2.0.0, tag `v2.0.0` on 246d334, marked Latest and not a pre-release, at the owner's request. `docs/RELEASING.md` asks for a pre-release while hands-on acceptance is incomplete; the release notes list the open checks and say the installer is unsigned.
+- **Assets:** built with `scripts/build-public.py` (local-path check passed) and `scripts/package-release.py`, from a tree identical to 246d334. Downloaded again from the release, both matched `SHA256SUMS-2.0.0.txt`:
+  - `SnipyNest_2.0.0_x64-setup.exe`: 3,052,337 bytes, SHA-256 ec23c8f57eecd24924f60d3c80698c424342d3870592eb0158273a0cf49fbf0c.
+  - `SnipyNest-Companion-2.0.0.zip`: 50,488 bytes, 19 source files plus LICENSE and THIRD_PARTY_NOTICES.md, SHA-256 f6ada6d2d00c748a76edf80f3d2b90033b18833eb3cde45f3eea6f860f007eaf.
+  - The checksum file has Windows line endings, so `sha256sum -c` on Linux needs them removed first. `package-release.py` now writes Unix line endings for future releases.
+- **Not checked:** installing the published installer on a clean machine, upgrading from 1.5.1, and loading the published Companion ZIP in Brave, Chrome or Edge.
+
 # Verification: owner's report and a 30-person user panel, December 8, 2026
 
 - **What changed** (ADR 0031):
