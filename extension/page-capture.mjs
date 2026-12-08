@@ -5,7 +5,6 @@
 /**
  * Prepares the page and returns the capture metrics.
  * mode: visible | full | feed | region (choose a scrolling panel) | area (drag a box) | element.
- * options.engine 'render' unrolls inner scrollers so the browser can render the page in one pass;
  * options.freeze finishes transitions and animations so moving parts are captured complete.
  */
 export async function preparePage(token, mode, settleMs, options = {}) {
@@ -14,7 +13,6 @@ export async function preparePage(token, mode, settleMs, options = {}) {
     window.__omnicopyCapture?.restore?.();
     if (window.__omnicopyCapture) throw new Error('A previous capture is still restoring this page. Reload it and try again.');
     const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-    const render = options.engine === 'render';
     const addStyle = text => { const node = document.createElement('style'); node.textContent = text; (document.head || document.documentElement).append(node); return node; };
     const style = document.createElement('style');
     style.textContent = 'html,body,* {scroll-behavior:auto!important;scroll-snap-type:none!important;overflow-anchor:none!important} *,*::before,*::after{caret-color:transparent!important}'
@@ -24,11 +22,13 @@ export async function preparePage(token, mode, settleMs, options = {}) {
       + ' [data-snipynest-unroll]{overflow:visible!important;height:auto!important;max-height:none!important}'
       + ' [data-snipynest-unroll~=fixed]{position:relative!important;inset:auto!important}'
       + ' [data-snipynest-unroll~=moved]{transform:none!important}';
-    const state = { token, mode, render, region: null, regionY: 0, x: window.scrollX, y: window.scrollY, style, hidden: new Map(), marked: [], paused: [], notice: '' };
+    const state = { token, mode, region: null, regionY: 0, x: window.scrollX, y: window.scrollY, style, hidden: new Map(), marked: [], paused: [], notice: '' };
     window.__omnicopyCapture = state;
     state.restore = () => {
       if (window.__omnicopyCapture !== state) return;
       clearTimeout(state.watchdog);
+      // Each step may fail on an unusual page; the page is never left marked as "restoring".
+      try {
       for (const [node, original] of state.hidden) {
         if (original.value) node.style.setProperty('visibility', original.value, original.priority);
         else node.style.removeProperty('visibility');
@@ -42,10 +42,15 @@ export async function preparePage(token, mode, settleMs, options = {}) {
       try { state.lenis?.start?.(); } catch {}
       if (state.region) state.region.scrollTop = state.regionY;
       window.scrollTo({ left: state.x, top: state.y, behavior: 'instant' });
-      state.style.remove(); delete window.__omnicopyCapture;
+      } finally {
+        try { state.style.remove(); } catch {}
+        delete window.__omnicopyCapture;
+      }
     };
-    state.watchdog = setTimeout(state.restore, 180000);
-    state.watchdog.unref?.();
+    // Restores the page if the extension stops answering. Every capture step pushes it back,
+    // so a long capture is never restored halfway.
+    state.keepAlive = () => { clearTimeout(state.watchdog); state.watchdog = setTimeout(state.restore, 120000); state.watchdog.unref?.(); };
+    state.keepAlive();
     (document.head || document.documentElement).append(style);
     const mark = (node, kinds) => {
       if (!node?.setAttribute) return;
@@ -141,10 +146,15 @@ export async function preparePage(token, mode, settleMs, options = {}) {
     const rootHeight = () => document.scrollingElement?.scrollHeight ?? Math.max(root.scrollHeight, body?.scrollHeight || 0);
     let picked = null;
     if (mode === 'region') {
+      // The person may take a while to choose; the watchdog waits for them.
+      clearTimeout(state.watchdog);
       state.region = await pick('region');
+      state.keepAlive();
       state.regionY = state.region.scrollTop;
     } else if (mode === 'area' || mode === 'element') {
+      clearTimeout(state.watchdog);
       picked = await pick(mode);
+      state.keepAlive();
       // Enter turns Area into Visible area and Element into Full page.
       if (picked === 'visible' || picked === 'full') { mode = picked; state.mode = mode; picked = null; }
       // Let the browser paint the page without the selection layer.
@@ -225,13 +235,6 @@ export async function preparePage(token, mode, settleMs, options = {}) {
       setTop(0); await sleep(80);
     };
 
-    if (render && state.region && mode === 'full') {
-      // The browser renders beyond the window only for the document, so the panel and its
-      // ancestors grow to their content for the length of the capture.
-      for (let node = state.region; node; node = node.parentElement) mark(node, []);
-      state.region = null;
-    }
-
     if (mode === 'full' || mode === 'feed') {
       loadImages();
       if (state.region) {
@@ -250,23 +253,6 @@ export async function preparePage(token, mode, settleMs, options = {}) {
     const dpr = window.devicePixelRatio || 1;
     const view = { width: window.innerWidth, height: window.innerHeight };
     const docRect = node => { const r = node.getBoundingClientRect(); return { left: r.left + window.scrollX, top: r.top + window.scrollY, width: r.width, height: r.height }; };
-
-    if (render) {
-      // One-pass render: the worker asks the browser for tiles of the laid-out page.
-      const tile = total => Math.max(1, Math.min(total, Math.floor(8000 / dpr)));
-      if (mode === 'element' && picked) {
-        const r = docRect(picked);
-        const width = Math.max(1, Math.round(r.width)), height = Math.max(1, Math.round(r.height));
-        return { engine: 'render', settleMs, scope: 'Element', viewportWidth: width, viewportHeight: tile(height), totalHeight: height, devicePixelRatio: dpr, origin: { x: Math.max(0, Math.round(r.left)), y: Math.max(0, Math.round(r.top)) } };
-      }
-      window.scrollTo({ left: 0, top: 0, behavior: 'instant' });
-      await sleep(50);
-      state.settle();
-      const width = root.clientWidth || view.width;
-      const total = Math.max(view.height, rootHeight());
-      const height = mode === 'feed' ? Math.min(total, view.height * 5) : total;
-      return { engine: 'render', settleMs, scope: 'Page', viewportWidth: width, viewportHeight: tile(height), totalHeight: height, devicePixelRatio: dpr, origin: { x: 0, y: 0 } };
-    }
 
     const crop = (x, y, width, height) => ({ x, y, width, height, windowWidth: view.width, windowHeight: view.height });
     if (mode === 'area' && picked) {
@@ -434,6 +420,7 @@ export function checkPage(token) {
   try {
     const state = window.__omnicopyCapture;
     if (state?.token !== token) return false;
+    state.keepAlive?.();
     const expected = state.expectedWindow;
     if (expected && (window.innerWidth !== expected.width || window.innerHeight !== expected.height || Math.abs(window.scrollX - expected.x) > 1 || Math.abs(window.scrollY - expected.y) > 1)) throw new Error('The page scrolled or resized during capture. Keep the page still and try again.');
     if (state.region && expected) {

@@ -59,7 +59,7 @@ test('offscreen clipboard permission failure reaches the capture caller', async 
   assert.equal(result.success, true);
   assert.equal(result.copied, false);
   assert.equal(result.resultAvailable, true);
-  assert.match(result.warning, /clipboard access failed/);
+  assert.match(result.warning, /Click the SnipyNest button to copy it/);
   assert.equal((await request('result-preview')).success, true);
 });
 
@@ -86,19 +86,21 @@ test('explicit partial finish crops output to covered rows without automatic cop
 });
 
 
-test('clipboard payload is bound to the completed result and excludes partial output',async()=>{
-  assert.equal((await request('clipboard-payload',{resultId:'stale'})).success,false);
+test('clipboard parts are bound to the completed result and exclude partial output',async()=>{
+  assert.equal((await request('clipboard-chunk',{resultId:'stale',kind:'png',index:0})).success,false);
   await request('start',{...metrics,totalHeight:800});
   await request('append',{y:0,dataUrl:'data:image/png;base64,AA=='});
   const result=await request('finish');
-  const payload=await request('clipboard-payload',{resultId:result.resultId});
-  assert.equal(payload.success,true);
+  const payload=await request('clipboard-chunk',{resultId:result.resultId,kind:'png',index:0});
+  assert.equal(payload.success,true);assert.equal(payload.count,1);
   // A single full-viewport frame is delivered as captured, without a second PNG encode.
-  assert.equal(atob(payload.base64),'viewport PNG');
+  assert.equal(atob(payload.part),'viewport PNG');
+  assert.equal((await request('clipboard-chunk',{resultId:result.resultId,kind:'png',index:1})).success,false);
+  assert.equal((await request('clipboard-chunk',{resultId:result.resultId,kind:'pdf',index:0})).success,false,'No PDF was made');
   await request('start',metrics);
   await request('append',{y:0,dataUrl:'data:image/png;base64,AA=='});
   const partial=await request('finish',{partial:true});
-  assert.equal((await request('clipboard-payload',{resultId:partial.resultId})).success,false);
+  assert.equal((await request('clipboard-chunk',{resultId:partial.resultId,kind:'png',index:0})).success,false);
 });
 
 test('PDF completion retains PNG and PDF and copies them in one clipboard item',async()=>{
@@ -106,11 +108,33 @@ test('PDF completion retains PNG and PDF and copies them in one clipboard item',
   await request('start',{...metrics,totalHeight:800,outputFormat:'pdf'});
   await request('append',{y:0,dataUrl:'data:image/png;base64,AA=='});
   const result=await request('finish');assert.equal(result.success,true,result.error);assert.equal(result.copied,true);
+  // The marker tells SnipyNest desktop the copy is a new capture.
+  assert.equal(await lastClipboardItem.data['web application/x-snipynest-capture'].text(),result.resultId);
   const pdf=lastClipboardItem.data['web application/x-snipynest-capture-pdf'];
   assert.equal(pdf.type,'application/x-snipynest-capture-pdf');assert.match(await pdf.text(),/^%PDF-1.4/);
   const preview=await request('result-preview');assert.ok(preview.pdfUrl);
-  const payload=await request('clipboard-payload',{resultId:result.resultId});
-  assert.equal(atob(payload.base64),'viewport PNG');assert.match(atob(payload.pdfBase64),/^%PDF-1.4/);
+  const png=await request('clipboard-chunk',{resultId:result.resultId,kind:'png',index:0});
+  const pdfPart=await request('clipboard-chunk',{resultId:result.resultId,kind:'pdf',index:0});
+  assert.equal(atob(png.part),'viewport PNG');assert.match(atob(pdfPart.part),/^%PDF-1.4/);
+});
+
+test('a large capture is handed over in 6 MB parts that join back exactly',async()=>{
+  failClipboard=false;
+  const fetchBefore=globalThis.fetch;
+  // 13 MB of synthetic bytes: three parts.
+  const big=new Uint8Array(13*1024*1024);for(let i=0;i<big.length;i+=4099)big[i]=i%251;
+  globalThis.fetch=async()=>({blob:async()=>new Blob([big],{type:'image/png'})});
+  try{
+    await request('start',{...metrics,totalHeight:800});
+    await request('append',{y:0,dataUrl:'data:image/png;base64,AA=='});
+    const result=await request('finish');assert.equal(result.success,true,result.error);
+    const first=await request('clipboard-chunk',{resultId:result.resultId,kind:'png',index:0});
+    assert.equal(first.count,3);
+    let text=first.part;
+    for(let index=1;index<first.count;index++){const part=(await request('clipboard-chunk',{resultId:result.resultId,kind:'png',index})).part;assert.ok(part.length<=8*1024*1024);text+=part;}
+    const joined=Buffer.from(text,'base64');
+    assert.equal(joined.length,big.length);assert.ok(joined.equals(Buffer.from(big)));
+  }finally{globalThis.fetch=fetchBefore;}
 });
 
 test('stitched pages are encoded once from the canvas; single frames skip encoding',async()=>{

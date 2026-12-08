@@ -1,5 +1,5 @@
 // Companion popup: three big actions, "More ways to capture", and one view per state
-// (ready, first-time render permission, busy, protected page). The capture itself runs in the worker.
+// (ready, shortcuts, busy, protected page). The capture itself runs in the worker.
 const $ = id => document.getElementById(id);
 const cancelButton = $('cancelBtn');
 const statusText = $('status');
@@ -9,12 +9,13 @@ let loadedResult;
 let resultRequest = 0;
 let copying = false;
 let activeTab;
-let autoCopiedResult;
-let pendingCapture = false;
+let copiedResult;
 let captureGeneration = 0;
 let blocked = false;
-let pendingStart = null;
-const VIEWS = ['readyView', 'firstView', 'busyView', 'blockedView'];
+const VIEWS = ['readyView', 'keysView', 'busyView', 'blockedView'];
+const MARKER = 'web application/x-snipynest-capture';
+const PDF_TYPE = 'web application/x-snipynest-capture-pdf';
+const pageAddress = url => String(url || '').replace(/#.*$/, '');
 const PROTECTED = /^https:\/\/(chromewebstore\.google\.com|chrome\.google\.com\/webstore|microsoftedge\.microsoft\.com\/addons)(\/|$)/i;
 
 function say(text, state = 'idle') { statusText.textContent = text; statusText.dataset.state = state; statusText.hidden = false; }
@@ -25,19 +26,17 @@ function show(view) {
 function current() { return VIEWS.find(id => !$(id).hidden) || 'readyView'; }
 
 function render(status) {
-  if (activeTab && status.tabId && (status.tabId !== activeTab.id || status.sourceUrl !== activeTab.url)) {
+  if (activeTab && status.tabId && (status.tabId !== activeTab.id || pageAddress(status.sourceUrl) !== pageAddress(activeTab.url))) {
     status = status.busy ? {...status,message:'Capturing another tab. Return there to finish.'} : {phase:'idle',message:'Ready to capture this page.'};
   }
-  // Reopening a popup is not permission to overwrite newer clipboard content.
-  const copyForThisCapture = pendingCapture && status.phase === 'complete';
-  if (['complete', 'error', 'cancelled'].includes(status.phase)) pendingCapture = false;
   for (const id of ['quickVisible','quickFull','quickPdf','captureArea','captureElement','captureDelay','capturePanel','captureFeed']) $(id).disabled = Boolean(status.busy) || blocked;
   if (status.busy) show('busyView');
   else if (blocked) show('blockedView');
-  else if (current() !== 'firstView') show('readyView');
+  else if (current() !== 'keysView') show('readyView');
   $('busy-title').textContent = status.phase === 'waiting' ? 'Get the page ready' : 'Capturing this page';
   cancelButton.hidden = !status.busy;
-  cancelButton.disabled = status.phase === 'copying';
+  // Cancel always answers, also while copying: a stuck step must never block later captures.
+  cancelButton.disabled = false;
   progress.hidden = !status.busy || status.phase === 'waiting';
   progress.value = status.progress || 0;
   const notice = status.phase === 'complete' && status.notice ? ` ${status.notice}` : '';
@@ -47,30 +46,14 @@ function render(status) {
   $('recovery').hidden = status.phase !== 'error' && !status.partial;
   // Live updates are atomic announcements; preserve the complete recovery message.
   statusText.setAttribute('aria-atomic', 'true');
-  if (status.phase === 'complete' && status.width) $('resultMeta').textContent = `${status.scope || 'Page'} · ${Number(status.width).toLocaleString()} × ${Number(status.height).toLocaleString()} px${status.engine === 'render' ? ' · rendered in one go' : ''}`;
-  if (status.phase === 'error') void showResult().catch(()=>{});
-  if (status.resultAvailable) void showResult().then(loaded => {
-    if (loaded && copyForThisCapture && !status.partial && status.copied === false && document.hasFocus() && autoCopiedResult !== loaded.resultId) {
-      autoCopiedResult = loaded.resultId; return copyResult(loaded);
-    }
-  }).catch(error => say(String(error), 'error'));
-}
-
-async function storageGet(key) { try { return (await chrome.storage?.local?.get(key))?.[key]; } catch { return undefined; } }
-async function storageSet(value) { try { await chrome.storage?.local?.set(value); } catch {} }
-
-/** Full page and Element can use the one-go render. The first time, explain it before asking. */
-async function needsRenderChoice(mode) {
-  if (!['full','element'].includes(mode) || !chrome.permissions?.contains) return false;
-  if (await storageGet('captureEngine')) return false;
-  try { return !(await chrome.permissions.contains({permissions:['debugger']})); } catch { return false; }
+  if (status.phase === 'complete' && status.width) $('resultMeta').textContent = `${status.scope || 'Page'} · ${Number(status.width).toLocaleString()} × ${Number(status.height).toLocaleString()} px`;
+  // Only a capture of this page is shown; an error never brings back an older one.
+  if (status.phase === 'complete' && status.resultAvailable) void showResult().catch(error => say(String(error), 'error'));
 }
 
 async function startCapture(mode, format = 'png', extra = {}) {
   if (blocked) return;
-  if (!extra.chosen && await needsRenderChoice(mode)) { pendingStart = [mode, format, extra]; show('firstView'); $('allowRender').focus?.(); return; }
   captureGeneration++;
-  pendingCapture = true;
   render({ busy: true, phase: extra.delay ? 'waiting' : 'preparing', message: extra.delay ? 'Capturing in 3…' : 'Preparing the page…' });
   $('result').hidden = true;
   loadedResult = null; resultRequest++;
@@ -89,22 +72,6 @@ for (const [id, mode, format, extra] of [
   ['captureArea','area','png'], ['captureElement','element','png'], ['captureDelay','visible','png',{delay:3}],
   ['capturePanel','region','png'], ['captureFeed','feed','png'], ['captureVisible','visible','png'], ['choosePanel','region','png'],
 ]) $(id).addEventListener('click', () => startCapture(mode, format, extra));
-$('allowRender').addEventListener('click', async () => {
-  const start = pendingStart; pendingStart = null;
-  let granted = false;
-  // Asked from the click itself: the browser only shows its prompt for a user action.
-  try { granted = await chrome.permissions.request({permissions:['debugger']}); } catch {}
-  await storageSet({captureEngine: granted ? 'render' : 'scroll'});
-  show('readyView');
-  if (!granted) say('Using scroll and stitch. You can allow the one-go render any time in settings.');
-  if (start) void startCapture(start[0], start[1], {...start[2], chosen:true});
-});
-$('useScroll').addEventListener('click', async () => {
-  const start = pendingStart; pendingStart = null;
-  await storageSet({captureEngine:'scroll'});
-  show('readyView');
-  if (start) void startCapture(start[0], start[1], {...start[2], chosen:true});
-});
 $('againBtn').addEventListener('click', () => { $('result').hidden = true; show(blocked ? 'blockedView' : 'readyView'); statusText.hidden = true; $('quickFull').focus?.(); });
 $('openSettings').addEventListener('click', () => chrome.runtime.openOptionsPage());
 
@@ -156,13 +123,16 @@ async function copyResult(snapshot) {
     });
     // All representations belong to one snapshot, even if a newer capture finishes.
     target = await capture;
-    await navigator.clipboard.write([new ClipboardItem({ 'image/png': target.blob, ...(target.pdf ? {'web application/x-snipynest-capture-pdf':new Blob([target.pdf],{type:'application/x-snipynest-capture-pdf'})} : {}) })]);
+    // The marker tells SnipyNest desktop this is a new capture, so it always shows its toast.
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': target.blob, [MARKER]: new Blob([String(target.resultId)], {type:MARKER.slice(4)}), ...(target.pdf ? {[PDF_TYPE]:new Blob([target.pdf],{type:PDF_TYPE.slice(4)})} : {}) })]);
+    copiedResult = target.resultId;
     if (loadedResult?.resultId === target.resultId) {
       say('Copied to clipboard.', 'complete');
     }
     void chrome.runtime.sendMessage({action:'copy-complete',resultId:target.resultId}).catch(()=>{});
   } catch (error) {
-    say(`Copy failed. Keep this window active and try Copy image, or Save PNG. ${error.message || error}`, 'error');
+    void chrome.runtime.sendMessage({action:'copy-failed',resultId:target?.resultId,reason:String(error?.message || error)}).catch(()=>{});
+    say('Copy failed. Click Copy image, or Save PNG.', 'error');
   } finally { copying = false; button.disabled = false; }
 }
 $('copyResult').addEventListener('click', () => copyResult());
@@ -174,12 +144,14 @@ cancelButton.addEventListener('click', async () => {
 chrome.runtime.onMessage.addListener((message, _sender, respond) => {
   if (message.target === 'popup' && message.action === 'capture-status') render(message.status);
   if (message.target !== 'popup' || message.action !== 'deliver-capture') return;
-  if (!document.hasFocus()) { respond({accepted:false}); return; }
+  // One owner per capture: the popup takes it only while it has focus, and copies it once.
+  if (!document.hasFocus() || copiedResult === message.resultId) { respond({accepted:false}); return; }
   respond({accepted:true});
-  if (!copying && autoCopiedResult !== message.resultId) {
-    autoCopiedResult = message.resultId;
-    void showResult().then(loaded => { if (loaded?.resultId === message.resultId) return copyResult(loaded); }).catch(()=>{});
-  }
+  copiedResult = message.resultId;
+  void showResult().then(loaded => {
+    if (loaded?.resultId === message.resultId) return copyResult(loaded);
+    void chrome.runtime.sendMessage({action:'copy-failed',resultId:message.resultId,reason:'the capture changed'}).catch(()=>{});
+  }).catch(error => { void chrome.runtime.sendMessage({action:'copy-failed',resultId:message.resultId,reason:String(error?.message || error)}).catch(()=>{}); });
 });
 // V, F and P start the three main captures while the main view is showing.
 document.addEventListener?.('keydown', event => {
@@ -204,21 +176,36 @@ void (async()=>{
     $('freezeAnimations').checked = settings?.freeze !== false;
     const status = await chrome.runtime.sendMessage({action:'capture-status'});
     if (generation === captureGeneration) render(status);
+    // A capture nobody could copy (started by a shortcut while the page lacked focus) is copied now, once.
+    if (status?.copyPending && generation === captureGeneration) {
+      const claim = await chrome.runtime.sendMessage({action:'claim-copy',resultId:status.copyPending}).catch(() => null);
+      if (claim?.success) { const loaded = await showResult(); if (loaded?.resultId === status.copyPending) await copyResult(loaded); }
+    }
     if (!blocked && !status?.busy) $('quickFull').focus?.();
   } catch {if (generation === captureGeneration) render({phase:'error',message:'Reload the extension to start the capture service.'});}
 })();
-// The service worker can restart while the offscreen result remains available.
-void showResult().catch(() => {});
-chrome.commands.getAll().then(commands => {
-  for (const [name, id, label] of [['capture-full-page','quickVisible','Visible area'],['capture-long-page','quickFull','Full page'],['capture-full-page-pdf','quickPdf','Full page as PDF']]) {
+const COMMANDS = [['capture-full-page','quickVisible','Visible area'],['capture-long-page','quickFull','Full page'],['capture-full-page-pdf','quickPdf','Full page as PDF']];
+async function listShortcuts() {
+  const commands = await chrome.commands.getAll();
+  const list = $('keyList'); list.replaceChildren?.();
+  for (const [name, id, label] of COMMANDS) {
     const shortcut = commands.find(command => command.name === name)?.shortcut;
-    $(id).title = shortcut ? `${label} · in the browser: ${shortcut}` : `${label} · no browser shortcut assigned`;
+    $(id).title = shortcut ? `${label} · in the browser: ${shortcut}` : `${label} · no browser shortcut set`;
+    const row = document.createElement('div'), term = document.createElement('dt'), value = document.createElement('dd');
+    term.textContent = label; value.textContent = shortcut || 'Not set'; row.append?.(term, value); list.append?.(row);
   }
-}).catch(() => {});
-$('shortcutsLink').addEventListener('click', event => {
-  event.preventDefault();
-  chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }).catch(() => {});
-});
+}
+void listShortcuts().catch(() => {});
+async function openShortcuts() {
+  // Brave and Edge redirect this address to their own shortcuts page.
+  try { await chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }); }
+  catch { show('keysView'); $('keysAddress').hidden = false; }
+}
+$('captureShortcuts').addEventListener('click', () => { show('keysView'); void listShortcuts().catch(() => {}); $('editShortcuts').focus?.(); });
+$('editShortcuts').addEventListener('click', () => void openShortcuts());
+$('keysBack').addEventListener('click', () => { show(blocked ? 'blockedView' : 'readyView'); $('captureShortcuts').focus?.(); });
+$('copyKeysAddress').addEventListener('click', () => void navigator.clipboard.writeText('chrome://extensions/shortcuts').then(() => say('Address copied.')).catch(() => {}));
+$('shortcutsLink').addEventListener('click', event => { event.preventDefault(); void openShortcuts(); });
 $('saveDiagnostics').addEventListener('click',async()=>{
   try {
     const report=await chrome.runtime.sendMessage({action:'diagnostics'});

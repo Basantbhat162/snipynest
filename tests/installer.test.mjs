@@ -23,3 +23,14 @@ test("uninstalling gives Win+V back to Windows only when SnipyNest took it, and 
   assert.ok(block.includes('${IfThen} $4 != "V" ${|} StrCpy $2 "$2$4" ${|}'), "other letters are kept");
   assert.ok(block.includes('DeleteRegValue HKCU "Software\\SnipyNest" "TurnedOffWindowsWinV"'));
 });
+
+test("installing and uninstalling remove the old browser-key connection, and only SnipyNest's own files", () => {
+  const macro = hooks.slice(hooks.indexOf("!macro RemoveBrowserConnection"), hooks.indexOf("!macroend", hooks.indexOf("!macro RemoveBrowserConnection")));
+  for (const vendor of [String.raw`Google\Chrome`, String.raw`Microsoft\Edge`, String.raw`BraveSoftware\Brave-Browser`]) assert.ok(macro.includes(`RemoveCompanionHost "${vendor}"`), vendor);
+  assert.ok(!macro.includes("RMDir /r"), "never a whole-folder delete");
+  const install = hooks.slice(hooks.indexOf("!macro NSIS_HOOK_POSTINSTALL"), hooks.indexOf("!macro NSIS_HOOK_POSTUNINSTALL"));
+  assert.ok(install.includes("!insertmacro RemoveBrowserConnection"), "upgrades clean up too");
+  assert.ok(hooks.indexOf("!macro RemoveBrowserConnection") < hooks.indexOf("!macro NSIS_HOOK_POSTINSTALL"), "defined before use");
+  const host = hooks.slice(hooks.indexOf("!macro RemoveCompanionHost"));
+  assert.ok(host.includes(String.raw`${"$"}{If} $0 == "$APPDATA\omnicopy\OmniCopy\data\browser-control\host.json"`), "only a registration that points at our own host.json");
+});

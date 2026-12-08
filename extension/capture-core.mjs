@@ -40,7 +40,8 @@ export function createCaptureController(adapter) {
   }
   return {
     getStatus: () => ({ ...status, busy }),
-    cancel: () => { if (busy && status.phase !== 'copying') cancelled = true; },
+    // Cancel always works, also while copying: a stuck step must never block later captures.
+    cancel: () => { if (busy) cancelled = true; },
     async capture() {
       if (busy) return { success: false, error: 'A capture is already running. Wait or cancel it first.' };
       busy = true;
@@ -60,8 +61,6 @@ export function createCaptureController(adapter) {
         validateMetrics(metrics);
         const totalHeight = Math.max(metrics.totalHeight, metrics.viewportHeight);
         await adapter.start({ ...metrics, totalHeight });
-        // The one-shot renderer reads finished tiles: no scrolling to settle and no capture quota.
-        const rendered = metrics.engine === 'render';
         const deadline = captureDeadline(totalHeight, metrics.viewportHeight);
         let covered = 0;
         let frameCount = 0;
@@ -94,11 +93,9 @@ export function createCaptureController(adapter) {
             }
             throw new Error('The page stopped scrolling before its reported end. Try Visible area, Loaded feed, or Choose scrolling panel.');
           }
-          if (!rendered) {
-            await adapter.sleep(Math.max(160, Math.min(1600, metrics.settleMs || 160)));
-            const waitMs = CAPTURE_LIMITS.intervalMs - (adapter.now() - lastCaptureAt);
-            if (waitMs > 0) await adapter.sleep(waitMs);
-          }
+          await adapter.sleep(Math.max(160, Math.min(1600, metrics.settleMs || 160)));
+          const waitMs = CAPTURE_LIMITS.intervalMs - (adapter.now() - lastCaptureAt);
+          if (waitMs > 0) await adapter.sleep(waitMs);
           checkCancelled();
           await adapter.assertActive(tab);
           lastCaptureAt = adapter.now();
@@ -114,7 +111,7 @@ export function createCaptureController(adapter) {
         update({ phase: 'copying', progress: 1, message: 'Writing PNG to clipboard…' });
         if (!result) {
           const image = await adapter.finish();
-          result = { success: true, ...image, capturesCount: frameCount, scope:metrics.scope || 'Page', ...(metrics.notice ? { notice: metrics.notice } : {}), ...(metrics.engine ? { engine: metrics.engine } : {}) };
+          result = { success: true, ...image, capturesCount: frameCount, scope:metrics.scope || 'Page', ...(metrics.notice ? { notice: metrics.notice } : {}) };
         }
       } catch (error) {
         result = { success: false, error: error instanceof Error ? error.message : String(error) };

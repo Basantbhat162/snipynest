@@ -87,34 +87,51 @@ test('shortcuts select visible PNG, full PNG and full PDF independently of saved
   } finally {chrome.storage=storage;}
 });
 
-test('clipboard denial opens one automatic delivery window only while the capture tab stays focused', async () => {
-  const send = chrome.runtime.sendMessage, contexts = chrome.runtime.getContexts;
-  let popup = false;
-  const opened = [];
-  const create = chrome.windows.create;
-  chrome.windows.create = async options => { opened.push(options); return {id:12}; };
-  chrome.runtime.getContexts = async options => options.contextTypes.includes('POPUP') ? (popup ? [{}] : []) : contexts(options);
+test('a capture nobody could copy opens no window and waits for the next popup, which copies it once', async () => {
+  const send = chrome.runtime.sendMessage;
+  let popup = false, opened = 0, badge = '';
+  const create = chrome.windows.create, setBadge = chrome.action.setBadgeText;
+  chrome.windows.create = async () => { opened++; };
+  chrome.action.setBadgeText = async ({text}) => { badge = text; };
   chrome.runtime.sendMessage = async message => message.target === 'popup' && message.action === 'deliver-capture' ? {accepted:popup} : message.target === 'offscreen' && message.action === 'finish'
     ? {success:true,copied:false,warning:'Clipboard denied',resultId:'capture-delivery',resultAvailable:true,width:1000,height:800}
     : send(message);
   try {
-    assert.equal((await request('capture-full-page',{mode:'visible'})).success,true);
-    assert.equal(opened.length,1, 'A completed shortcut capture must finish delivery without a manual popup click');
-    assert.equal(opened[0].type,'popup');
-    assert.match(opened[0].url,/result.html\?deliver=capture-delivery/);
-    assert.equal((await request('claim-delivery',{resultId:'wrong'})).success,false);
-    assert.equal((await request('claim-delivery',{resultId:'capture-delivery'})).success,true);
-    assert.equal((await request('claim-delivery',{resultId:'capture-delivery'})).success,false);
+    const result = await request('capture-full-page',{mode:'visible'});
+    assert.equal(result.success,true);
+    assert.equal(opened,0,'No "Your capture" window opens');
+    assert.equal(badge,'PNG');
+    const status = await request('capture-status');
+    assert.equal(status.copyPending,'capture-delivery');
+    assert.match(status.message,/Click the SnipyNest button to copy/);
+    assert.equal((await request('claim-copy',{resultId:'wrong'})).success,false);
+    assert.equal((await request('claim-copy',{resultId:'capture-delivery'})).success,true);
+    assert.equal((await request('claim-copy',{resultId:'capture-delivery'})).success,false,'Copied once');
     assert.equal((await request('copy-complete',{resultId:'capture-delivery'})).success,true);
-    assert.equal((await request('capture-status')).warning,undefined,'Successful delivery must clear the previous clipboard failure');
-    focused=false;
-    await request('capture-full-page',{mode:'visible'});
-    assert.equal(opened.length,1, 'Do not steal focus after the user switches apps');
-    focused=true;
+    const copied = await request('capture-status');
+    assert.equal(copied.warning,undefined); assert.equal(copied.copyPending,undefined); assert.equal(badge,'');
+    // A focused popup owns the copy: nothing is left pending.
     popup = true;
+    const handed = await request('capture-full-page',{mode:'visible'});
+    assert.equal(handed.copied,'popup');
+    assert.equal((await request('capture-status')).copyPending,undefined);
+    assert.equal(opened,0);
+  } finally {chrome.windows.create=create;chrome.action.setBadgeText=setBadge;chrome.runtime.sendMessage=send;offscreenOpen=false;}
+});
+
+test('a new capture drops the copy still waiting for an older one', async () => {
+  const send = chrome.runtime.sendMessage;
+  let finishes = 0;
+  chrome.runtime.sendMessage = async message => message.target === 'offscreen' && message.action === 'finish'
+    ? {success:true,copied:false,resultId:`older-${++finishes}`,resultAvailable:true,width:1000,height:800}
+    : message.target === 'popup' ? {accepted:false} : send(message);
+  try {
     await request('capture-full-page',{mode:'visible'});
-    assert.equal(opened.length,1, 'A focused action popup can complete delivery itself');
-  } finally {chrome.windows.create=create;focused=true;chrome.runtime.sendMessage=send;chrome.runtime.getContexts=contexts;offscreenOpen=false;}
+    assert.equal((await request('capture-status')).copyPending,'older-1');
+    await request('capture-full-page',{mode:'visible'});
+    assert.equal((await request('claim-copy',{resultId:'older-1'})).success,false);
+    assert.equal((await request('capture-status')).copyPending,'older-2');
+  } finally {chrome.runtime.sendMessage=send;offscreenOpen=false;}
 });
 
 test('capture keeps its base style free of animation pauses and preserves large pinned scenes', async () => {
@@ -139,25 +156,6 @@ test('capture keeps its base style free of animation pauses and preserves large 
     assert.equal((await request('capture-full-page',{freeze:false})).success,true);
     assert.ok(freezeSeen.length && !freezeSeen.some(Boolean));
   } finally {document.querySelectorAll=query;chrome.tabs.captureVisibleTab=capture;}
-});
-
-test('a delayed older delivery cannot open a window for a replacement capture',async()=>{
- const send=chrome.runtime.sendMessage,create=chrome.windows.create;
- let release,firstDelivered;const held=new Promise(resolve=>firstDelivered=resolve);let finishes=0,opened=0;
- chrome.windows.create=async()=>{opened++;};
- chrome.runtime.sendMessage=async message=>{
-   if(message.target==='offscreen'&&message.action==='finish')return {success:true,copied:false,resultAvailable:true,resultId:`race-${++finishes}`,width:1000,height:800};
-   if(message.target==='popup'&&message.action==='deliver-capture'){
-     if(message.resultId==='race-1'){firstDelivered();return new Promise(resolve=>{release=resolve;});}
-     return {accepted:true};
-   }
-   return send(message);
- };
- try{
-   const old=request('capture-full-page',{mode:'visible'});await held;
-   await request('capture-full-page',{mode:'visible'});release({accepted:false});await old;
-   assert.equal(opened,0,'The old completion must not open or auto-copy the newer result');
- }finally{chrome.runtime.sendMessage=send;chrome.windows.create=create;}
 });
 
 test('normal pages use the actual scrolling element instead of overflowing body dimensions', async () => {
@@ -305,36 +303,61 @@ test('full-page capture detects the main inner scrolling panel', async () => {
 });
 
 
-test('background clipboard rejection retries in the captured document without a new tab', async () => {
+test('a shortcut capture is copied in the focused page, in chunks, with the SnipyNest marker', async () => {
   const send = chrome.runtime.sendMessage;
   const previousNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   const oldFocus = document.hasFocus, oldItem = globalThis.ClipboardItem;
-  let writes = 0;
+  const written = [];
+  const chunkRequests = [];
   document.hasFocus = () => true;
   globalThis.ClipboardItem = class { constructor(data) { this.data=data; } };
-  Object.defineProperty(globalThis,'navigator',{configurable:true,value:{clipboard:{write:async items=>{
-    assert.equal(items[0].data['image/png'].type,'image/png'); writes++;
-  }}}});
+  Object.defineProperty(globalThis,'navigator',{configurable:true,value:{clipboard:{write:async items=>{ written.push(items[0].data); }}}});
+  // Three PNG chunks and one PDF chunk; the page joins them.
+  // Parts are cut at whole 3-byte groups, as the offscreen document cuts them, so only the last is padded.
+  const png = [btoa('synthe'), btoa('tic PN'), btoa('G by parts')];
   chrome.runtime.sendMessage = async message => {
+    if(message.target==='popup') return {accepted:false};
     if(message.target==='offscreen' && message.action==='finish') return {success:true,copied:false,resultAvailable:true,resultId:'ready',width:1000,height:800};
-    if(message.target==='offscreen' && message.action==='clipboard-payload') {
-      assert.equal(message.data.resultId,'ready'); return {success:true,base64:btoa('synthetic PNG')};
+    if(message.target==='offscreen' && message.action==='clipboard-chunk') {
+      chunkRequests.push(`${message.data.kind}${message.data.index}`);
+      assert.equal(message.data.resultId,'ready');
+      return message.data.kind === 'png' ? {success:true,count:3,part:png[message.data.index]} : {success:true,count:1,part:btoa('%PDF')};
     }
     return send(message);
   };
   try {
     const result=await request('capture-full-page',{mode:'visible'});
-    assert.equal(result.copied,true); assert.equal(writes,1);
+    assert.equal(result.copied,true,result.error); assert.equal(written.length,1);
+    assert.deepEqual(chunkRequests,['png0','png1','png2','pdf0']);
+    const data = written[0];
+    assert.equal(await data['image/png'].text(),'synthetic PNG by parts');
+    assert.equal(await data['web application/x-snipynest-capture'].text(),'ready');
+    assert.equal(await data['web application/x-snipynest-capture-pdf'].text(),'%PDF');
+    assert.equal(window.__snipynestTransfer,undefined,'Staged parts are dropped after the copy');
     assert.equal((await request('capture-status')).copied,true);
-    document.hasFocus=()=>false;
+    // Without focus nothing is moved into the page at all.
+    document.hasFocus=()=>false; chunkRequests.length = 0;
     assert.equal((await request('capture-full-page',{mode:'visible'})).copied,false);
-    assert.equal(writes,1);
+    assert.equal(written.length,1); assert.deepEqual(chunkRequests,[]);
   } finally {
     chrome.runtime.sendMessage=send; document.hasFocus=oldFocus; globalThis.ClipboardItem=oldItem;
     if(previousNavigator) Object.defineProperty(globalThis,'navigator',previousNavigator); else delete globalThis.navigator;
   }
 });
 
+test('a page dialog that never answers ends the capture instead of blocking every later one', async () => {
+  const execute = chrome.scripting.executeScript;
+  const realTimeout = globalThis.setTimeout;
+  // The page script never returns (an alert is open); time runs fast for this test.
+  chrome.scripting.executeScript = () => new Promise(() => {});
+  globalThis.setTimeout = (fn, ms, ...rest) => realTimeout(fn, Math.min(ms, 5), ...rest);
+  try {
+    const result = await request('capture-full-page',{mode:'visible'});
+    assert.equal(result.success,false);
+    assert.match(result.error,/did not respond/);
+  } finally { chrome.scripting.executeScript = execute; globalThis.setTimeout = realTimeout; }
+  assert.equal((await request('capture-full-page',{mode:'visible'})).success,true,'The next capture runs');
+});
 
 test('page preparation errors survive Chrome injection serialization and restore page state', async () => {
   const execute = chrome.scripting.executeScript, query = document.querySelectorAll;
@@ -460,59 +483,6 @@ test('Area captures the dragged box from one frame and removes the selection lay
   } finally { document.createElement = originalCreate; globalThis.requestAnimationFrame = frame; }
 });
 
-test('one-go render uses the debugging protocol in tiles and never scrolls the page', async () => {
-  const commands = [], capture = chrome.tabs.captureVisibleTab;
-  chrome.permissions = { contains: async ({permissions}) => permissions.includes('debugger') };
-  chrome.debugger = {
-    attach: async target => { commands.push(['attach', target.tabId]); },
-    detach: async target => { commands.push(['detach', target.tabId]); },
-    sendCommand: async (target, method, params) => { commands.push([method, params.clip]); return {data:'cmVuZGVy'}; },
-  };
-  chrome.tabs.captureVisibleTab = async () => { throw new Error('The render engine must not use visible-frame capture'); };
-  try {
-    const result = await request('capture-full-page');
-    assert.equal(result.success, true, result.error);
-    assert.equal(result.engine, 'render');
-    assert.equal(metrics.engine, 'render');
-    assert.equal(metrics.viewportHeight, 1900);
-    assert.deepEqual(commands, [['attach',7],['Page.captureScreenshot',{x:0,y:0,width:1000,height:1900,scale:1}],['detach',7]]);
-    assert.equal(window.scrollY, 300);
-    assert.equal(window.__omnicopyCapture, undefined);
-    assert.equal(styles.size, 0);
-  } finally { delete chrome.permissions; delete chrome.debugger; chrome.tabs.captureVisibleTab = capture; }
-});
-
-test('a failed render falls back to scroll and stitch without showing its error', async () => {
-  const statuses = [], send = chrome.runtime.sendMessage;
-  chrome.runtime.sendMessage = async message => { if (message.target === 'popup') statuses.push(message.status); return send(message); };
-  chrome.permissions = { contains: async () => true };
-  let detached = 0;
-  chrome.debugger = { attach: async () => {}, detach: async () => { detached++; }, sendCommand: async () => { throw new Error('Target closed'); } };
-  try {
-    const result = await request('capture-full-page');
-    assert.equal(result.success, true, result.error);
-    assert.equal(result.engine, undefined);
-    assert.deepEqual(frames, [0, 800, 1100]);
-    assert.equal(detached, 1);
-    assert.equal(statuses.some(s => s.phase === 'error'), false);
-  } finally { chrome.runtime.sendMessage = send; delete chrome.permissions; delete chrome.debugger; }
-});
-
-test('choosing the slower way keeps captures on scroll and stitch even with the permission', async () => {
-  const storage = chrome.storage;
-  let attached = 0;
-  chrome.storage = { local: { get: async key => key === 'captureEngine' ? {captureEngine:'scroll'} : {}, set: async () => {} } };
-  chrome.permissions = { contains: async () => true };
-  chrome.debugger = { attach: async () => { attached++; }, detach: async () => {}, sendCommand: async () => ({data:''}) };
-  try {
-    const result = await request('capture-full-page');
-    assert.equal(result.success, true, result.error);
-    assert.equal(attached, 0);
-    assert.deepEqual(frames, [0, 800, 1100]);
-  } finally { chrome.storage = storage; delete chrome.permissions; delete chrome.debugger; }
-});
-
-
 test('a new capture recovers page state left by an interrupted worker',async()=>{
  let restored=0;
  window.__omnicopyCapture={token:'old-worker-session',restore(){restored++;delete window.__omnicopyCapture;}};
@@ -543,6 +513,6 @@ test('extension stores and pages the browser protects explain why they cannot be
     // A missing site permission on a normal page is not reported as a protected page.
     currentUrl = 'https://example.test/page';
     chrome.scripting.executeScript = async () => { throw new Error('Cannot access contents of the page. Extension manifest must request permission to access the respective host.'); };
-    assert.match((await request('capture-full-page')).error, /must request permission/);
+    assert.match((await request('capture-full-page')).error, /Click the SnipyNest button on this page first/);
   } finally { currentUrl = previous; chrome.scripting.executeScript = execute; }
 });
