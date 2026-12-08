@@ -14,7 +14,7 @@
   - Row ⋯: opens in view; pressing it again closes it. Right-click on the last row opens the menu above, in view; Escape closes it. Shift+F10 opens it for the active row.
   - The Images chip shows only images; → opens and ← closes the preview.
   - The screenshots stayed local and are not committed.
-- **Installer:** `python scripts/build-public.py` built `SnipyNest_2.0.0_x64-setup.exe` with the toast, popup drag and paste fix, but before the side panel (2.89 MiB, SHA-256 648ea7168f4448875ffb68fd590ed8bb492450988d97fd9acdeeadb915277f8e). It is kept in the git-ignored `artifacts/phase-7/`. A second installer with the panel is recorded below when built.
+- **Installer:** `python scripts/build-public.py` built `SnipyNest_2.0.0_x64-setup.exe` with the toast, popup drag and paste fix, but before the side panel (2.89 MiB, SHA-256 648ea7168f4448875ffb68fd590ed8bb492450988d97fd9acdeeadb915277f8e). It is kept in the git-ignored `artifacts/phase-7/`. A second build from commit 50f72bc includes the side panel and row menus (2.90 MiB, SHA-256 73699e89a5bc7d2332a39635127db359215a2d24832faa2583d779db4261c23c), in the same folder. Neither installer was installed or run here.
 - **Not verified:** the real panel window on Windows: placement on each of three monitors, mixed DPI, rounded corners, focus-loss hiding, the AppBar push and its release on exit, resizing by the edge, and the editor opening as a centred window from the panel and docking back. Paste from the popup into Notepad, a browser and Windows Terminal; the toast's Delete/Undo and caption removal on the installed build; dragging from the popup into Explorer, WhatsApp or a browser. Narrator announcements.
 
 # Verification: redesign Phase 6: snip freeze and the Capture toast, December 8, 2026
