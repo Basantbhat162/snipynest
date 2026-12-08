@@ -1,5 +1,6 @@
 import { Check } from "lucide-react";
 import type { Rectangle } from "../../annotation/geometry";
+import { ratios, type CropMode } from "./model";
 
 interface Props {
   crop: Rectangle | null;
@@ -7,23 +8,32 @@ interface Props {
   locked: boolean;
   ready: boolean;
   quickCrop: boolean;
+  mode: CropMode;
+  onMode: (mode: CropMode) => void;
   onAspect: (aspect: number) => void;
   onCancel: () => void;
   onApply: () => void;
 }
 
-export function CropActions({ crop, aspect, locked, ready, quickCrop, onAspect, onCancel, onApply }: Props) {
+/** The crop bar floating over the bottom of the image: ratio, size, Cancel and Apply. */
+export function CropActions({ crop, aspect, locked, ready, quickCrop, mode, onMode, onAspect, onCancel, onApply }: Props) {
   return (
-    <div className="annotator-crop-actions">
-      <label>Ratio <select value={aspect} disabled={locked || !ready} onChange={e => onAspect(Number(e.target.value))}><option value={0}>Free</option><option value={1}>1:1</option><option value={16/9}>16:9</option><option value={4/3}>4:3</option></select></label>
-      <span>
-        {crop ? `${crop.width} × ${crop.height} px` : "Select an area"}
+    <div className="annotator-crop-actions" role="toolbar" aria-label="Crop">
+      <span className="annotator-seg" role="group" aria-label="Crop method">
+        <button aria-pressed={mode === "adjust"} disabled={locked || !ready} title="Start from the whole image and drag its edges" onClick={() => onMode("adjust")}>Adjust edges</button>
+        <button aria-pressed={mode === "draw"} disabled={locked || !ready} title="Draw a new area on the image" onClick={() => onMode("draw")}>Draw area</button>
       </span>
+      <span className="annotator-seg" role="group" aria-label="Crop ratio">
+        {ratios.map(ratio => (
+          <button key={ratio.label} aria-pressed={Math.abs(aspect - ratio.value) < 0.001} disabled={locked || !ready} onClick={() => onAspect(ratio.value)}>{ratio.label}</button>
+        ))}
+      </span>
+      <span className="annotator-crop-size">{crop ? `${crop.width.toLocaleString("en-US")} × ${crop.height.toLocaleString("en-US")}` : "Draw an area"}</span>
       <button onClick={onCancel} disabled={locked || !crop}>
-        Cancel crop
+        {quickCrop ? "Whole image" : "Cancel"}
       </button>
       {!quickCrop && <button className="is-primary" onClick={onApply} disabled={locked || !crop || crop.width < 1 || crop.height < 1}>
-        <Check size={16} />
+        <Check size={15} />
         Apply crop
       </button>}
     </div>

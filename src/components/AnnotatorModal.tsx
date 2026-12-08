@@ -4,7 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { readDraft, saveDraft, discardDraft } from "../annotation/drafts";
 import { invoke } from "@tauri-apps/api/core";
 import type { Clip } from "../types/clip";
-import { AnnotationDocument, drawAnnotation } from "../annotation/document";
+import { AnnotationDocument, drawAnnotation, readableTextColor } from "../annotation/document";
 import { loadMarkupStyle, saveMarkupStyle, type MarkupStyle } from "../annotation/markup-style";
 import { currentPixelRatio, previewPixelRatio, subscribePixelRatio } from "../lib/pixelRatio";
 import { translateAction } from "../annotation/hit-test";
@@ -20,13 +20,26 @@ import {RegionToolbar} from "./RegionToolbar";
 import {captureScreen} from "../annotation/region-layout";
 import {messageOf, toolForKey, toolHint, tools, type CropMode, type EditorMode, type ExportAction} from "./annotator/model";
 import {AnnotatorHeader} from "./annotator/AnnotatorHeader";
-import {ToolOptions} from "./annotator/ToolOptions";
+import {QuickBar, type EditorMenu} from "./annotator/QuickBar";
+import {swallowNextClick} from "../lib/menuGuard";
 import {CropOverlay} from "./annotator/CropOverlay";
 import {SelectionDim} from "./annotator/SelectionDim";
 import {Loupe} from "./annotator/Loupe";
 import {CropActions} from "./annotator/CropActions";
-import {EditorFeedback, EditorFooter} from "./annotator/EditorFooter";
+import {EditorFeedback, ZoomPill} from "./annotator/Feedback";
 import {ClosePrompt, RegionContextMenu} from "./annotator/Dialogs";
+
+/** A text label being typed or changed in place. `index` is the label being changed, or null. */
+type TextEdit = {x: number; y: number; index: number | null; value: string; color: string; width: number; background: boolean};
+const fontPx = (width: number) => Math.max(16, width * 5);
+let measurer: CanvasRenderingContext2D | null | undefined;
+/** The widest line in a font, as the canvas will draw it. */
+function textWidth(lines: string[], font: string, size: number) {
+  measurer ??= document.createElement("canvas").getContext("2d");
+  if (!measurer) return Math.max(0, ...lines.map(line => line.length)) * size * 0.6;
+  measurer.font = font;
+  return Math.max(0, ...lines.map(line => measurer!.measureText(line).width));
+}
 
 interface AnnotatorModalProps {
   regionCapture?: {id: string; image: string; screens?: Rectangle[]; sourceDecoded?:()=>void};
@@ -36,6 +49,10 @@ interface AnnotatorModalProps {
   onSave: (dataBase64: string, originalId?: string) => Promise<void>;
   onCopyResult: (dataBase64: string) => Promise<void>;
   onCopySelection?: (selection: Rectangle) => Promise<void>;
+  /** Opened from the side panel: the editor takes a large window and docks back on close. */
+  docked?: boolean;
+  /** Moves a frameless docked editor window by its title bar (the host owns that command). */
+  onMoveWindow?: () => Promise<void>;
 }
 export function AnnotatorModal({
   regionCapture,
@@ -45,6 +62,8 @@ export function AnnotatorModal({
   onSave,
   onCopyResult,
   onCopySelection,
+  docked = false,
+  onMoveWindow,
 }: AnnotatorModalProps) {
   const [mode, setMode] = useState<EditorMode>("inline");
   const [closePrompt, setClosePrompt] = useState(false);
@@ -75,7 +94,7 @@ export function AnnotatorModal({
     scrollLeft: number;
     scrollTop: number;
     /** Select tool: the annotation being moved, its original and where the drag began. */
-    move?: { index: number; original: AnnotationAction; from: { x: number; y: number } };
+    move?: { index: number; original: AnnotationAction; from: { x: number; y: number }; edit?: boolean };
   } | null>(null);
   const frameRef = useRef<number | null>(null);
   const [tool, setTool] = useState<AnnotationTool>("crop");
@@ -113,6 +132,12 @@ export function AnnotatorModal({
   const [busy, setBusy] = useState<ExportAction | null>(null);
   const busyRef = useRef(false);
   const [drawing, setDrawing] = useState(false);
+  // The More menu or the colour and size popover; only one is open at a time.
+  const [menu, setMenu] = useState<EditorMenu>(null);
+  const [textEdit, setTextEditState] = useState<TextEdit | null>(null);
+  // Pointer and key handlers run before React re-renders, so they read the open label here.
+  const textEditRef = useRef<TextEdit | null>(null);
+  const setTextEdit = (value: TextEdit | null) => { textEditRef.current = value; setTextEditState(value); };
   const image = documentRef.current?.canvas;
   const cropChanged = cropChangesImage(crop, image?.width ?? 0, image?.height ?? 0);
   const fit = image
@@ -140,6 +165,7 @@ export function AnnotatorModal({
   useLayoutEffect(updateRegionBounds, [crop, scale, viewport, regionCapture?.id]);
 
   const selectTool = (id: AnnotationTool) => {
+    commitText();
     setTool(id);
     setSelected(null);
     if (quickCrop) {
@@ -153,6 +179,73 @@ export function AnnotatorModal({
     if (!image || busyRef.current || gestureRef.current || cropDrag.current || closePrompt) return;
     setZoom(value => Math.min(maxZoom, Math.max(fit, (value ?? fit) * (direction > 0 ? 1.5 : 1 / 1.5))));
   };
+  // Menus close like Windows menus. A press outside the More menu, its button included, only
+  // closes it. The colour popover closes on any press outside it, which still reaches the tools.
+  useEffect(() => {
+    if (!menu) return;
+    const inside = (target: EventTarget | null) => target instanceof Element && !!target.closest("[data-editor-menu]");
+    const away = (event: PointerEvent) => {
+      if (inside(event.target)) return;
+      const toggle = event.target instanceof Element && !!event.target.closest("[data-menu-toggle]");
+      if (menu.kind === "more" || toggle) { event.stopPropagation(); swallowNextClick(); }
+      setMenu(null);
+    };
+    const wheel = (event: WheelEvent) => { if (!inside(event.target)) setMenu(null); };
+    const gone = () => setMenu(null);
+    addEventListener("pointerdown", away, true);
+    addEventListener("wheel", wheel, {capture: true, passive: true});
+    addEventListener("blur", gone);
+    addEventListener("resize", gone);
+    const frame = requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-editor-menu] button:not(:disabled), [data-editor-menu] input")?.focus());
+    return () => {
+      cancelAnimationFrame(frame);
+      removeEventListener("pointerdown", away, true);
+      removeEventListener("wheel", wheel, true);
+      removeEventListener("blur", gone);
+      removeEventListener("resize", gone);
+    };
+  }, [menu]);
+  const closeMenu = () => {
+    const kind = menu?.kind;
+    setMenu(null);
+    if (kind) document.querySelector<HTMLElement>(`[data-menu-toggle="${kind}"]`)?.focus();
+  };
+  // A docked panel is too narrow to edit in: the editor asks for its own large window at once.
+  useEffect(() => { if (docked && !regionCapture) void switchMode("window"); }, [clip?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Types a new label at an image point; the pointer sits in the middle of its first line. */
+  const startText = (point: {x: number; y: number}) => {
+    setSelected(null);
+    setTextEdit({x: point.x, y: Math.max(0, point.y - fontPx(width) / 2), index: null, value: "", color, width, background: textBackground});
+  };
+  /** Opens an existing label for typing; the canvas draws it without that label meanwhile. */
+  const beginTextEdit = (index: number) => {
+    const doc = documentRef.current, action = doc?.actionAt(index);
+    if (!doc || !action || action.tool !== "text") return;
+    doc.previewWithout(index);
+    setSelected(null);
+    setTextEdit({x: action.points[0].x, y: action.points[0].y, index, value: action.text ?? "", color: action.color, width: action.width, background: !!action.background});
+    requestPaint();
+  };
+  /** Finishes the open label: a new one is added, a changed one replaced, an emptied one removed. */
+  function commitText() {
+    const edit = textEditRef.current, doc = documentRef.current;
+    if (!edit) return;
+    setTextEdit(null);
+    if (!doc) return;
+    const value = edit.value.replace(/\s+$/, "");
+    const next: AnnotationAction = {tool: "text", points: [{x: edit.x, y: edit.y}], color: edit.color, width: edit.width, text: value, ...(edit.background ? {background: true} : {})};
+    if (edit.index === null) {
+      if (value.trim()) { doc.commit(next); setRevision(v => v + 1); }
+    } else {
+      doc.previewWithout(null);
+      const before = doc.actionAt(edit.index);
+      const same = before && before.text === value && before.color === edit.color && before.width === edit.width && !!before.background === edit.background;
+      if (!same) { doc.replace(edit.index, value.trim() ? {...before!, ...next, points: before!.points} : null); setRevision(v => v + 1); }
+    }
+    requestPaint();
+  }
+
   useEffect(() => {
     const stage = stageRef.current;
     if (!stage) return;
@@ -438,12 +531,19 @@ export function AnnotatorModal({
   }, []);
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
+      if (menu) {
+        const inMenu = event.target instanceof HTMLElement && !!event.target.closest("[data-editor-menu]");
+        if (event.key === "Escape" || (event.key === "Tab" && inMenu)) { event.preventDefault(); event.stopImmediatePropagation(); closeMenu(); return; }
+        if (inMenu) return;
+        setMenu(null);
+      }
       if (event.key === "Escape") {
         if (event.target instanceof HTMLElement && event.target.closest("[data-region-popover],[data-region-context]")) return;
         event.preventDefault();
         event.stopImmediatePropagation();
         if (busyRef.current) return;
         if (closePrompt) { setClosePrompt(false); return; }
+        if (textEditRef.current) { commitText(); modalRef.current?.focus(); return; }
         if (cropDrag.current) {
           cancelCropGesture();
           return;
@@ -577,22 +677,27 @@ export function AnnotatorModal({
     setStatus("");
     setError("");
     const point = pointFor(event);
-    if (tool === "select" && !spaceHeld.current) {
+    // A click outside an open label finishes it and does nothing else.
+    if (textEditRef.current) { commitText(); return; }
+    if ((tool === "select" || tool === "text") && !spaceHeld.current) {
       const doc = documentRef.current;
       // About 6 screen pixels of reach at any zoom.
       const hit = doc.hitTest(point, 6 * doc.canvas.width / Math.max(1, displayWidth));
-      setSelected(hit);
       const original = hit === null ? undefined : doc.actionAt(hit);
+      // The Text tool drags a label it lands on, opens it when clicked, and types a new one elsewhere.
+      if (tool === "text" && original?.tool !== "text") { startText(point); return; }
+      setSelected(hit);
       if (hit === null || !original) { requestPaint(); return; }
       doc.previewWithout(hit);
       const stage = stageRef.current!;
-      gestureRef.current = { id: event.pointerId, action: original, clientX: event.clientX, clientY: event.clientY, scrollLeft: stage.scrollLeft, scrollTop: stage.scrollTop, move: { index: hit, original, from: point } };
+      gestureRef.current = { id: event.pointerId, action: original, clientX: event.clientX, clientY: event.clientY, scrollLeft: stage.scrollLeft, scrollTop: stage.scrollTop, move: { index: hit, original, from: point, edit: tool === "text" } };
       setDrawing(true);
       event.currentTarget.setPointerCapture(event.pointerId);
       requestPaint();
       return;
     }
     const action: AnnotationAction = { tool: spaceHeld.current ? "pan" : tool, points: [point], color, width };
+    if (action.tool === "text" && !regionCapture) { startText(point); return; }
     if (action.tool === "text" || action.tool === "step") {
       if (action.tool === "text" && !text.trim()) {
         setStatus("Enter your text above, then click the image to place it.");
@@ -661,7 +766,10 @@ export function AnnotatorModal({
     if (gesture.move) {
       const moved = gesture.action.points[0], from = gesture.move.original.points[0];
       if (Math.hypot(moved.x - from.x, moved.y - from.y) >= 0.5) setSelected(documentRef.current!.replace(gesture.move.index, gesture.action));
-      else documentRef.current!.previewWithout(null);
+      else {
+        documentRef.current!.previewWithout(null);
+        if (gesture.move.edit) beginTextEdit(gesture.move.index);
+      }
       setRevision((value) => value + 1);
     } else if (gesture.action.tool !== "crop" && gesture.action.tool !== "pan") {
       const first = gesture.action.points[0],
@@ -680,6 +788,7 @@ export function AnnotatorModal({
     requestPaint();
   };
   const exportImage = async (action: ExportAction) => {
+    commitText();
     if (!documentRef.current || busyRef.current || gestureRef.current || cropDrag.current || closePrompt) return;
     if (regionCapture && !crop) { setStatus("Select an area first."); return; }
     if (cropChanged && !quickCrop && action !== "pdf") {
@@ -741,8 +850,24 @@ export function AnnotatorModal({
     setSelected(doc.replace(selected, change(action)));
     setRevision(value => value + 1);
   };
-  const chooseColor = (value: string) => { setColor(value); if (tool === "select") editSelected(action => ({ ...action, color: value })); };
-  const chooseWidth = (value: number) => { setWidth(value); if (tool === "select") editSelected(action => ({ ...action, width: value })); };
+  const restyle = (change: Partial<TextEdit>, apply: (action: AnnotationAction) => AnnotationAction) => {
+    const edit = textEditRef.current;
+    if (edit) setTextEdit({...edit, ...change});
+    else if (tool === "select") editSelected(apply);
+  };
+  const chooseColor = (value: string) => { setColor(value); restyle({color: value}, action => ({ ...action, color: value })); };
+  const chooseWidth = (value: number) => { setWidth(value); restyle({width: value}, action => ({ ...action, width: value })); };
+  const chooseBackground = (value: boolean) => {
+    setTextBackground(value);
+    restyle({background: value}, action => action.tool === "text" ? {...action, background: value || undefined} : action);
+  };
+  const selectedKind = tool === "select" && selected !== null ? documentRef.current?.actionAt(selected)?.tool ?? null : null;
+  const zoomLabel = zoom === null ? "Fit" : `${Math.round(scale * 100)}%`;
+  const canZoomIn = ready && !drawing && scale < maxZoom;
+  const canZoomOut = ready && !drawing && zoom !== null && scale > fit + 0.001;
+  const textFont = textEdit ? fontPx(textEdit.width) * scale : 0;
+  const textPad = textEdit?.background ? Math.round(fontPx(textEdit.width) * 0.3) * scale : 0;
+  const textLines = textEdit ? textEdit.value.split("\n") : [];
   return (
     <div
       className={`annotator${regionCapture ? " is-region" : ""}${crop ? " has-selection" : ""}`}
@@ -764,15 +889,17 @@ export function AnnotatorModal({
         onDismiss={() => {setContextMenu(null); modalRef.current?.focus();}}
         onCancelCapture={() => {setContextMenu(null);cancelCropGesture();if(gestureRef.current)cancelGesture();void finishClose().catch(error=>setError(messageOf(error)));}}/>}
       {!regionCapture && <div className="annotator-controls">
-      <AnnotatorHeader title={quickCrop ? "Quick edit" : "Edit image"} size={image ?? null} mode={mode}
-        locked={locked} closeLocked={!!busy} canUndo={!!documentRef.current?.canUndo} canRedo={!!documentRef.current?.canRedo}
-        onMode={next => void switchMode(next)} onUndo={undo} onRedo={redo} onClose={close}/>
-      <ToolOptions tool={tool} disabled={!ready || locked} textDisabled={!!busy} ready={ready} drawing={drawing}
-        color={color} width={width} text={text} cropMode={cropMode} zoom={zoom} scale={scale} maxZoom={maxZoom}
-        hint={toolHint(tool, crop, quickCrop, restartSteps ? 1 : documentRef.current?.nextStep ?? 1)}
-        textBackground={textBackground} onTextBackground={setTextBackground}
+      <AnnotatorHeader title={quickCrop ? "Quick edit" : "Edit image"} size={image ?? null} mode={mode} docked={docked}
+        locked={locked} closeLocked={!!busy} onMode={next => void switchMode(next)} onClose={close}
+        onMoveStart={docked && onMoveWindow && mode !== "fullscreen" ? event => { if (event.button === 0) void onMoveWindow().catch(e => setError(messageOf(e))); } : undefined}/>
+      <QuickBar tool={tool} selectedKind={selectedKind} disabled={!ready || locked} busy={busy}
+        exportDisabled={!ready || locked || (!quickCrop && cropChanged)}
+        canUndo={!!documentRef.current?.canUndo} canRedo={!!documentRef.current?.canRedo}
+        color={textEdit?.color ?? color} width={textEdit?.width ?? width} textBackground={textEdit?.background ?? textBackground}
         canRestartSteps={!restartSteps && (documentRef.current?.nextStep ?? 1) > 1} onRestartSteps={() => setRestartSteps(true)}
-        onTool={selectTool} onColor={chooseColor} onWidth={chooseWidth} onText={setText} onCropMode={changeCropMode}
+        menu={menu} zoomLabel={zoomLabel} canZoomIn={canZoomIn} canZoomOut={canZoomOut}
+        onTool={selectTool} onUndo={undo} onRedo={redo} onExport={action => void exportImage(action)} onMenu={setMenu}
+        onColor={chooseColor} onWidth={chooseWidth} onTextBackground={chooseBackground}
         onZoom={changeZoom} onZoomToggle={() => setZoom(zoom === null ? 1 : null)}/>
       </div>}
       <div
@@ -807,6 +934,13 @@ export function AnnotatorModal({
             style={{ width: previewWidth, height: previewHeight }}
             aria-label="Image annotation canvas"
             onPointerDown={pointerDown}
+            onDoubleClick={event => {
+              const doc = documentRef.current;
+              if (!doc || tool !== "select" || regionCapture) return;
+              const point = imagePoint(event.clientX, event.clientY, containerRef.current!.getBoundingClientRect(), doc.canvas.width, doc.canvas.height);
+              const hit = doc.hitTest(point, 6 * doc.canvas.width / Math.max(1, displayWidth));
+              if (hit !== null && doc.actionAt(hit)?.tool === "text") beginTextEdit(hit);
+            }}
             onPointerMove={updateGesture}
             onPointerUp={pointerUp}
             onPointerCancel={() => {
@@ -822,6 +956,34 @@ export function AnnotatorModal({
               }
             }}
           />
+          {textEdit && image && (
+            <textarea
+              className="annotator-inline-text"
+              aria-label={textEdit.index === null ? "New label text" : "Label text"}
+              value={textEdit.value}
+              maxLength={1000}
+              spellCheck={false}
+              rows={1}
+              ref={element => { if (element && !element.dataset.ready) { element.dataset.ready = "1"; requestAnimationFrame(() => { element.focus(); element.setSelectionRange(element.value.length, element.value.length); }); } }}
+              style={{
+                left: textEdit.x * scale - textPad,
+                top: textEdit.y * scale - textPad - textFont * 0.125,
+                width: textWidth(textLines, `600 ${textFont}px "Segoe UI", sans-serif`, textFont) + textFont * 0.7 + textPad * 2,
+                height: textLines.length * textFont * 1.25 + textPad * 2,
+                padding: textPad,
+                font: `600 ${textFont}px/1.25 "Segoe UI", sans-serif`,
+                color: textEdit.background ? readableTextColor(textEdit.color) : textEdit.color,
+                background: textEdit.background ? textEdit.color : "transparent",
+                borderRadius: textPad,
+                caretColor: textEdit.background ? readableTextColor(textEdit.color) : textEdit.color,
+              }}
+              onChange={event => setTextEdit({...textEdit, value: event.target.value})}
+              onKeyDown={event => {
+                if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); commitText(); modalRef.current?.focus(); }
+              }}
+              onBlur={() => commitText()}
+            />
+          )}
           {image && (regionCapture || (tool === "crop" && crop)) && (
             <SelectionDim crop={crop} scale={scale} width={displayWidth} height={displayHeight}/>
           )}
@@ -834,11 +996,11 @@ export function AnnotatorModal({
       </div>
       {regionCapture && <Loupe source={previewRef} area={containerRef} active={ready && tool === "crop" && !busy}/>}
       {!regionCapture && tool === "crop" && (
-        <CropActions crop={crop} aspect={aspect} locked={locked} ready={ready} quickCrop={quickCrop}
+        <CropActions crop={crop} aspect={aspect} locked={locked} ready={ready} quickCrop={quickCrop} mode={cropMode} onMode={changeCropMode}
           onAspect={changeAspect} onCancel={() => setCrop(null)} onApply={applyCrop}/>
       )}
       {(!regionCapture || error || status) && <EditorFeedback error={error} status={status}
-        idle={regionCapture ? "Select an area, add markup, then Ctrl+C to copy, Ctrl+S to save an image, or Ctrl+P for PDF. Escape cancels." : quickCrop ? "Crop, draw or add a label. Ctrl+C copies; Ctrl+S saves an image; Ctrl+P saves a PDF." : "Save creates a new image in history. Save PDF exports the selected area with your markup."}/>}
+        idle={regionCapture ? "Select an area, add markup, then Ctrl+C to copy, Ctrl+S to save an image, or Ctrl+P for PDF. Escape cancels." : textEdit ? "Type the label. Enter finishes, Shift+Enter adds a line, Esc or a click outside finishes too." : toolHint(tool, crop, quickCrop, restartSteps ? 1 : documentRef.current?.nextStep ?? 1)}/>}
       {closePrompt && <ClosePrompt promptRef={promptRef} onContinue={() => setClosePrompt(false)} onKeep={() => void keepDraft()}
         onDiscard={() => {closingRef.current=true;void discardDraft(clip?.id).then(finishClose).catch(e=>{closingRef.current=false;setError(messageOf(e));});}}/>}
       {regionCapture && <RegionToolbar selection={regionBounds} viewport={viewport} screens={captureScreens} tools={tools} tool={tool} onTool={selectTool}
@@ -846,8 +1008,8 @@ export function AnnotatorModal({
         disabled={!ready || !!busy || drawing} canUndo={!!documentRef.current?.canUndo} canRedo={!!documentRef.current?.canRedo}
         onUndo={undo} onRedo={redo}
         onZoom={changeZoom} onFit={() => setZoom(null)} onExport={action => {void exportImage(action);}} onClose={close}/>}
-      {!regionCapture && <EditorFooter busy={busy} locked={!ready || locked} pendingCrop={!quickCrop && cropChanged}
-        onCancel={close} onExport={action => void exportImage(action)}/>}
+      {!regionCapture && <ZoomPill label={zoomLabel} disabled={!ready || drawing} canZoomIn={canZoomIn} canZoomOut={canZoomOut}
+        onZoom={changeZoom} onToggle={() => setZoom(zoom === null ? 1 : null)}/>}
     </div>
   );
 }

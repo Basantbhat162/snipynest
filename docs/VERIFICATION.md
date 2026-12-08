@@ -1,3 +1,20 @@
+# Verification: redesign Phase 7b: the Quick edit editor, December 8, 2026
+
+- **What changed:** the editor's chrome follows the approved round 3 prototype.
+  - **Title bar:** the title and image size, Larger window (not from the panel), Full screen and Close. When the editor is docked from the side panel, dragging the title moves its frameless window (`move_utility_window`, now allowed for `main`).
+  - **One toolbar:** `src/components/annotator/QuickBar.tsx` holds Select, Crop, Pen, Highlight, Arrow, Box, Text, Redact and Step, the colour and size popover, Undo, Redo, Copy, Save, and More (Line, Ellipse, Pixelate, Pan, zoom, Save PDF). A tool chosen from More shows in the bar while it is active. Menus follow `menuGuard`: a press outside More, the ⋯ included, only closes it; Escape and Tab close it and return focus to ⋯.
+  - **Floating:** the hint (bottom left), the zoom group (bottom right) and the crop bar (Adjust edges / Draw area, ratio, size, Cancel or Whole image, Apply crop) float over the image. The old footer and tool row are gone (`EditorFooter.tsx`, `ToolOptions.tsx` removed).
+  - **Text in place:** the Text tool types into a textarea drawn at the click, in the label's font, size and colour. Enter, Escape, or a click elsewhere commits the label; Shift+Enter adds a line. A click on a label with Text reopens it, and a drag moves it. Select double-click reopens it. Emptying a label removes it. Each commit is one undo step. The snip overlay keeps its own text field.
+  - **Docked:** opened from the side panel, the editor asks for its own large window on open and docks back on close (moved from `Library.edit` into the editor, so the Capture toast's Edit gets it too).
+- **Checks:** `pnpm check`, `pnpm test` (220), `pnpm build` and `cargo test --locked` (140 passed, 7 ignored) passed. The editor tests now open More for Line, Ellipse, Pixelate, Pan and Save PDF, and use the Copy and Save labels.
+- **Visual and gesture check:** `tests/ui-harness.html?surface=crop` in headless Edge through the DevTools protocol, CPU slowed 4×:
+  - 1920, 1366 and 980 px in dark and light, 390 px dark, and forced colours. No horizontal overflow, and no toolbar control off screen; at 390 px the toolbar wraps to two rows and the crop bar wraps.
+  - More: opens with focus on its first item; ⋯ again, Escape (focus back on ⋯, editor stays open) and a press on the image each close it.
+  - Colour popover: opens; the colour button again closes it.
+  - Text: a click opens a focused field; typing then Enter places the label and enables Undo; a click on the label reopens it with its words; Escape commits without closing the editor; a drag moves it without opening it; Select double-click reopens it at the new place; a second Escape closes the editor.
+  - The screenshots stayed local and are not committed.
+- **Not verified:** the docked editor window on Windows (size, centring, moving by the title, docking back), text placement against the exported PNG at 125–200% display scale, IME input in the label field, and Narrator.
+
 # Verification: redesign Phase 7: the side panel, toast Delete, popup drag and paste fix, December 8, 2026
 
 - **What changed:** ADR 0029.

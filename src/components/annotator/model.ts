@@ -26,6 +26,20 @@ export const tools = [
   { id: "pan", label: "Pan", icon: Hand, key: "V" },
 ] as const;
 
+/** Quick edit shows the tools people use on a screenshot in one bar; the rest are in More. */
+export const barTools: readonly AnnotationTool[] = ["select", "crop", "pen", "highlight", "arrow", "rect", "text", "redact", "step"];
+/** A separator goes before these in the bar. */
+export const barGroups: readonly AnnotationTool[] = ["pen", "redact"];
+export const moreTools: readonly AnnotationTool[] = ["line", "ellipse", "pixelate", "pan"];
+export const toolInfo = (id: AnnotationTool) => tools.find(tool => tool.id === id)!;
+
+export const ratios = [
+  { label: "Free", value: 0 },
+  { label: "1:1", value: 1 },
+  { label: "4:3", value: 4 / 3 },
+  { label: "16:9", value: 16 / 9 },
+];
+
 /** The tool for a shortcut key, or null. Letters only; any modifier means it is not a tool key. */
 export function toolForKey(event: { key: string; ctrlKey: boolean; altKey: boolean; metaKey: boolean }): AnnotationTool | null {
   if (event.ctrlKey || event.altKey || event.metaKey || event.key.length !== 1) return null;
@@ -65,10 +79,10 @@ export function toolHint(tool: AnnotationTool, crop: Rectangle | null, quickCrop
           ? "Drag edges or draw an area. Ctrl+C copies the selection; Ctrl+S saves it."
           : "Drag any edge or corner to resize. Arrow keys move; focus a handle to resize. Enter applies."
         : "Draw an area on the image, or choose Adjust edges to start from the full image.";
-    case "text": return "Enter text, then click the image to place it.";
+    case "text": return "Click to type. Enter finishes, Shift+Enter adds a line. Drag a label to move it; click it to change the words.";
     case "step": return `Click to place step ${nextStep}.`;
     case "pan": return "Zoom in, then drag to move around the image.";
-    case "select": return "Click a drawing to select it. Drag or use arrow keys to move it, pick a colour or stroke to restyle it, and press Delete to remove it.";
+    case "select": return "Click a mark to select it. Drag or use the arrow keys to move it, change its colour or size, Delete removes it. Double-click a label to edit it.";
     case "redact": return "Drag a solid block over information to remove it.";
     case "pixelate": return "Drag over an area to blur it into blocks. Pixelation can sometimes be reversed; use Redact for passwords and secrets.";
     default: return "Drag on the image to annotate. Ctrl+Z undoes.";

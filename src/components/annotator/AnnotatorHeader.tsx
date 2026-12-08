@@ -1,40 +1,43 @@
-import { Expand, Maximize2, Minimize2, Redo2, RotateCcw, X } from "lucide-react";
+import { Expand, Maximize2, Minimize2, Shrink, SquarePen, X } from "lucide-react";
+import type { PointerEvent as ReactPointerEvent } from "react";
 import type { EditorMode } from "./model";
 
 interface Props {
   title: string;
   size: { width: number; height: number } | null;
   mode: EditorMode;
+  /** Opened from the side panel: the editor is its own window and docks back when it closes. */
+  docked: boolean;
   locked: boolean;
   closeLocked: boolean;
-  canUndo: boolean;
-  canRedo: boolean;
+  /** Drags a frameless editor window by its title. */
+  onMoveStart?: (event: ReactPointerEvent<HTMLElement>) => void;
   onMode: (mode: EditorMode) => void;
-  onUndo: () => void;
-  onRedo: () => void;
   onClose: () => void;
 }
 
-export function AnnotatorHeader({ title, size, mode, locked, closeLocked, canUndo, canRedo, onMode, onUndo, onRedo, onClose }: Props) {
+/** The editor's title bar: what is being edited, window size controls and Close. */
+export function AnnotatorHeader({ title, size, mode, docked, locked, closeLocked, onMoveStart, onMode, onClose }: Props) {
+  const full = mode === "fullscreen";
   return (
-    <header className="annotator-header">
-      <div>
-        <h2 id="annotator-title">{title}</h2>
-        <span>
-          {size
-            ? `${size.width.toLocaleString()} × ${size.height.toLocaleString()} px`
-            : "Original resolution"}
-        </span>
-      </div>
+    <header className="annotator-header" onPointerDown={event => { if (!(event.target as HTMLElement).closest("button")) onMoveStart?.(event); }}>
+      <span className="annotator-mark" aria-hidden="true"><SquarePen size={15} /></span>
+      <h2 id="annotator-title">{title}</h2>
+      <span className="annotator-size">
+        {size ? `${size.width.toLocaleString("en-US")} × ${size.height.toLocaleString("en-US")}` : ""}
+      </span>
       <div className="annotator-header-actions">
-        <button aria-label={mode === "inline" ? "Open editor in maximized window" : "Return to sidebar"} title={mode === "inline" ? "Open maximized window" : "Return to sidebar"} onClick={() => onMode(mode === "inline" ? "window" : "inline")} disabled={locked}>{mode === "inline" ? <Maximize2 size={17}/> : <Minimize2 size={17}/>}</button>
-        <button aria-label="Toggle fullscreen editor" title="Fullscreen (F11)" onClick={() => onMode(mode === "fullscreen" ? "window" : "fullscreen")} disabled={locked}><Expand size={17}/></button>
-        <button aria-label="Redo last edit" title="Redo (Ctrl+Shift+Z)" disabled={!canRedo || locked} onClick={onRedo}><Redo2 size={17}/></button>
-        <button aria-label="Undo last edit (Ctrl+Z)" title="Undo (Ctrl+Z)" onClick={onUndo} disabled={!canUndo || locked}>
-          <RotateCcw size={17} />
+        {!docked && !full && (
+          <button aria-label={mode === "inline" ? "Larger editor window" : "Smaller editor"} title={mode === "inline" ? "Larger window" : "Back to the Library size"}
+            onClick={() => onMode(mode === "inline" ? "window" : "inline")} disabled={locked}>
+            {mode === "inline" ? <Maximize2 size={15} /> : <Minimize2 size={15} />}
+          </button>
+        )}
+        <button aria-label={full ? "Leave full screen" : "Full screen"} title={full ? "Leave full screen (F11)" : "Full screen (F11)"} onClick={() => onMode(full ? "window" : "fullscreen")} disabled={locked}>
+          {full ? <Shrink size={15} /> : <Expand size={15} />}
         </button>
-        <button aria-label="Close image editor" title="Close (Escape)" onClick={onClose} disabled={closeLocked}>
-          <X size={19} />
+        <button className="annotator-close" aria-label="Close image editor" title="Close (Esc)" onClick={onClose} disabled={closeLocked}>
+          <X size={17} />
         </button>
       </div>
     </header>

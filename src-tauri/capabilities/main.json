@@ -34,6 +34,7 @@
     "allow-ignoring-next-copy",
     "allow-install-browser-control",
     "allow-locate-clip-in-history",
+    "allow-move-utility-window",
     "allow-open-clip-file",
     "allow-open-clip-link",
     "allow-perf-enabled",

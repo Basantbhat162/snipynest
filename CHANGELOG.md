@@ -2,6 +2,7 @@
 
 ## 2.0.0 — unreleased
 
+- The editor is redesigned as Quick edit: a title bar, one toolbar (the everyday tools, colour and size, Undo, Copy, Save and More), and the hint, zoom and crop bar floating over the image. Text is typed where you click, can be dragged, and opens again with a click (Text) or a double-click (Select). From the side panel the editor opens in its own large window and docks back when it closes.
 - The Library opens as a side panel on the right or left edge of the screen: compact rows, filter chips, click to copy, drag into any app, → to preview. It hides when you click elsewhere, or stays with Keep open, and can push other windows aside like the taskbar. Drag its edge to resize it. "Open as a window" (and Settings › General) still give the full Library window.
 - The Capture toast has Delete, with Undo, and no longer shows a Windows title bar around its card.
 - Drag clips out of the clipboard popup into any app.

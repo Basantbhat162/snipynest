@@ -636,8 +636,6 @@ export function Library() {
     if (clip.clip_type !== "image") return;
     if (editing) { report("Close the current editor first."); return; }
     setQuickCrop(false);
-    // From the panel, the editor opens in a large window; it docks back when it closes.
-    if (panel) void invoke("set_editor_mode", { mode: "window" }).catch(report);
     setEditing(clip);
   };
   const openFile = (clip: Clip) => run(async () => { await invoke("open_clip_file", { id: clip.id }); });
@@ -1031,6 +1029,8 @@ export function Library() {
         <AnnotatorModal
           clip={editing}
           quickCrop={quickCrop}
+          docked={panel}
+          onMoveWindow={() => invoke("move_utility_window")}
           onClose={() => { setEditing(null); setQuickCrop(false); void readDraft().then(saved => setDraft(saved?.clip ?? null)).catch(() => {}); }}
           onSave={async (dataBase64, originalId) => {
             await invoke("save_annotated_image", { dataBase64, originalId });
