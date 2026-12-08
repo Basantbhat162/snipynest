@@ -77,7 +77,7 @@ export function toolHint(tool: AnnotationTool, crop: Rectangle | null, quickCrop
       return crop
         ? quickCrop
           ? "Drag edges or draw an area. Ctrl+C copies the selection; Ctrl+S saves it."
-          : "Drag any edge or corner to resize. Arrow keys move; focus a handle to resize. Enter applies."
+          : "Drag an edge or corner to crop. Arrow keys move it; Enter applies."
         : "Draw an area on the image, or choose Adjust edges to start from the full image.";
     case "text": return "Click to type. Enter finishes, Shift+Enter adds a line. Drag a label to move it; click it to change the words.";
     case "step": return `Click to place step ${nextStep}.`;

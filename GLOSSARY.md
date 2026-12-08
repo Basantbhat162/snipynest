@@ -89,7 +89,7 @@ The soft-delete quarantine area retaining removed Clips for a configurable recov
 _Avoid_: Recycle bin, deleted items, archive
 
 **Capture toast**:
-The card that appears in the corner of the display after a capture: the picture, whether it was copied or only saved, Edit (Open for a PDF), Save as…, Open Library and Dismiss. Drag the picture to share it, or the title to move the card. It hides after a pause unless the pointer or focus is on it. It replaced the Capture Pad in 2.0; its window keeps the `capture-pad` label.
+The card that appears in the corner of the display after a capture: the picture, whether it was copied or only saved, Edit (Open for a PDF), Save as…, Open Library and Dismiss. Drag the picture to share it, or the title to move the card. It hides after a pause unless the pointer or focus is on it, and moves to whichever display the pointer is on. It replaced the Capture Pad in 2.0; its window keeps the `capture-pad` label.
 _Avoid_: Pad, notification, popup
 
 **Snip freeze**:

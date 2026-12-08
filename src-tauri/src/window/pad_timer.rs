@@ -127,6 +127,10 @@ pub fn set_pad_interacting(app: AppHandle, active: bool) {
         restart(&app);
     }
 }
+/// The pointer or keyboard focus is on the toast.
+pub fn interacting() -> bool {
+    INTERACTING.load(Ordering::SeqCst)
+}
 pub fn dismissed() {
     ARRIVAL_GENERATION.fetch_add(1, Ordering::SeqCst);
     INTERACTING.store(false, Ordering::SeqCst);

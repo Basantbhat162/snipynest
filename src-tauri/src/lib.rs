@@ -370,6 +370,7 @@ pub fn run() {
                 let _ = app_handle.emit("capture-error", serde_json::json!({"message":message}));
             }
             window::pad_timer::initialize(app_handle.clone());
+            window::follow_pointer(app_handle.clone());
             if app.state::<AppState>().preferences.read().start_at_login {
                 let _ = preferences::set_start_at_login(true);
             }

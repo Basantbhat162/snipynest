@@ -8,6 +8,8 @@ interface Props {
   locked: boolean;
   ready: boolean;
   quickCrop: boolean;
+  /** The area differs from the whole image, so Apply would change something. */
+  changed: boolean;
   mode: CropMode;
   onMode: (mode: CropMode) => void;
   onAspect: (aspect: number) => void;
@@ -15,8 +17,8 @@ interface Props {
   onApply: () => void;
 }
 
-/** The crop bar floating over the bottom of the image: ratio, size, Cancel and Apply. */
-export function CropActions({ crop, aspect, locked, ready, quickCrop, mode, onMode, onAspect, onCancel, onApply }: Props) {
+/** The crop bar under the image: method, ratio, size, Cancel and Apply. */
+export function CropActions({ crop, aspect, locked, ready, quickCrop, changed, mode, onMode, onAspect, onCancel, onApply }: Props) {
   return (
     <div className="annotator-crop-actions" role="toolbar" aria-label="Crop">
       <span className="annotator-seg" role="group" aria-label="Crop method">
@@ -32,7 +34,8 @@ export function CropActions({ crop, aspect, locked, ready, quickCrop, mode, onMo
       <button onClick={onCancel} disabled={locked || !crop}>
         {quickCrop ? "Whole image" : "Cancel"}
       </button>
-      {!quickCrop && <button className="is-primary" onClick={onApply} disabled={locked || !crop || crop.width < 1 || crop.height < 1}>
+      {!quickCrop && <button className="is-primary" onClick={onApply} disabled={locked || !changed || !crop || crop.width < 1 || crop.height < 1}
+        title={changed ? "Apply crop (Enter)" : "Drag an edge or draw an area first"}>
         <Check size={15} />
         Apply crop
       </button>}

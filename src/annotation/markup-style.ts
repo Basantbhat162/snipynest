@@ -38,3 +38,31 @@ export function saveMarkupStyle(style: MarkupStyle, storage: Pick<Storage, "setI
     // Storage is full or unavailable; the style is simply not remembered.
   }
 }
+
+/** Tools the editor may open with. Crop, Select and Pan need a reason to be chosen. */
+const OPENING_TOOLS = ["pen", "highlight", "arrow", "line", "rect", "ellipse", "redact", "pixelate", "text", "step"] as const;
+export type OpeningTool = (typeof OPENING_TOOLS)[number];
+/** The first time, a box: what people draw most on a screenshot. */
+export const DEFAULT_OPENING_TOOL: OpeningTool = "rect";
+const TOOL_KEY = "snipynest.markup-tool";
+
+/** The drawing tool used last, so Edit opens ready to mark up instead of in Crop. */
+export function loadOpeningTool(storage: Pick<Storage, "getItem"> | undefined = browserStorage()): OpeningTool {
+  try {
+    const value = storage?.getItem(TOOL_KEY);
+    if (OPENING_TOOLS.some(tool => tool === value)) return value as OpeningTool;
+  } catch {
+    // Storage is unavailable.
+  }
+  return DEFAULT_OPENING_TOOL;
+}
+
+/** Remembers a drawing tool; Crop, Select and Pan are ignored. */
+export function saveOpeningTool(tool: string, storage: Pick<Storage, "setItem"> | undefined = browserStorage()) {
+  if (!OPENING_TOOLS.some(known => known === tool)) return;
+  try {
+    storage?.setItem(TOOL_KEY, tool);
+  } catch {
+    // Not remembered.
+  }
+}

@@ -10,12 +10,14 @@ import "./CaptureToast.css";
 const Icon = ({ name }: { name: IconName }) => <i className="ic" aria-hidden="true">{ICONS[name]}</i>;
 
 /** What the last arrival did: `copied` is false for a capture saved without copying. */
-type Arrival = { copied?: boolean } | null;
+type Arrival = { copied?: boolean; again?: boolean } | null;
 
 /** The words at the top of the toast, from the capture and how it arrived. */
 export function toastText(clip: Pick<Clip, "clip_type" | "dimensions" | "char_count" | "byte_size"> | null, arrival: Arrival, unread: number, paused: boolean) {
   if (!clip) return { icon: "image" as IconName, title: "Your captures appear here", sub: paused ? "Saving is paused" : "Snip with Ctrl+Shift+S" };
   const pdf = clip.clip_type === "file";
+  // Shown again later: the clipboard may hold something else by now, so don't claim it.
+  if (arrival?.again) return { icon: (pdf ? "doc" : "image") as IconName, title: pdf ? "Latest PDF" : "Latest capture", sub: [detail(clip), paused ? "saving paused" : "in Library"].join(" · ") };
   const copied = !pdf && arrival?.copied !== false;
   const title = pdf ? "PDF saved to Library" : copied ? "Copied to clipboard" : "Saved to Library";
   // One short line: the size, then the most useful extra.
@@ -107,6 +109,12 @@ export function CaptureToast() {
     const subscriptions = [
       listen<Arrival>("pad-updated", event => {
         if (event.payload && typeof event.payload === "object") { setArrival(event.payload); setNote(""); setDeleted(null); setFresh(true); }
+        void reload().catch(e => active && report(e));
+      }),
+      // Shown again without a new capture (closing the Library, the tray): start fresh, so an
+      // old "Moved to Trash" or note never reappears.
+      listen("pad-shown", () => {
+        setDeleted(null); setNote(""); setArrival({ again: true });
         void reload().catch(e => active && report(e));
       }),
       listen("pad-read", () => setUnread(0)),

@@ -5,7 +5,7 @@ import { readDraft, saveDraft, discardDraft } from "../annotation/drafts";
 import { invoke } from "@tauri-apps/api/core";
 import type { Clip } from "../types/clip";
 import { AnnotationDocument, drawAnnotation, readableTextColor } from "../annotation/document";
-import { loadMarkupStyle, saveMarkupStyle, type MarkupStyle } from "../annotation/markup-style";
+import { loadMarkupStyle, loadOpeningTool, saveMarkupStyle, saveOpeningTool, type MarkupStyle } from "../annotation/markup-style";
 import { currentPixelRatio, previewPixelRatio, subscribePixelRatio } from "../lib/pixelRatio";
 import { translateAction } from "../annotation/hit-test";
 import type { AnnotationAction, AnnotationTool } from "../annotation/document";
@@ -97,7 +97,10 @@ export function AnnotatorModal({
     move?: { index: number; original: AnnotationAction; from: { x: number; y: number }; edit?: boolean };
   } | null>(null);
   const frameRef = useRef<number | null>(null);
-  const [tool, setTool] = useState<AnnotationTool>("crop");
+  // Snips and Quick crop start in Crop; Edit opens ready to mark up with the last drawing tool.
+  const openingTool = (): AnnotationTool => regionCapture || quickCrop ? "crop" : loadOpeningTool();
+  const [tool, setTool] = useState<AnnotationTool>(openingTool);
+  useEffect(() => saveOpeningTool(tool), [tool]);
   const storedStyle = useRef<MarkupStyle | null>(null);
   storedStyle.current ??= loadMarkupStyle();
   const [color, setColor] = useState(storedStyle.current.color);
@@ -267,7 +270,7 @@ export function AnnotatorModal({
     cropDrag.current = null;
     closingRef.current = false;
     shownRef.current = false;
-    setTool("crop");
+    setTool(openingTool());
     setAspect(0);
     setCropMode(regionCapture ? "draw" : "adjust");
     setLoading(true);
@@ -308,7 +311,7 @@ export function AnnotatorModal({
         if (regionCapture) perfMark("snip", "image_decoded");
         documentRef.current = new AnnotationDocument(loadedImage, !!regionCapture);
         if (regionCapture) perfMark("snip", "document_ready");
-        setCrop(regionCapture ? null : initialCrop(loadedImage.width, loadedImage.height));
+        setCrop(quickCrop && !regionCapture ? initialCrop(loadedImage.width, loadedImage.height) : null);
         loadedImage.src = "";
         regionCapture?.sourceDecoded?.();
         setRevision((value) => value + 1);
@@ -995,12 +998,19 @@ export function AnnotatorModal({
         </div>
       </div>
       {regionCapture && <Loupe source={previewRef} area={containerRef} active={ready && tool === "crop" && !busy}/>}
-      {!regionCapture && tool === "crop" && (
-        <CropActions crop={crop} aspect={aspect} locked={locked} ready={ready} quickCrop={quickCrop} mode={cropMode} onMode={changeCropMode}
-          onAspect={changeAspect} onCancel={() => setCrop(null)} onApply={applyCrop}/>
+      {regionCapture ? (error || status) && <EditorFeedback error={error} status={status} idle=""/> : (
+        // The hint, crop bar and zoom sit in a bar under the image, never on top of it.
+        <div className="annotator-foot">
+          <EditorFeedback error={error} status={status}
+            idle={textEdit ? "Type the label. Enter finishes, Shift+Enter adds a line, Esc or a click outside finishes too." : toolHint(tool, crop, quickCrop, restartSteps ? 1 : documentRef.current?.nextStep ?? 1)}/>
+          {tool === "crop" && (
+            <CropActions crop={crop} aspect={aspect} locked={locked} ready={ready} quickCrop={quickCrop} changed={cropChanged} mode={cropMode} onMode={changeCropMode}
+              onAspect={changeAspect} onCancel={() => setCrop(null)} onApply={applyCrop}/>
+          )}
+          <ZoomPill label={zoomLabel} disabled={!ready || drawing} canZoomIn={canZoomIn} canZoomOut={canZoomOut}
+            onZoom={changeZoom} onToggle={() => setZoom(zoom === null ? 1 : null)}/>
+        </div>
       )}
-      {(!regionCapture || error || status) && <EditorFeedback error={error} status={status}
-        idle={regionCapture ? "Select an area, add markup, then Ctrl+C to copy, Ctrl+S to save an image, or Ctrl+P for PDF. Escape cancels." : textEdit ? "Type the label. Enter finishes, Shift+Enter adds a line, Esc or a click outside finishes too." : toolHint(tool, crop, quickCrop, restartSteps ? 1 : documentRef.current?.nextStep ?? 1)}/>}
       {closePrompt && <ClosePrompt promptRef={promptRef} onContinue={() => setClosePrompt(false)} onKeep={() => void keepDraft()}
         onDiscard={() => {closingRef.current=true;void discardDraft(clip?.id).then(finishClose).catch(e=>{closingRef.current=false;setError(messageOf(e));});}}/>}
       {regionCapture && <RegionToolbar selection={regionBounds} viewport={viewport} screens={captureScreens} tools={tools} tool={tool} onTool={selectTool}
@@ -1008,8 +1018,6 @@ export function AnnotatorModal({
         disabled={!ready || !!busy || drawing} canUndo={!!documentRef.current?.canUndo} canRedo={!!documentRef.current?.canRedo}
         onUndo={undo} onRedo={redo}
         onZoom={changeZoom} onFit={() => setZoom(null)} onExport={action => {void exportImage(action);}} onClose={close}/>}
-      {!regionCapture && <ZoomPill label={zoomLabel} disabled={!ready || drawing} canZoomIn={canZoomIn} canZoomOut={canZoomOut}
-        onZoom={changeZoom} onToggle={() => setZoom(zoom === null ? 1 : null)}/>}
     </div>
   );
 }

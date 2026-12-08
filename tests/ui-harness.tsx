@@ -55,6 +55,8 @@ const isQuickCrop = new URLSearchParams(location.search).get("surface") === "cro
 const isRegion = new URLSearchParams(location.search).get("surface") === "region";
 const isPdf = new URLSearchParams(location.search).get("surface") === "pdf";
 const isQuick = new URLSearchParams(location.search).get("surface") === "quick";
+// ?surface=crop&full=1 opens the full editor (Edit from the toast or Library), not Quick crop.
+const isFullEditor = new URLSearchParams(location.search).get("full") === "1";
 let quickBatch: string[]=[];
 const copiedPng = document.createElement("img");
 copiedPng.id = "fixture-copy"; copiedPng.alt = "Copied crop verification";
@@ -229,6 +231,6 @@ function PdfFixture() {
 }
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    {isQuick ? <QuickFixture/> : isPad ? <><div style={{ position:"relative", width:296, height:262 }}><CaptureToast /></div><p id="fixture-status" role="status">Toast fixture: native actions are simulated</p></> : isQuickCrop || isRegion ? <AnnotatorModal regionCapture={isRegion ? {id:"fixture-region", image} : undefined} quickCrop clip={clips[0]} onClose={()=>{document.body.dataset.closed="true";}} onSave={async png=>{document.body.dataset.saved=png;}} onCopyResult={async png=>{copiedPng.src=png;document.body.append(copiedPng);}}/> : isPdf ? <PdfFixture/> : <Library />}
+    {isQuick ? <QuickFixture/> : isPad ? <><div style={{ position:"relative", width:296, height:262 }}><CaptureToast /></div><p id="fixture-status" role="status">Toast fixture: native actions are simulated</p></> : isQuickCrop || isRegion ? <AnnotatorModal regionCapture={isRegion ? {id:"fixture-region", image} : undefined} quickCrop={!isFullEditor} clip={clips[0]} onClose={()=>{document.body.dataset.closed="true";}} onSave={async png=>{document.body.dataset.saved=png;}} onCopyResult={async png=>{copiedPng.src=png;document.body.append(copiedPng);}}/> : isPdf ? <PdfFixture/> : <Library />}
   </React.StrictMode>,
 );

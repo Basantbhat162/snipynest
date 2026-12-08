@@ -108,3 +108,17 @@ test('Delete moves the capture to Trash and Undo restores it; a new capture ends
   assert.equal(toast.button('Undo'),undefined,'a new arrival replaces the deleted one');
  }finally{toast.cleanup();}
 });
+
+test('a toast shown again (closing the Library) never repeats an old "Moved to Trash"',async()=>{
+ const toast=await fixture(async()=>undefined);try{
+  await toast.ready({id:'shot',clip_type:'image',dimensions:'800 × 600'});
+  toast.button('Move the capture to Trash').props.onClick();await toast.flush();
+  assert.ok(toast.button('Undo'));
+  toast.listeners.get('pad-shown')();await toast.flush();
+  assert.equal(toast.button('Undo'),undefined,'the old Undo is gone');
+  assert.ok(!toast.nodes().some(n=>n.type==='b'&&[].concat(n.props.children).includes('Moved to Trash')));
+  toast.reads.at(-1)([{id:'older',clip_type:'image',dimensions:'640 × 480'}]);await toast.flush();
+  assert.equal(toast.nodes().find(n=>n.type==='img').props.clip.id,'older','it shows the latest capture still in the Library');
+  assert.ok(toast.nodes().some(n=>n.type==='b'&&[].concat(n.props.children).includes('Latest capture')),'and does not claim it was just copied');
+ }finally{toast.cleanup();}
+});

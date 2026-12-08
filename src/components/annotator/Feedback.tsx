@@ -1,10 +1,11 @@
 import { ZoomIn, ZoomOut } from "lucide-react";
 
-/** The hint or message floating over the bottom left of the image. Errors stay until fixed. */
+/** The hint or message at the left of the bar under the image. Errors stay until fixed. */
 export function EditorFeedback({ error, status, idle }: { error: string; status: string; idle: string }) {
+  const text = status || idle;
   return (
     <div className="annotator-feedback" aria-live="polite">
-      {error ? <p role="alert" className="annotator-error">{error}</p> : <p>{status || idle}</p>}
+      {error ? <p role="alert" className="annotator-error">{error}</p> : <p title={text}>{text}</p>}
     </div>
   );
 }
@@ -18,7 +19,7 @@ interface ZoomProps {
   onToggle: () => void;
 }
 
-/** Zoom out, Fit or the current size, and zoom in, over the bottom right of the image. */
+/** Zoom out, Fit or the current size, and zoom in, at the right of the bar under the image. */
 export function ZoomPill({ label, disabled, canZoomIn, canZoomOut, onZoom, onToggle }: ZoomProps) {
   return (
     <div className="annotator-zoom" role="group" aria-label="Image zoom">

@@ -1,4 +1,4 @@
-/* Quick edit: a title bar, one toolbar, and the image. Hints, zoom and crop float over the image. */
+/* Quick edit: a title bar, one toolbar, the image, and a bar under it for hints, crop and zoom. */
 .annotator {
   --edit-layer: var(--surface);
   --edit-card: var(--panel);
@@ -113,7 +113,7 @@
   flex: 1;
   min-height: 80px;
   min-width: 0;
-  margin: 0 8px 8px;
+  margin: 0 8px;
   overflow: auto;
   border-radius: var(--radius-s);
   background: var(--image-stage);
@@ -136,14 +136,15 @@
 .annotator-load-error p { color: var(--text); }
 .annotator-load-error button { border-color: var(--edit-line); background: var(--edit-card); }
 
-/* Floating over the image: the hint, zoom, and the crop bar. */
-.annotator-feedback { position: absolute; left: 16px; bottom: 16px; z-index: 6; max-width: calc(100% - 170px); pointer-events: none; }
-.annotator-feedback p { margin: 0; padding: 4px 8px; border-radius: var(--radius-s); background: var(--edit-layer); box-shadow: 0 0 0 1px var(--edit-line); color: var(--edit-ink2); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.annotator-feedback .annotator-error { color: var(--danger); white-space: normal; pointer-events: auto; }
-.annotator-zoom { position: absolute; right: 16px; bottom: 16px; z-index: 6; display: flex; border-radius: var(--radius-s); background: var(--edit-layer); box-shadow: 0 0 0 1px var(--edit-line); }
+/* The bar under the image: the hint, the crop bar and zoom. Nothing covers the image. */
+.annotator-foot { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 8px 6px; flex-shrink: 0; }
+.annotator-feedback { flex: 1 1 0; min-width: 0; }
+.annotator-feedback p { margin: 0; padding: 0 4px; color: var(--edit-ink2); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.annotator-feedback .annotator-error { color: var(--danger); white-space: normal; }
+.annotator-zoom { display: flex; flex: none; border-radius: var(--radius-s); background: var(--edit-card); box-shadow: 0 0 0 1px var(--edit-line); }
 .annotator .annotator-zoom button { min-height: 28px; height: 28px; padding: 0 6px; font-size: 12px; font-weight: 400; }
 .annotator .annotator-zoom .annotator-zoom-value { min-width: 48px; font-variant-numeric: tabular-nums; }
-.annotator-crop-actions { position: absolute; left: 50%; bottom: 56px; z-index: 7; translate: -50% 0; display: flex; align-items: center; gap: 6px; max-width: calc(100% - 32px); padding: 6px 8px; overflow-x: auto; border-radius: var(--radius-m); background: var(--edit-layer); box-shadow: 0 0 0 1px var(--edit-edge), var(--edit-shadow); }
+.annotator-crop-actions { display: flex; flex: 0 1 auto; align-items: center; gap: 6px; min-width: 0; max-width: 100%; padding: 2px; overflow-x: auto; scrollbar-width: none; }
 .annotator-crop-actions > * { flex: none; }
 .annotator-crop-actions > button:not(.is-primary) { border-color: var(--edit-line); background: var(--edit-card); }
 .annotator-crop-size { min-width: 84px; color: var(--edit-ink2); font-size: 12px; font-variant-numeric: tabular-nums; text-align: center; white-space: nowrap; }
@@ -170,14 +171,15 @@
 .annotator-crop .crop-handle.sw { left: -12px; bottom: -12px; cursor: nesw-resize; z-index: 2; }
 .annotator-crop .crop-handle.se { right: -12px; bottom: -12px; cursor: nwse-resize; z-index: 2; }
 @media (max-width: 560px) {
-  .annotator-feedback { display: none; }
-  .annotator-crop-actions { bottom: 52px; flex-wrap: wrap; justify-content: center; width: calc(100% - 16px); max-width: none; }
+  .annotator-foot { flex-wrap: wrap; justify-content: flex-end; }
+  .annotator-foot .annotator-feedback { display: none; }
+  .annotator-crop-actions { flex: 1 1 100%; flex-wrap: wrap; justify-content: center; }
   .annotator .annotator-bar > .annotator-text-button { padding: 0 10px; }
 }
 @media (max-width: 420px) {
   .annotator-size { display: none; }
   .annotator .annotator-bar > button { width: 34px; }
-  .annotator-stage { margin: 0 4px 4px; padding: 8px; }
+  .annotator-stage { margin: 0 4px; padding: 8px; }
 }
 @media (max-height: 560px) {
   .annotator-header { height: 34px; }
@@ -187,7 +189,7 @@
 @media (prefers-reduced-motion: reduce) { .annotator button { transition: none; } }
 @media (forced-colors: active) {
   .annotator .annotator-tool[aria-pressed="true"], .annotator .annotator-seg button[aria-pressed="true"], .annotator .annotator-menu button[aria-checked="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
-  .annotator-menu, .annotator-pop, .annotator-crop-actions, .annotator-zoom, .annotator-feedback p { border: 1px solid CanvasText; }
+  .annotator-menu, .annotator-pop, .annotator-zoom { border: 1px solid CanvasText; }
   .annotator .annotator-dot, .annotator-swatch > span { forced-color-adjust: none; border: 1px solid CanvasText; }
   .annotator .annotator-dot[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: 2px; }
   .annotator button.is-primary { forced-color-adjust: none; background: Highlight; color: HighlightText; }

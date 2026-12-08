@@ -21,7 +21,9 @@ const compiled = transpile("../src/components/AnnotatorModal.tsx");
 const childSources = Object.fromEntries(["model", "AnnotatorHeader", "QuickBar", "Feedback", "CropOverlay", "CropActions", "Dialogs", "SelectionDim"]
   .map(name => [name, transpile(`../src/components/annotator/${name}.${name === "model" ? "ts" : "tsx"}`)]));
 
-function editorHarness(quickCrop = false, regionCapture) {
+// The full editor opens with a drawing tool; most tests here start from Crop, as a person
+// choosing Crop would. `openCrop: false` keeps the editor as it opened.
+function editorHarness(quickCrop = false, regionCapture, {openCrop = true} = {}) {
   const slots = [];
   let cursor = 0, tree, loads = [], listeners = [];
   let copied = 0, closed = 0, saved = 0, exportedCrop;
@@ -29,7 +31,7 @@ function editorHarness(quickCrop = false, regionCapture) {
   const hooks = {
     useState(initial) {
       const index = cursor++;
-      if (!(index in slots)) slots[index] = initial;
+      if (!(index in slots)) slots[index] = typeof initial === "function" ? initial() : initial;
       return [slots[index], value => {slots[index] = typeof value === "function" ? value(slots[index]) : value;}];
     },
     useRef(initial) {
@@ -137,7 +139,12 @@ function editorHarness(quickCrop = false, regionCapture) {
     async load() {
       const OriginalImage = globalThis.Image;
       globalThis.Image = class {width = 100; height = 80; set src(value) {if (value) queueMicrotask(() => this.onload());}};
-      try {loads.forEach(effect => effect()); await new Promise(resolve => setImmediate(resolve)); render();}
+      try {
+        loads.forEach(effect => effect()); await new Promise(resolve => setImmediate(resolve)); render();
+        if (openCrop && !quickCrop && !regionCapture) {
+          find(node => node.type === "button" && node.props.children?.[1]?.props?.children === "Crop").props.onClick(); render();
+        }
+      }
       finally {globalThis.Image = OriginalImage;}
     },
   };
@@ -159,6 +166,29 @@ test("right clicking area capture offers a keyboard accessible Cancel action",as
  const cancel=editor.find(n=>n.props?.role==="menuitem");assert.ok(cancel);
  cancel.props.onClick();await new Promise(resolve=>setImmediate(resolve));
  assert.equal(editor.closed,1);assert.ok(editor.nativeCalls.some(call=>call.name==="cancel_region_capture"));
+});
+
+test("Edit opens ready to mark up with a box, with no crop guide over the image", async () => {
+  const editor = editorHarness(false, undefined, {openCrop: false});
+  await editor.load();
+  const pressed = editor.nodes().filter(node => node.type === "button" && node.props["aria-pressed"] === true && node.props.className?.includes("annotator-tool"));
+  assert.deepEqual(pressed.map(node => node.props.children?.[1]?.props?.children), ["Box"]);
+  assert.equal(editor.crop(), undefined);
+  assert.equal(editor.find(node => node.props?.className === "annotator-crop-actions"), undefined);
+});
+
+test("the hint, crop bar and zoom sit in the bar under the image", async () => {
+  const editor = editorHarness();
+  await editor.load();
+  const foot = editor.find(node => node.props?.className === "annotator-foot");
+  assert.ok(foot, "a bar under the image");
+  const inside = [];
+  (function walk(node) { if (!node || typeof node !== "object") return; if (Array.isArray(node)) return node.forEach(walk); inside.push(node); walk(node.props?.children); })(foot.props.children);
+  for (const className of ["annotator-feedback", "annotator-crop-actions", "annotator-zoom"]) assert.ok(inside.some(node => node.props?.className === className), className);
+  const stage = editor.find(node => node.props?.className?.startsWith?.("annotator-stage"));
+  const stageInside = [];
+  (function walk(node) { if (!node || typeof node !== "object") return; if (Array.isArray(node)) return node.forEach(walk); stageInside.push(node); walk(node.props?.children); })(stage.props.children);
+  assert.ok(!stageInside.some(node => ["annotator-crop-actions", "annotator-feedback", "annotator-zoom"].includes(node.props?.className)), "none of them inside the image area");
 });
 
 test("opening Crop starts with a full-image adjustable guide and eight resize targets", async () => {
@@ -261,6 +291,16 @@ test("keyboard focused edge resizes by one or ten image pixels and Escape cancel
   editor.crop().props.onPointerMove({...down,clientX:20*scale}); editor.render();
   editor.key("Escape"); editor.render();
   assert.deepEqual(editor.crop().props.style, before);
+});
+
+test("Apply crop stays disabled until the area differs from the whole image", async () => {
+  const editor = editorHarness();
+  await editor.load();
+  const apply = () => editor.find(node => node.type === "button" && node.props.className === "is-primary" && [].concat(node.props.children).includes("Apply crop"));
+  assert.equal(apply().props.disabled, true, "nothing to cut yet");
+  assert.match(apply().props.title, /Drag an edge/);
+  editor.key("ArrowRight", "w"); editor.render();
+  assert.equal(apply().props.disabled, false, "one pixel trimmed: Apply works");
 });
 
 test("the initial guide does not disable Copy or Save until the crop changes", async () => {

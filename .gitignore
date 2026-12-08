@@ -16,6 +16,7 @@ implementation_plan.md
 walkthrough.md
 skills-lock.json
 tests/debug/
+/reviews/
 # Personal data and credentials
 .env
 .env.*

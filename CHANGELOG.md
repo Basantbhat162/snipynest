@@ -2,6 +2,12 @@
 
 ## 2.0.0 — unreleased
 
+- Fixes from the owner's report and a 30-person user panel:
+  - **Editor:** the hint, crop bar and zoom sit in a bar under the image instead of over it. Edit opens with the drawing tool used last (Box the first time) instead of Crop. Apply crop stays greyed until the area changes.
+  - **Capture toast:** follows the pointer to the display it is on, keeping its corner; no longer repeats “Moved to Trash” when shown again (it says “Latest capture”); and can no longer show a light Windows title strip behind its card.
+  - **Paste:** pasting text into Windows Terminal or VS Code's terminal no longer opens History. SnipyNest never pastes with one of its own shortcuts; terminals get Shift+Insert instead of Ctrl+Shift+V when History uses Ctrl+Shift+V.
+  - The empty Library names the snip shortcut.
+
 - Companion is rebuilt for hard pages:
   - **Render in one go:** with the optional debugger permission, Full page, Full page as PDF and Element are rendered by the browser in one pass. App shells with an inner scroller come out whole, 3D/WebGL scenes show, and the tab can go to the background. The popup explains it the first time; "Use the slower way" keeps scroll and stitch. A failed render retries with scroll and stitch.
   - **Pause animations** (on by default) finishes transitions and reveal effects and holds endless animations still; lazy images load first, and Lenis and Locomotive-style scrolling are handled.
@@ -11,7 +17,7 @@
   - The popup is redesigned: Visible area, Full page and Full page as PDF as big actions with V/F/P keys, More ways to capture, a protected-page view, and a quieter status line.
   - Up to 120 frames, with a longer deadline for long pages.
 
-- The editor is redesigned as Quick edit: a title bar, one toolbar (the everyday tools, colour and size, Undo, Copy, Save and More), and the hint, zoom and crop bar floating over the image. Text is typed where you click, can be dragged, and opens again with a click (Text) or a double-click (Select). From the side panel the editor opens in its own large window and docks back when it closes.
+- The editor is redesigned as Quick edit: a title bar, one toolbar (the everyday tools, colour and size, Undo, Copy, Save and More), and the hint, zoom and crop bar in a bar under the image. Text is typed where you click, can be dragged, and opens again with a click (Text) or a double-click (Select). From the side panel the editor opens in its own large window and docks back when it closes.
 - The Library opens as a side panel on the right or left edge of the screen: compact rows, filter chips, click to copy, drag into any app, → to preview. It hides when you click elsewhere, or stays with Keep open, and can push other windows aside like the taskbar. Drag its edge to resize it. "Open as a window" (and Settings › General) still give the full Library window.
 - The Capture toast has Delete, with Undo, and no longer shows a Windows title bar around its card.
 - Drag clips out of the clipboard popup into any app.

@@ -197,7 +197,7 @@ pub async fn paste_quick_clip(app:tauri::AppHandle,window:tauri::WebviewWindow,i
                 let clip=state.db.get_clip(&clip_id).map_err(|e|e.to_string())?.ok_or("This Clip no longer exists")?;
                 let content=match clip.clip_type{crate::storage::ClipType::Image=>Content::Image,crate::storage::ClipType::File=>Content::File,_=>Content::Text};
                 let preferences=state.preferences.read();
-                let plan=crate::paste::plan(destination.target,destination.app().as_deref(),content,preferences.terminal_images,&preferences.paste_overrides);
+                let plan=crate::paste::avoid_shortcuts(crate::paste::plan(destination.target,destination.app().as_deref(),content,preferences.terminal_images,&preferences.paste_overrides),&[&preferences.snip_shortcut,&preferences.history_shortcut,&preferences.quick_capture_shortcut,&preferences.quick_clipboard_shortcut]);
                 drop(preferences);
                 if let Plan::Path(_)=plan{
                     let store=state.db.get_blob_store();

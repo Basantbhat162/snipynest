@@ -1,3 +1,24 @@
+# Verification: owner's report and a 30-person user panel, December 8, 2026
+
+- **What changed** (ADR 0031):
+  - **Editor:** the hint, the crop bar and zoom sit in a bar under the image; nothing covers the image. Edit opens with the drawing tool used last (Box the first time); Quick edit and the screen snip still start on Crop. Apply crop stays greyed until the area changes.
+  - **Capture toast:** follows the pointer to the display it is on, keeping its corner. A toast shown again (closing the Library, the tray) clears Delete's Undo and says "Latest capture". The window is subclassed so it can never paint a Windows caption, and it is erased to transparent on every show.
+  - **Paste:** never with one of SnipyNest's own shortcuts. With History on Ctrl+Shift+V (the default), text to Windows Terminal and VS Code's terminal is pasted with Shift+Insert.
+  - **Library:** the empty Recent view names the snip shortcut.
+  - **Debug builds only:** with `OMNICOPY_DATA_DIR` set, a debug build uses its own instance lock, so it can run beside the installed app. `SNIPYNEST_DEV_CAPTURABLE=1` lets the toast be screenshotted.
+- **User panel:** 30 simulated people, ages 10 to 35, kept locally in `reviews/2026-12-08-user-panel/` (git-ignored). 15 findings (13 verified in code or screenshots, 2 likely), 3 dropped; 24 of 30 still using it on day 7. All four owner issues confirmed.
+  - **Not fixed, needs the owner:** the default shortcuts take Save As (Ctrl+Shift+S), paste as plain text (Ctrl+Shift+V) and Paste Special (Ctrl+Alt+V) from Office, Adobe apps, browsers and Slack. This caused four of the six drop-offs.
+- **Automated checks:** `pnpm check`, `pnpm test` (238) and `pnpm build` passed. `cargo test --locked` passed (142, 7 ignored as before).
+  - **New tests:** a toast shown again doesn't repeat "Moved to Trash"; Edit opens on the remembered drawing tool; the hint, crop bar and zoom render in the bar under the image; Apply crop waits for a change; the opening tool is stored and ignores Crop, Select and Pan; the toast keeps its corner when it follows the pointer to a 200% display, and back; no paste uses one of SnipyNest's shortcuts.
+- **UI harness (headless Edge, synthetic image):** at 1202, 1366 and 390 px the crop bar, hint and zoom no longer overlap the image.
+- **Title strip, debug build on the owner's machine:** with `SNIPYNEST_DEV_CAPTURABLE=1` and a scratch data folder, the light "SnipyNest Capture Pad" strip was reproduced behind the card. It appeared 20–160 ms after the first show, while the window style already had no caption, and a later repaint removed it. After the fix (erase after the show, then at 120, 420 and 1120 ms):
+  - the strip pixel, sampled every 100 ms for 2 s over three starts, was clean every time;
+  - the strip stayed away when a test script put the caption styles back and sent the frame-paint messages.
+  - Screenshots stay in the session scratch folder because they show the desktop.
+- **Following the pointer:** in the same runs the toast moved by itself to the display the pointer was on, keeping its bottom-right corner. Nobody moved it by hand or watched it on three displays.
+- **Not checked:** the terminal paste with Shift+Insert in Windows Terminal, PowerShell and Claude Code; the editor in the installed app; the toast following the pointer while being dragged or hovered. The owner checks these by hand.
+- **Installer:** `python scripts/build-public.py` built `SnipyNest_2.0.0_x64-setup.exe` with these fixes (2.91 MiB, SHA-256 0bb520f9fd71bbebe182e2da6efa975e027bb408d64a72a4fbb616f277d46799) and passed its local-path check. It is kept in the git-ignored `artifacts/phase-8b/`. It was not installed or run here.
+
 # Verification: redesign Phase 8: the Companion, December 8, 2026
 
 - **What changed** (ADR 0030):

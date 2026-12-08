@@ -23,3 +23,17 @@ test("a malformed or unavailable markup style falls back to the default", () => 
   assert.deepEqual(loadMarkupStyle({ getItem() { throw new Error("blocked"); } }), DEFAULT_MARKUP_STYLE);
   assert.doesNotThrow(() => saveMarkupStyle(DEFAULT_MARKUP_STYLE, { setItem() { throw new Error("full"); } }));
 });
+
+test("the editor opens with the last drawing tool, never Crop, Select or Pan", async () => {
+  const { DEFAULT_OPENING_TOOL, loadOpeningTool, saveOpeningTool } = await import("../src/annotation/markup-style.ts");
+  const storage = memory();
+  assert.equal(loadOpeningTool(storage), DEFAULT_OPENING_TOOL);
+  assert.equal(DEFAULT_OPENING_TOOL, "rect");
+  saveOpeningTool("arrow", storage);
+  assert.equal(loadOpeningTool(storage), "arrow");
+  for (const tool of ["crop", "select", "pan", "edit", "nonsense"]) saveOpeningTool(tool, storage);
+  assert.equal(loadOpeningTool(storage), "arrow");
+  storage.setItem("snipynest.markup-tool", "crop");
+  assert.equal(loadOpeningTool(storage), DEFAULT_OPENING_TOOL);
+  assert.equal(loadOpeningTool({ getItem() { throw new Error("blocked"); } }), DEFAULT_OPENING_TOOL);
+});

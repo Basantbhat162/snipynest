@@ -29,6 +29,8 @@ pnpm tauri build
 
 Three backend tests deliberately modify the live clipboard and are ignored by default. Run them only in a disposable Windows test account after reviewing them. For frontend layout use `/tests/ui-harness.html` on the development server; it uses synthetic data and mocked IPC, not native integration.
 
+To try a debug build beside an installed SnipyNest, set `OMNICOPY_DATA_DIR` to an empty scratch folder: the debug build then keeps its data there and uses its own single-instance lock. In a debug build, `SNIPYNEST_DEV_CAPTURABLE=1` also lets the Capture toast appear in screenshots (release builds always hide it from capture). Both are ignored by release builds.
+
 ## Send a pull request
 
 1. Fork the repository to your account and clone your fork.

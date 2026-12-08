@@ -817,7 +817,7 @@ export function Library() {
     if (search) return <Empty title={`No clips match “${search}”`} action={<button className="btn" type="button" onClick={() => { setQuery(""); searchRef.current?.focus(); }}>Clear search</button>}>Search looks at the text, the app and the window title.</Empty>;
     if (trash) return <Empty title="Trash is empty">Deleted clips wait here for {preferences?.trashRetentionDays ?? 30} days, then they’re deleted for good.</Empty>;
     if (view === "pinned") return <Empty title="No pinned clips">Pin a clip with Ctrl+P. Pinned clips are never cleared.</Empty>;
-    if (view === "recent") return <Empty title="Nothing copied yet">Copy text, a link or an image with Ctrl+C and it appears here. Press {preferences?.quickClipboardShortcut ?? "Ctrl+Alt+V"} to paste it anywhere.</Empty>;
+    if (view === "recent") return <Empty title="Nothing copied yet">Copy text, a link or an image with Ctrl+C and it appears here. Snip the screen with {preferences?.snipShortcut ?? "Ctrl+Shift+S"} or New snip. Press {preferences?.quickClipboardShortcut ?? "Ctrl+Alt+V"} to paste it anywhere.</Empty>;
     return <Empty title="Nothing here yet">Clips of this kind appear as soon as you copy one.</Empty>;
   };
 

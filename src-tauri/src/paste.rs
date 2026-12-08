@@ -133,6 +133,31 @@ fn text_keys(target: Target) -> Keys {
     }
 }
 
+/// Never paste with one of SnipyNest's own global shortcuts. Windows hands a registered hotkey
+/// to its owner even when the keys are synthesized, so with History on Ctrl+Shift+V (the
+/// default) a paste into Windows Terminal opened History and the terminal got nothing.
+/// Terminals also paste on Shift+Insert, so that is used instead.
+pub fn avoid_shortcuts(plan: Plan, shortcuts: &[&str]) -> Plan {
+    let taken = |keys: Keys| shortcuts.iter().any(|shortcut| same_chord(keys.label(), shortcut));
+    if !taken(plan.keys()) || plan.keys() == Keys::AltV {
+        return plan;
+    }
+    let Some(keys) = [Keys::ShiftInsert, Keys::CtrlShiftV, Keys::CtrlV].into_iter().find(|keys| !taken(*keys)) else {
+        return plan;
+    };
+    match plan {
+        Plan::Clip(_) => Plan::Clip(keys),
+        Plan::Path(_) => Plan::Path(keys),
+    }
+}
+fn same_chord(a: &str, b: &str) -> bool {
+    use crate::clipboard::listener::parse_shortcut;
+    match (parse_shortcut(a), parse_shortcut(b)) {
+        (Ok(x), Ok(y)) => x == y,
+        _ => a.replace(' ', "").eq_ignore_ascii_case(&b.replace(' ', "")),
+    }
+}
+
 pub fn plan(target: Target, app: Option<&str>, content: Content, images: TerminalImages, overrides: &[PasteOverride]) -> Plan {
     let chosen = app.and_then(|app| {
         let app = crate::privacy::app_key(app);
@@ -395,6 +420,20 @@ mod tests {
         assert_eq!(os.sent, vec![Keys::AltV]);
     }
 
+    #[test]
+    fn a_paste_never_uses_one_of_our_own_shortcuts() {
+        let ours = ["Ctrl+Shift+S", "Ctrl+Shift+V", "Ctrl+Alt+S", "Ctrl+Alt+V"];
+        // Windows Terminal text would be Ctrl+Shift+V: History's default shortcut.
+        assert_eq!(avoid_shortcuts(Plan::Clip(Keys::CtrlShiftV), &ours), Plan::Clip(Keys::ShiftInsert));
+        assert_eq!(avoid_shortcuts(Plan::Path(Keys::CtrlShiftV), &ours), Plan::Path(Keys::ShiftInsert));
+        // Nothing taken: unchanged.
+        assert_eq!(avoid_shortcuts(Plan::Clip(Keys::CtrlShiftV), &["Ctrl+Shift+H"]), Plan::Clip(Keys::CtrlShiftV));
+        assert_eq!(avoid_shortcuts(Plan::Clip(Keys::CtrlV), &ours), Plan::Clip(Keys::CtrlV));
+        // Spelling and case do not matter.
+        assert_eq!(avoid_shortcuts(Plan::Clip(Keys::CtrlShiftV), &["shift + ctrl + v"]), Plan::Clip(Keys::ShiftInsert));
+        // Alt+V attaches an image in Claude Code; there is no other key for that.
+        assert_eq!(avoid_shortcuts(Plan::Clip(Keys::AltV), &["Alt+V"]), Plan::Clip(Keys::AltV));
+    }
     #[test]
     fn windows_are_classified_by_class_then_executable() {
         assert_eq!(target_kind("CASCADIA_HOSTING_WINDOW_CLASS", "WindowsTerminal.exe"), Target::WindowsTerminal);

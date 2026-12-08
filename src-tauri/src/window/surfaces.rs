@@ -41,6 +41,66 @@ pub fn strip_frame(window: &WebviewWindow) {
     }
 }
 
+/// Keeps a transparent borderless popup free of any Windows caption for its whole life.
+///
+/// The toast is transparent around its card, so whatever Windows once painted into the
+/// window itself shows through there. A caption painted while Tao's caption styles were still
+/// set (or put back by a later style update) stayed visible as a light "SnipyNest Capture Pad"
+/// strip behind the card. This subclass refuses caption styles, never paints the frame, and
+/// erases the window to transparent black so nothing old can show.
+pub fn keep_bare(window: &WebviewWindow) {
+    let Ok(hwnd) = window.hwnd() else { return };
+    unsafe {
+        windows_sys::Win32::UI::Shell::SetWindowSubclass(hwnd.0 as _, Some(bare_popup_proc), BARE_SUBCLASS, 0);
+    }
+    strip_frame(window);
+    clear_surface(window);
+}
+const BARE_SUBCLASS: usize = 0x5350_4E42;
+unsafe extern "system" fn bare_popup_proc(
+    hwnd: windows_sys::Win32::Foundation::HWND,
+    message: u32,
+    wparam: usize,
+    lparam: isize,
+    _id: usize,
+    _data: usize,
+) -> isize {
+    use windows_sys::Win32::Graphics::Gdi::{FillRect, GetStockObject, BLACK_BRUSH};
+    use windows_sys::Win32::UI::Shell::DefSubclassProc;
+    match message {
+        WM_STYLECHANGING if wparam as i32 == GWL_STYLE => {
+            let change = &mut *(lparam as *mut STYLESTRUCT);
+            change.styleNew = bare_style(change.styleNew as isize) as u32;
+            0
+        }
+        // -1 tells Windows not to repaint the (absent) frame on activation.
+        WM_NCACTIVATE => DefSubclassProc(hwnd, message, wparam, -1),
+        WM_NCPAINT => 0,
+        WM_ERASEBKGND => {
+            let mut rect = std::mem::zeroed();
+            if GetClientRect(hwnd, &mut rect) != 0 {
+                // GDI black has zero alpha: fully transparent in this window.
+                FillRect(wparam as _, &rect, GetStockObject(BLACK_BRUSH) as _);
+            }
+            1
+        }
+        _ => DefSubclassProc(hwnd, message, wparam, lparam),
+    }
+}
+fn clear_surface(window: &WebviewWindow) {
+    if let Ok(hwnd) = window.hwnd() {
+        redraw_bare(hwnd.0 as isize);
+    }
+}
+fn redraw_bare(hwnd: isize) {
+    use windows_sys::Win32::Graphics::Gdi::{RedrawWindow, RDW_ERASE, RDW_ERASENOW, RDW_FRAME, RDW_INVALIDATE, RDW_UPDATENOW};
+    unsafe {
+        if IsWindowVisible(hwnd as _) != 0 {
+            RedrawWindow(hwnd as _, std::ptr::null(), std::ptr::null_mut(), RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ERASENOW | RDW_UPDATENOW);
+        }
+    }
+}
+
 fn show_quiet(window: &WebviewWindow) {
     if window.label() == "capture-pad" {
         strip_frame(window);
@@ -59,6 +119,23 @@ fn show_quiet(window: &WebviewWindow) {
                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
                 );
             }
+        }
+    }
+    // After showing: Windows doesn't paint a hidden window, so erasing it earlier left the
+    // stale caption strip in place (reproduced in a debug build, December 8).
+    if window.label() == "capture-pad" {
+        clear_surface(window);
+        // The strip is painted again 20-160 ms after the first show (measured), behind the
+        // page, so erase once more while the toast settles. RedrawWindow may be called from
+        // any thread; it sends the paint messages to the window's own thread.
+        if let Ok(hwnd) = window.hwnd() {
+            let hwnd = hwnd.0 as isize;
+            std::thread::spawn(move || {
+                for wait in [120, 300, 700] {
+                    std::thread::sleep(std::time::Duration::from_millis(wait));
+                    redraw_bare(hwnd);
+                }
+            });
         }
     }
 }
@@ -144,10 +221,13 @@ pub fn ensure_pad(app: &AppHandle) -> Result<WebviewWindow, String> {
                 GWL_EXSTYLE,
                 (style | WS_EX_TOOLWINDOW as isize) & !(WS_EX_APPWINDOW as isize),
             );
-            SetWindowDisplayAffinity(h, WDA_EXCLUDEFROMCAPTURE);
+            // Debug builds can opt out so the toast can be screenshotted while testing.
+            if !(cfg!(debug_assertions) && std::env::var_os("SNIPYNEST_DEV_CAPTURABLE").is_some()) {
+                SetWindowDisplayAffinity(h, WDA_EXCLUDEFROMCAPTURE);
+            }
         }
     }
-    strip_frame(&pad);
+    keep_bare(&pad);
     reset_pad_position(&pad);
     let position_path = app
         .state::<crate::AppState>()
@@ -173,9 +253,62 @@ fn place_pad(pad: &WebviewWindow, area: super::MonitorBounds, preserve: bool) {
     } else {
         None
     };
-    let (x, y, width, height) = super::pad_placement(area, previous);
+    // On another display, keep the corner the user chose instead of jumping to the default.
+    let (x, y, width, height) = match previous {
+        Some(p) if !centre_inside(p, area) => {
+            let from = super::monitor_work_area_at((p.0 + p.2 as i32 / 2, p.1 + p.3 as i32 / 2));
+            super::pad_follow_placement(from, area, p)
+        }
+        _ => super::pad_placement(area, previous),
+    };
+    // Crossing to a display with another scale resizes the window on the way, so size first
+    // and place again afterwards.
+    let _ = pad.set_size(tauri::PhysicalSize::new(width, height));
     let _ = pad.set_position(tauri::PhysicalPosition::new(x, y));
     let _ = pad.set_size(tauri::PhysicalSize::new(width, height));
+    let _ = pad.set_position(tauri::PhysicalPosition::new(x, y));
+}
+fn centre_inside(p: (i32, i32, u32, u32), area: super::MonitorBounds) -> bool {
+    let (cx, cy) = (p.0 + p.2 as i32 / 2, p.1 + p.3 as i32 / 2);
+    cx >= area.x && cx < area.x + area.width && cy >= area.y && cy < area.y + area.height
+}
+
+/// Moves a visible toast to the display the pointer is on, like the Windows notification
+/// area does. Polls the pointer five times a second; cheap, and only acts on a change.
+pub fn follow_pointer(app: AppHandle) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let Some(pad) = app.get_webview_window("capture-pad") else { continue };
+        if !is_native_visible(&pad) {
+            continue;
+        }
+        let state = app.state::<crate::AppState>();
+        if state.native_drag_active.load(Ordering::Relaxed)
+            || state.window_move_active.load(Ordering::Relaxed)
+            || super::pad_timer::interacting()
+        {
+            continue;
+        }
+        let area = super::active_monitor_work_area();
+        // Read the rectangle natively: no round trip to the UI thread five times a second.
+        let Ok(hwnd) = pad.hwnd() else { continue };
+        let mut rect: windows_sys::Win32::Foundation::RECT = unsafe { std::mem::zeroed() };
+        if unsafe { GetWindowRect(hwnd.0 as _, &mut rect) } == 0 {
+            continue;
+        }
+        let current = (rect.left, rect.top, (rect.right - rect.left).max(0) as u32, (rect.bottom - rect.top).max(0) as u32);
+        if centre_inside(current, area) {
+            continue;
+        }
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if let Some(pad) = handle.get_webview_window("capture-pad") {
+                if is_native_visible(&pad) {
+                    place_pad(&pad, area, true);
+                }
+            }
+        });
+    });
 }
 /// A new image or PDF capture was saved. `copied` says whether it is also on the clipboard,
 /// so the Capture toast can say "Copied" or "Saved".
@@ -227,6 +360,8 @@ pub fn present_arrival(app: &AppHandle, monitor: super::MonitorBounds) -> bool {
 pub fn show_capture_pad(app: AppHandle) -> Result<(), String> {
     let pad = ensure_pad(&app)?;
     place_pad(&pad, super::active_monitor_work_area(), true);
+    // A toast shown again starts fresh: no "Moved to Trash" left over from last time.
+    let _ = app.emit("pad-shown", ());
     show_quiet(&pad);
     super::pad_timer::restart(&app);
     Ok(())
@@ -235,6 +370,7 @@ pub fn show_capture_pad(app: AppHandle) -> Result<(), String> {
 pub fn reset_capture_pad(app: AppHandle) -> Result<(), String> {
     let pad = ensure_pad(&app)?;
     reset_pad_position(&pad);
+    let _ = app.emit("pad-shown", ());
     show_quiet(&pad);
     super::pad_timer::restart(&app);
     Ok(())
