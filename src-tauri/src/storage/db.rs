@@ -8,9 +8,72 @@ use uuid::Uuid;
 use super::blob::BlobStore;
 use super::model::{Clip, ClipFilter, ClipType, StorageStats};
 
+/// Library kinds: one stored type, "capture" for images and PDFs, or "words" for text and
+/// code together (the Library's Text view).
+pub(crate) fn valid_kind(kind: &str) -> bool {
+    matches!(kind, "text" | "image" | "link" | "code" | "file" | "capture" | "words")
+}
+
+/// The SQL test for a kind bound at parameter `n`; a NULL kind matches everything.
+pub(crate) fn kind_condition(n: usize) -> String {
+    format!("(?{n} IS NULL OR clip_type = ?{n} OR (?{n} = 'capture' AND clip_type IN ('image','file')) OR (?{n} = 'words' AND clip_type IN ('text','code')))")
+}
+
+/// SQL condition: the text bound to `?param` occurs in any of `columns`, literally and
+/// ignoring case. Queries of three or more characters use the trigram index (Unicode case
+/// folding, no scan of clip text); shorter ones, which a trigram cannot match, scan with
+/// ASCII case folding as before.
+pub(crate) fn search_condition(param: usize, columns: &[&str]) -> String {
+    let scan = columns.iter()
+        .map(|column| format!("instr(lower(COALESCE({column}, '')), lower(?{param})) > 0"))
+        .collect::<Vec<_>>()
+        .join(" OR ");
+    // A quoted FTS5 string is a literal phrase; doubling quotes escapes them.
+    format!(
+        "(CASE WHEN length(?{param}) >= 3 THEN search_key IN (SELECT rowid FROM clips_search WHERE clips_search MATCH          '{{{cols}}} : \"' || replace(?{param}, '\"', '\"\"') || '\"') ELSE ({scan}) END)",
+        cols = columns.join(" "),
+    )
+}
+
+/// Deleted rows are zeroed (`secure_delete`), the search index drops deleted text at once
+/// (FTS5 `secure-delete`), and freed pages can be returned to the file system
+/// (incremental auto-vacuum). Switching an older file to incremental vacuum rebuilds it once.
+fn prepare_real_deletion(conn: &Connection) -> Result<()> {
+    conn.execute("INSERT INTO clips_search(clips_search, rank) VALUES('secure-delete', 1)", [])?;
+    let mode: i64 = conn.query_row("PRAGMA auto_vacuum", [], |row| row.get(0))?;
+    if mode != 2 {
+        conn.execute_batch("PRAGMA auto_vacuum = INCREMENTAL; VACUUM;")?;
+    }
+    Ok(())
+}
+
+/// After deleting clips: return freed pages to the file system and fold the write-ahead
+/// log back into the database, so deleted text does not linger in `clips.db-wal`.
+fn release_deleted(conn: &Connection) {
+    if let Ok(mut statement) = conn.prepare("PRAGMA incremental_vacuum") {
+        if let Ok(mut rows) = statement.query([]) {
+            while let Ok(Some(_)) = rows.next() {}
+        }
+    }
+    let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+}
+
+pub(crate) fn remove_upgrade_backups(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with("clips.db.before-v") && name.ends_with(".bak") {
+            let _ = super::erase::shred_file(&entry.path());
+        }
+    }
+}
+
 pub struct Database {
     pub(super) conn: Arc<Mutex<Connection>>,
     blob_store: BlobStore,
+    /// Off by default: window titles can name private documents and chats.
+    save_titles: std::sync::atomic::AtomicBool,
 }
 
 impl Database {
@@ -18,7 +81,7 @@ impl Database {
         let blob_store = BlobStore::new(blob_dir)
             .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
 
-        let conn = Connection::open(db_path)?;
+        let mut conn = Connection::open(db_path.as_ref())?;
 
         // Performance PRAGMAs
         conn.execute_batch(
@@ -26,54 +89,60 @@ impl Database {
              PRAGMA synchronous = NORMAL;
              PRAGMA foreign_keys = ON;
              PRAGMA temp_store = MEMORY;
-             PRAGMA cache_size = -8192;",
+             PRAGMA cache_size = -8192;
+             PRAGMA secure_delete = ON;",
         )?;
 
-        // Schema initialization
-        conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS clips (
-                id TEXT PRIMARY KEY,
-                hash TEXT NOT NULL,
-                clip_type TEXT NOT NULL,
-                text_content TEXT,
-                char_count INTEGER NOT NULL DEFAULT 0,
-                byte_size INTEGER NOT NULL DEFAULT 0,
-                dimensions TEXT,
-                source_app TEXT,
-                source_title TEXT,
-                created_at TEXT NOT NULL,
-                is_pinned INTEGER NOT NULL DEFAULT 0,
-                is_deleted INTEGER NOT NULL DEFAULT 0,
-                deleted_at TEXT,
-                thumbnail TEXT
-            );
-
-            CREATE INDEX IF NOT EXISTS idx_clips_hash ON clips(hash);
-            CREATE INDEX IF NOT EXISTS idx_clips_created ON clips(created_at DESC);
-            CREATE INDEX IF NOT EXISTS idx_clips_type ON clips(clip_type);
-            CREATE INDEX IF NOT EXISTS idx_clips_pinned ON clips(is_pinned);
-            CREATE INDEX IF NOT EXISTS idx_clips_deleted ON clips(is_deleted);
-            CREATE INDEX IF NOT EXISTS idx_clips_history_order ON clips(is_deleted, is_pinned DESC, created_at DESC, id DESC);
-            CREATE INDEX IF NOT EXISTS idx_clips_capture_order ON clips(is_deleted, created_at DESC, id DESC);
-             CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-             CREATE TABLE IF NOT EXISTS image_aliases (original_hash TEXT PRIMARY KEY, normalized_hash TEXT NOT NULL);
-             CREATE INDEX IF NOT EXISTS idx_image_aliases_normalized ON image_aliases(normalized_hash);
-
-            -- Full Text Search table for text clips
-            CREATE VIRTUAL TABLE IF NOT EXISTS clips_fts USING fts5(
-                id UNINDEXED,
-                text_content,
-                source_app,
-                source_title
-            );",
-        )?;
+        // Versioned schema: see storage/migrations.rs for the rules.
+        let found = super::migrations::migrate(&mut conn, super::migrations::MIGRATIONS, db_path.as_ref().parent())?;
+        prepare_real_deletion(&conn)?;
+        // An upgrade backup is kept for one run; a later start that needed no upgrade removes it.
+        if found == super::migrations::latest(super::migrations::MIGRATIONS) {
+            if let Some(dir) = db_path.as_ref().parent() {
+                remove_upgrade_backups(dir);
+            }
+        }
 
         let db = Self {
             conn: Arc::new(Mutex::new(conn)),
             blob_store,
+            save_titles: std::sync::atomic::AtomicBool::new(false),
         };
 
         Ok(db)
+    }
+
+    /// Whether new clips keep the source window's title. Turning it off also removes the
+    /// titles already stored, so the setting means what it says.
+    pub fn set_save_window_titles(&self, on: bool) -> Result<usize> {
+        self.save_titles.store(on, std::sync::atomic::Ordering::SeqCst);
+        if on {
+            return Ok(0);
+        }
+        let conn = self.conn.lock();
+        let cleared = conn.execute("UPDATE clips SET source_title = NULL WHERE source_title IS NOT NULL", [])?;
+        if cleared > 0 {
+            release_deleted(&conn);
+        }
+        Ok(cleared)
+    }
+
+    /// Erase all data: every clip (Trash included) and every stored image, preview and PDF.
+    /// The database file is rebuilt so no deleted page remains; settings are kept.
+    /// Returns the number of clips and files removed.
+    pub fn erase_all(&self) -> Result<(usize, usize)> {
+        let conn = self.conn.lock();
+        let clips = conn.execute("DELETE FROM clips", [])?;
+        conn.execute("INSERT INTO clips_search(clips_search) VALUES('optimize')", [])?;
+        conn.execute_batch("VACUUM;")?;
+        release_deleted(&conn);
+        // Files go while the lock is held, so a copy arriving now cannot lose its image.
+        let files = self.blob_store.erase_all().map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+        Ok((clips, files))
+    }
+
+    fn title_to_store<'a>(&self, title: Option<&'a str>) -> Option<&'a str> {
+        title.filter(|_| self.save_titles.load(std::sync::atomic::Ordering::SeqCst))
     }
 
     /// Insert or update a text clip (deduplicated by SHA-256)
@@ -84,6 +153,7 @@ impl Database {
         source_app: Option<&str>,
         source_title: Option<&str>,
     ) -> Result<Clip> {
+        let source_title = self.title_to_store(source_title);
         if text.trim().is_empty() || text.len() > 4 * 1024 * 1024 {
             return Err(rusqlite::Error::InvalidQuery);
         }
@@ -140,12 +210,6 @@ impl Database {
             ],
         )?;
 
-        // Insert into FTS
-        let _ = conn.execute(
-            "INSERT INTO clips_fts (id, text_content, source_app, source_title) VALUES (?1, ?2, ?3, ?4)",
-            params![id, trimmed, source_app, source_title],
-        );
-
         Ok(Clip {
             id,
             hash,
@@ -172,6 +236,7 @@ impl Database {
         source_app: Option<&str>,
         source_title: Option<&str>,
     ) -> Result<Clip> {
+        let source_title = self.title_to_store(source_title);
         // Exact clipboard restores need no PNG encode, thumbnail or blob write.
         let input_hash=BlobStore::compute_hash(bytes);
         let existing={
@@ -303,6 +368,7 @@ impl Database {
         source_app: Option<&str>,
         source_title: Option<&str>,
     ) -> Result<Clip> {
+        let source_title = self.title_to_store(source_title);
         use base64::Engine;
         let thumbnail = preview.and_then(|png| {
             let image = super::blob::decode_image(png).ok()?.thumbnail(384, 384);
@@ -351,9 +417,7 @@ impl Database {
         let offset = filter.offset.unwrap_or(0);
 
         let clip_type = filter.clip_type.as_deref().filter(|t| *t != "all");
-        if clip_type
-            .is_some_and(|t| !matches!(t, "text" | "image" | "link" | "code" | "file" | "capture"))
-        {
+        if clip_type.is_some_and(|t| !valid_kind(t)) {
             return Err(rusqlite::Error::InvalidQuery);
         }
         let search = filter
@@ -367,12 +431,12 @@ impl Database {
                     dimensions, source_app, source_title, created_at, is_pinned,
                     is_deleted, deleted_at, thumbnail
              FROM clips WHERE is_deleted = ?1
-                AND (?2 IS NULL OR clip_type = ?2 OR (?2 = 'capture' AND clip_type IN ('image','file')))
+                AND {kind}
                 AND (?3 = 0 OR is_pinned = 1)
-                AND (?4 IS NULL OR instr(lower(COALESCE(text_content, '')), lower(?4)) > 0
-                    OR instr(lower(COALESCE(source_app, '')), lower(?4)) > 0
-                    OR instr(lower(COALESCE(source_title, '')), lower(?4)) > 0)
+                AND (?4 IS NULL OR {search})
              ORDER BY {order} LIMIT ?5 OFFSET ?6",
+            kind = kind_condition(2),
+            search = search_condition(4, &["text_content", "source_app", "source_title"]),
         );
 
         let mut stmt = conn.prepare(&query)?;
@@ -432,6 +496,26 @@ impl Database {
         Ok(clips)
     }
 
+    /// How many clips match a filter, without loading them: the Library's header count.
+    pub fn count_clips(&self, filter: &ClipFilter) -> Result<usize> {
+        let conn = self.conn.lock();
+        let clip_type = filter.clip_type.as_deref().filter(|t| *t != "all");
+        if clip_type.is_some_and(|t| !valid_kind(t)) {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+        let search = filter.search.as_deref().map(str::trim).filter(|s| !s.is_empty());
+        conn.query_row(
+            &format!(
+                "SELECT COUNT(*) FROM clips WHERE is_deleted = ?1 AND {kind}
+                    AND (?3 = 0 OR is_pinned = 1) AND (?4 IS NULL OR {search})",
+                kind = kind_condition(2),
+                search = search_condition(4, &["text_content", "source_app", "source_title"]),
+            ),
+            params![filter.trash_only.unwrap_or(false), clip_type, filter.pinned_only.unwrap_or(false), search],
+            |row| row.get(0),
+        )
+    }
+
     /// Position in the unfiltered History order, without loading preceding payloads.
     pub fn locate_clip(&self, id: &str, trash: bool) -> Result<Option<usize>> {
         let conn = self.conn.lock();
@@ -442,6 +526,25 @@ impl Database {
              FROM clips t WHERE t.id=?1 AND t.is_deleted=?2",
             params![id, trash], |row| row.get(0),
         ).optional()
+    }
+
+    /// Type and hash only, for the media protocol: no text, paths or previews.
+    pub fn media_source(&self, id: &str) -> Result<Option<(ClipType, String)>> {
+        self.conn
+            .lock()
+            .query_row("SELECT clip_type, hash FROM clips WHERE id = ?1", params![id], |row| {
+                Ok((ClipType::from_str(&row.get::<_, String>(0)?), row.get(1)?))
+            })
+            .optional()
+    }
+
+    /// The preview stored when the Clip was captured (a PNG data URL), including in Trash.
+    pub fn stored_thumbnail(&self, id: &str) -> Result<Option<String>> {
+        self.conn
+            .lock()
+            .query_row("SELECT thumbnail FROM clips WHERE id = ?1", params![id], |row| row.get(0))
+            .optional()
+            .map(Option::flatten)
     }
 
     /// Retrieve a single clip by ID
@@ -545,7 +648,6 @@ impl Database {
             .ok();
 
         conn.execute("DELETE FROM clips WHERE id = ?1", params![id])?;
-        let _ = conn.execute("DELETE FROM clips_fts WHERE id = ?1", params![id]);
 
         if let Some(h) = hash {
             // Check if any other clip shares this hash
@@ -559,6 +661,7 @@ impl Database {
                 let _ = self.blob_store.delete_blob(&h);
             }
         }
+        release_deleted(&conn);
 
         Ok(())
     }
@@ -582,10 +685,6 @@ impl Database {
         // 3. Batched atomic deletion from SQLite within transaction
         conn.execute("BEGIN IMMEDIATE TRANSACTION", [])?;
         let res = (|| -> Result<usize> {
-            let _ = conn.execute(
-                "DELETE FROM clips_fts WHERE id IN (SELECT id FROM clips WHERE is_deleted = 1)",
-                [],
-            );
             let count = conn.execute("DELETE FROM clips WHERE is_deleted = 1", [])?;
             Ok(count)
         })();
@@ -596,6 +695,7 @@ impl Database {
                 for hash in &unreferenced_hashes {
                     let _ = self.blob_store.delete_blob(hash);
                 }
+                release_deleted(&conn);
                 Ok(count)
             }
             Err(e) => {
@@ -627,12 +727,6 @@ impl Database {
 
         conn.execute("BEGIN IMMEDIATE TRANSACTION", [])?;
         let res = (|| -> Result<usize> {
-            let _ = conn.execute(
-                "DELETE FROM clips_fts WHERE id IN (
-                    SELECT id FROM clips WHERE is_deleted = 1 AND deleted_at IS NOT NULL AND deleted_at < ?1
-                 )",
-                params![cutoff],
-            );
 
             let count = conn.execute(
                 "DELETE FROM clips WHERE is_deleted = 1 AND deleted_at IS NOT NULL AND deleted_at < ?1",
@@ -647,6 +741,7 @@ impl Database {
                 for hash in &unreferenced_hashes {
                     let _ = self.blob_store.delete_blob(hash);
                 }
+                release_deleted(&conn);
                 Ok(count)
             }
             Err(e) => {
@@ -660,45 +755,27 @@ impl Database {
     pub fn get_stats(&self) -> Result<StorageStats> {
         let conn = self.conn.lock();
 
-        let total_clips: usize = conn.query_row(
-            "SELECT COUNT(*) FROM clips WHERE is_deleted = 0",
+        // One pass. Text counts text, links and code; images and PDFs are counted separately.
+        let (total_clips, text_clips, link_clips, image_clips, file_clips, pinned_clips, trash_clips, total_bytes) = conn.query_row(
+            "SELECT COALESCE(SUM(is_deleted = 0), 0),
+                    COALESCE(SUM(is_deleted = 0 AND clip_type NOT IN ('image', 'file')), 0),
+                    COALESCE(SUM(is_deleted = 0 AND clip_type = 'link'), 0),
+                    COALESCE(SUM(is_deleted = 0 AND clip_type = 'image'), 0),
+                    COALESCE(SUM(is_deleted = 0 AND clip_type = 'file'), 0),
+                    COALESCE(SUM(is_deleted = 0 AND is_pinned = 1), 0),
+                    COALESCE(SUM(is_deleted = 1), 0),
+                    COALESCE(SUM(byte_size), 0)
+             FROM clips",
             [],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?)),
         )?;
-
-        let text_clips: usize = conn.query_row(
-            "SELECT COUNT(*) FROM clips WHERE is_deleted = 0 AND clip_type != 'image'",
-            [],
-            |row| row.get(0),
-        )?;
-
-        let image_clips: usize = conn.query_row(
-            "SELECT COUNT(*) FROM clips WHERE is_deleted = 0 AND clip_type = 'image'",
-            [],
-            |row| row.get(0),
-        )?;
-
-        let pinned_clips: usize = conn.query_row(
-            "SELECT COUNT(*) FROM clips WHERE is_deleted = 0 AND is_pinned = 1",
-            [],
-            |row| row.get(0),
-        )?;
-
-        let trash_clips: usize = conn.query_row(
-            "SELECT COUNT(*) FROM clips WHERE is_deleted = 1",
-            [],
-            |row| row.get(0),
-        )?;
-
-        let total_bytes: usize =
-            conn.query_row("SELECT COALESCE(SUM(byte_size), 0) FROM clips", [], |row| {
-                row.get(0)
-            })?;
 
         Ok(StorageStats {
             total_clips,
             text_clips,
+            link_clips,
             image_clips,
+            file_clips,
             pinned_clips,
             trash_clips,
             total_bytes,
@@ -721,7 +798,7 @@ impl Database {
             .optional()?;
         value
             .map(|json| {
-                let preferences: crate::preferences::Preferences = serde_json::from_str(&json)
+                let preferences = crate::preferences::Preferences::from_stored_json(&json)
                     .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
                 preferences.validate().map_err(|e| {
                     rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::other(e)))
@@ -745,11 +822,99 @@ impl Database {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn legacy_preferences_keep_custom_shortcuts_and_paused_capture_when_quick_default_conflicts() {
+        let dir=test_directory();
+        let db=Database::new(dir.join("clips.db"),dir.join("blobs")).unwrap();
+        db.conn.lock().execute("INSERT INTO settings(key,value) VALUES ('preferences',?1)", [r#"{"historyShortcut":"Ctrl+Alt+V","capturePaused":true,"startAtLogin":true}"#]).unwrap();
+        let prefs=db.load_preferences().unwrap();
+        assert!(prefs.capture_paused&&prefs.start_at_login);
+        assert_eq!(prefs.history_shortcut,"Ctrl+Alt+V");
+        assert_ne!(prefs.quick_clipboard_shortcut,prefs.history_shortcut);
+        assert!(!prefs.replace_win_v);
+        drop(db);let _=std::fs::remove_dir_all(dir);
+    }
 
     fn test_directory() -> std::path::PathBuf {
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("target/test-data")
             .join(Uuid::new_v4().to_string())
+    }
+
+    fn file_contains(path: &std::path::Path, needle: &[u8]) -> bool {
+        std::fs::read(path).map(|bytes| bytes.windows(needle.len()).any(|window| window == needle)).unwrap_or(false)
+    }
+
+    #[test]
+    fn deleted_text_leaves_no_bytes_in_the_database_or_its_log() {
+        let dir = test_directory();
+        let db = Database::new(&dir.join("test.db"), &dir.join("blobs")).unwrap();
+        let marker = "synthetic-erase-marker-QX7";
+        let clip = db.insert_text(&format!("{marker} in a note"), ClipType::Text, None, None).unwrap();
+        db.insert_text("a clip that stays", ClipType::Text, None, None).unwrap();
+        db.move_to_trash(&clip.id).unwrap();
+        db.empty_trash().unwrap();
+        for file in ["test.db", "test.db-wal"] {
+            assert!(!file_contains(&dir.join(file), marker.as_bytes()), "{file} still holds deleted text");
+        }
+        let mode: i64 = db.conn.lock().query_row("PRAGMA auto_vacuum", [], |row| row.get(0)).unwrap();
+        assert_eq!(mode, 2, "incremental auto-vacuum");
+        drop(db);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn erase_all_removes_every_clip_and_image_but_keeps_settings() {
+        let dir = test_directory();
+        let db = Database::new(&dir.join("test.db"), &dir.join("blobs")).unwrap();
+        let mut preferences = crate::preferences::Preferences::default();
+        preferences.ignored_apps = vec!["Signal.exe".into()];
+        db.save_preferences(&preferences).unwrap();
+        let marker = "synthetic-erase-all-marker-ZK4";
+        db.insert_text(marker, ClipType::Text, None, None).unwrap();
+        let trashed = db.insert_text("in the trash", ClipType::Text, None, None).unwrap();
+        db.move_to_trash(&trashed.id).unwrap();
+        let mut png = Vec::new();
+        image::RgbaImage::from_pixel(8, 8, image::Rgba([200, 30, 30, 255])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        db.insert_image(&png, None, None).unwrap();
+        let (clips, files) = db.erase_all().unwrap();
+        assert_eq!(clips, 3);
+        assert!(files >= 1);
+        assert_eq!(db.get_stats().unwrap().total_clips + db.get_stats().unwrap().trash_clips, 0);
+        assert_eq!(std::fs::read_dir(dir.join("blobs")).unwrap().count(), 0);
+        for file in ["test.db", "test.db-wal"] {
+            assert!(!file_contains(&dir.join(file), marker.as_bytes()), "{file} still holds erased text");
+        }
+        assert_eq!(db.load_preferences().unwrap().ignored_apps, vec!["Signal.exe".to_string()]);
+        drop(db);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn upgrade_backups_are_shredded_on_the_next_start_that_needs_no_upgrade() {
+        let dir = test_directory();
+        drop(Database::new(&dir.join("clips.db"), &dir.join("blobs")).unwrap());
+        let backup = dir.join("clips.db.before-v9.bak");
+        std::fs::write(&backup, b"synthetic backup").unwrap();
+        drop(Database::new(&dir.join("clips.db"), &dir.join("blobs")).unwrap());
+        assert!(!backup.exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn window_titles_are_stored_only_when_turned_on_and_turning_off_removes_them() {
+        let dir = test_directory();
+        let db = Database::new(&dir.join("test.db"), &dir.join("blobs")).unwrap();
+        let hidden = db.insert_text("first", ClipType::Text, Some("notepad.exe"), Some("Salary review.txt")).unwrap();
+        assert_eq!(hidden.source_title, None);
+        assert_eq!(hidden.source_app.as_deref(), Some("notepad.exe"));
+        db.set_save_window_titles(true).unwrap();
+        let kept = db.insert_text("second", ClipType::Text, Some("notepad.exe"), Some("Notes.txt")).unwrap();
+        assert_eq!(kept.source_title.as_deref(), Some("Notes.txt"));
+        assert_eq!(db.set_save_window_titles(false).unwrap(), 1);
+        assert_eq!(db.get_clip(&kept.id).unwrap().unwrap().source_title, None);
+        drop(db);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -1041,6 +1206,86 @@ mod tests {
 
         drop(db);
         std::fs::remove_dir_all(temp_dir).unwrap();
+    }
+
+    #[test]
+    fn search_is_literal_unicode_case_insensitive_and_follows_edits_and_deletes() {
+        let root = test_directory();
+        let db = Database::new(&root.join("test.db"), &root.join("blobs")).unwrap();
+        db.set_save_window_titles(true).unwrap(); // titles are searched when they are kept
+        let ecole = db.insert_text("Rendez-vous à l'ÉCOLE demain", ClipType::Text, Some("Notes".into()), Some("Plan".into())).unwrap();
+        let quote = db.insert_text(r#"say "hi" (100%_done)"#, ClipType::Text, None, None).unwrap();
+        let search = |q: &str| db.query_clips(&ClipFilter { search: Some(q.into()), ..Default::default() }).unwrap()
+            .into_iter().map(|clip| clip.id).collect::<Vec<_>>();
+        assert_eq!(search("école"), vec![ecole.id.clone()], "Unicode case folding");
+        assert_eq!(search("ndez-v"), vec![ecole.id.clone()], "mid-word substring with punctuation");
+        assert_eq!(search("plan"), vec![ecole.id.clone()], "source title");
+        assert_eq!(search(r#""hi""#), vec![quote.id.clone()], "quotes are literal");
+        assert_eq!(search("%_d"), vec![quote.id.clone()], "LIKE wildcards are literal");
+        assert_eq!(search("hi"), vec![quote.id.clone()], "short queries still scan");
+        db.delete_permanently(&quote.id).unwrap();
+        assert!(search(r#""hi""#).is_empty(), "deleted clips leave the index");
+        let next = db.insert_text("another école note", ClipType::Text, None, None).unwrap();
+        let mut found = search("ÉCOLE");
+        found.sort();
+        let mut expected = vec![ecole.id, next.id];
+        expected.sort();
+        assert_eq!(found, expected);
+        drop(db);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn stats_count_pdfs_separately_from_text() {
+        let root = test_directory();
+        let db = Database::new(&root.join("test.db"), &root.join("blobs")).unwrap();
+        db.insert_text("plain words", ClipType::Text, None, None).unwrap();
+        db.insert_text("https://example.com", ClipType::Link, None, None).unwrap();
+        db.insert_pdf(b"%PDF-1.4\nsynthetic\n%%EOF\n", None, None, None).unwrap();
+        let stats = db.get_stats().unwrap();
+        assert_eq!((stats.total_clips, stats.text_clips, stats.image_clips, stats.file_clips), (3, 2, 0, 1));
+        drop(db);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn library_views_count_and_list_the_same_clips() {
+        let root = test_directory();
+        let db = Database::new(&root.join("test.db"), &root.join("blobs")).unwrap();
+        db.insert_text("plain words", ClipType::Text, None, None).unwrap();
+        let code = db.insert_text("let x = 1;", ClipType::Code, None, None).unwrap();
+        db.insert_text("https://example.com", ClipType::Link, None, None).unwrap();
+        let gone = db.insert_text("old words", ClipType::Text, None, None).unwrap();
+        db.toggle_pin(&code.id).unwrap();
+        db.move_to_trash(&gone.id).unwrap();
+        let filter = |kind: Option<&str>, search: Option<&str>, pinned: bool, trash: bool| ClipFilter {
+            clip_type: kind.map(str::to_string),
+            search: search.map(str::to_string),
+            pinned_only: Some(pinned),
+            trash_only: Some(trash),
+            ..Default::default()
+        };
+        for (f, expected) in [
+            (filter(None, None, false, false), 3),
+            (filter(Some("words"), None, false, false), 2),
+            (filter(Some("link"), None, false, false), 1),
+            (filter(None, None, true, false), 1),
+            (filter(None, None, false, true), 1),
+            (filter(Some("words"), Some("words"), false, false), 1),
+        ] {
+            assert_eq!(db.count_clips(&f).unwrap(), expected, "{f:?}");
+            assert_eq!(db.query_clips(&f).unwrap().len(), expected, "{f:?}");
+        }
+        let text_view = db.query_clips(&filter(Some("words"), None, false, false)).unwrap();
+        assert!(text_view.iter().all(|clip| matches!(clip.clip_type, ClipType::Text | ClipType::Code)));
+        assert!(db.count_clips(&filter(Some("everything"), None, false, false)).is_err());
+        let stats = db.get_stats().unwrap();
+        assert_eq!((stats.text_clips, stats.link_clips), (3, 1));
+        // "Move all that match to Trash" in the Text view takes text and code, not links.
+        let batch = db.prepare_batch(Some(filter(Some("words"), None, false, false)), vec![], true).unwrap();
+        assert_eq!(batch.count, 2);
+        drop(db);
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Long page fixture</title>
+<style>
+  /* Synthetic page. Each band has one flat colour so the runner can check rows by pixel. */
+  html,body{margin:0;font:16px/1.4 system-ui,sans-serif}
+  header{position:fixed;top:0;left:0;right:0;height:60px;background:#cc0000;color:#fff;z-index:5}
+  .hero{height:100vh;background:#0040ff}
+  .band{height:500px}
+  .reveal{opacity:0;transform:translateY(40px);transition:opacity 1.2s ease,transform 1.2s ease}
+  .reveal.in{opacity:1;transform:none}
+  .lazy{display:block;width:300px;height:200px;margin:0 auto}
+  .spin{width:40px;height:40px;background:#000;animation:spin 1s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .chat{position:fixed;right:16px;bottom:16px;width:48px;height:48px;border-radius:50%;background:#ff00ff}
+  footer{height:200px;background:#00aa00}
+</style></head>
+<body>
+<header>Fixture header</header>
+<div class="hero" data-check="hero"></div>
+<div class="band reveal" style="background:#ffaa00"></div>
+<div class="band reveal" style="background:#00cccc"></div>
+<div class="band" style="background:#ffffff"><img class="lazy" alt="" data-src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='200'%3E%3Crect width='300' height='200' fill='%23663399'/%3E%3C/svg%3E" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="></div>
+<div class="band reveal" style="background:#888888"><div class="spin"></div></div>
+<div class="band" style="background:#ffaa00"></div>
+<div class="band" style="background:#00cccc"></div>
+<footer></footer>
+<span class="chat"></span>
+<script>
+  // Every viewport height the page had: the browser's debugging bar can change it during a capture.
+  window.__vh = [innerHeight]; addEventListener('resize', () => __vh.push(innerHeight));
+  // Reveal on scroll, the way marketing sites do it.
+  const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) e.target.classList.add('in'); }), {threshold: 0.1});
+  document.querySelectorAll('.reveal').forEach(el => io.observe(el));
+  // A JavaScript lazy loader that swaps data-src when the image comes near the viewport.
+  const lazy = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.src = e.target.dataset.src; lazy.unobserve(e.target); } }));
+  document.querySelectorAll('img[data-src]').forEach(el => lazy.observe(el));
+</script>
+</body></html>

@@ -93,7 +93,8 @@ test('clipboard payload is bound to the completed result and excludes partial ou
   const result=await request('finish');
   const payload=await request('clipboard-payload',{resultId:result.resultId});
   assert.equal(payload.success,true);
-  assert.equal(atob(payload.base64),'PNG encoded data');
+  // A single full-viewport frame is delivered as captured, without a second PNG encode.
+  assert.equal(atob(payload.base64),'viewport PNG');
   await request('start',metrics);
   await request('append',{y:0,dataUrl:'data:image/png;base64,AA=='});
   const partial=await request('finish',{partial:true});
@@ -109,5 +110,19 @@ test('PDF completion retains PNG and PDF and copies them in one clipboard item',
   assert.equal(pdf.type,'application/x-snipynest-capture-pdf');assert.match(await pdf.text(),/^%PDF-1.4/);
   const preview=await request('result-preview');assert.ok(preview.pdfUrl);
   const payload=await request('clipboard-payload',{resultId:result.resultId});
-  assert.equal(atob(payload.base64),'PNG encoded data');assert.match(atob(payload.pdfBase64),/^%PDF-1.4/);
+  assert.equal(atob(payload.base64),'viewport PNG');assert.match(atob(payload.pdfBase64),/^%PDF-1.4/);
+});
+
+test('stitched pages are encoded once from the canvas; single frames skip encoding',async()=>{
+  failClipboard=false;
+  await request('start',metrics);
+  for (const y of [0,800,1100]) await request('append',{y,dataUrl:'data:image/png;base64,AA=='});
+  const stitched=await request('finish');
+  assert.equal(stitched.success,true,stitched.error);
+  assert.equal(await lastClipboardItem.data['image/png'].text(),'PNG encoded data');
+  await request('start',{...metrics,totalHeight:800});
+  await request('append',{y:0,dataUrl:'data:image/png;base64,AA=='});
+  await request('finish');
+  assert.equal(await lastClipboardItem.data['image/png'].text(),'viewport PNG');
+  assert.equal(lastClipboardItem.data['image/png'].type,'image/png');
 });

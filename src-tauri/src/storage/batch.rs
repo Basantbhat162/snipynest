@@ -23,7 +23,7 @@ impl Database {
         let token = uuid::Uuid::new_v4().to_string();
         if let Some(filter) = filter {
             let kind = filter.clip_type.as_deref().filter(|v| *v != "all");
-            if kind.is_some_and(|v| !matches!(v, "text" | "image" | "code" | "link" | "file")) {
+            if kind.is_some_and(|v| v == "capture" || !super::db::valid_kind(v)) {
                 return Err(rusqlite::Error::InvalidQuery);
             }
             let search = filter
@@ -31,14 +31,15 @@ impl Database {
                 .as_deref()
                 .map(str::trim)
                 .filter(|v| !v.is_empty());
+            // The same search condition as the history list, so "all matching" is what was shown.
             tx.execute(
-                "INSERT INTO clip_batches(token,clip_id,revision)
+                &format!("INSERT INTO clip_batches(token,clip_id,revision)
                 SELECT ?1,id,created_at FROM clips WHERE is_deleted=0
-                AND (?2 IS NULL OR clip_type=?2) AND (?3=0 OR is_pinned=1)
+                AND {kind} AND (?3=0 OR is_pinned=1)
                 AND (?4=1 OR is_pinned=0)
-                AND (?5 IS NULL OR instr(lower(COALESCE(text_content,'')),lower(?5))>0
-                  OR instr(lower(COALESCE(source_app,'')),lower(?5))>0
-                  OR instr(lower(COALESCE(source_title,'')),lower(?5))>0)",
+                AND (?5 IS NULL OR {search})",
+                    kind = super::db::kind_condition(2),
+                    search = super::db::search_condition(5, &["text_content", "source_app", "source_title"])),
                 params![
                     token,
                     kind,

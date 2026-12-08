@@ -16,7 +16,10 @@ impl Drop for InstanceGuard {
 }
 
 pub fn acquire_instance(background: bool) -> Result<Option<InstanceGuard>, String> {
-    let name: Vec<u16> = "Local\\com.omnicopy.app\0".encode_utf16().collect();
+    // A debug build with its own data folder may run beside the installed app.
+    let separate = cfg!(debug_assertions) && std::env::var_os("OMNICOPY_DATA_DIR").is_some();
+    let lock = if separate { "Local\\com.omnicopy.app.dev\0" } else { "Local\\com.omnicopy.app\0" };
+    let name: Vec<u16> = lock.encode_utf16().collect();
     unsafe {
         let mutex = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
         if mutex.is_null() {

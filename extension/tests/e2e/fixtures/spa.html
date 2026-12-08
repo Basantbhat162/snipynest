@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Client route fixture</title>
+<style>html,body{margin:0}.band{height:900px}</style></head>
+<body>
+<div class="band" style="background:#0040ff"></div>
+<div class="band" style="background:#ffaa00"></div>
+<div class="band" style="background:#00cccc"></div>
+<div class="band" style="background:#888888"></div>
+<script>
+  // Like a Next.js client navigation: the address changes while the page is being captured.
+  addEventListener('scroll', () => { if (scrollY > 1000 && location.pathname.endsWith('spa.html')) history.pushState({}, '', 'spa-next.html'); });
+</script>
+</body></html>

@@ -117,7 +117,7 @@ test('clipboard denial opens one automatic delivery window only while the captur
   } finally {chrome.windows.create=create;focused=true;chrome.runtime.sendMessage=send;chrome.runtime.getContexts=contexts;offscreenOpen=false;}
 });
 
-test('capture allows animation to render and preserves large pinned scenes', async () => {
+test('capture keeps its base style free of animation pauses and preserves large pinned scenes', async () => {
   const query = document.querySelectorAll, capture = chrome.tabs.captureVisibleTab;
   const scene = pageNode('fixed');
   scene.getBoundingClientRect=()=>({width:1000,height:700,top:0,bottom:700});
@@ -125,12 +125,19 @@ test('capture allows animation to render and preserves large pinned scenes', asy
   chrome.tabs.captureVisibleTab=async()=>{
     assert.equal(scene.style.getPropertyValue('visibility'),'visible');
     assert.doesNotMatch(window.__omnicopyCapture.style.textContent,/animation-play-state:paused/);
+    freezeSeen.push(Boolean(window.__omnicopyCapture.freeze));
     return 'data:image/png;base64,frame';
   };
+  const freezeSeen = [];
   try {
     const result = await request('capture-full-page',{slow:true});
     assert.equal(result.success,true,result.error);
     assert.equal(metrics.settleMs,1400);
+    // Pause animations is on by default, as its own removable style; it can be turned off.
+    assert.ok(freezeSeen.every(Boolean));
+    freezeSeen.length = 0;
+    assert.equal((await request('capture-full-page',{freeze:false})).success,true);
+    assert.ok(freezeSeen.length && !freezeSeen.some(Boolean));
   } finally {document.querySelectorAll=query;chrome.tabs.captureVisibleTab=capture;}
 });
 
@@ -342,14 +349,167 @@ test('page preparation errors survive Chrome injection serialization and restore
     try {const value=await func(...args);return [{result:value===undefined?null:JSON.parse(JSON.stringify(value))}];}
     catch {return [{result:null}];}
   };
+  const originalCreate=document.createElement;
+  document.createElement=()=>({style:{},remove(){styles.delete(this);}});
+  document.documentElement.append=node=>styles.set(node,true);
+  // A chosen panel that is entirely below the window cannot be captured: the page says why.
+  const hidden={...panel(),getBoundingClientRect:()=>({left:50,top:5000,width:900,height:700})};
+  document.addEventListener=(kind,handler)=>{if(kind==='click')queueMicrotask(()=>handler({target:hidden,preventDefault(){},stopPropagation(){}}));};
+  document.removeEventListener=()=>{};
   try {
-    const result=await request('capture-full-page');
+    const result=await request('capture-full-page',{mode:'region'});
     assert.equal(result.success,false);
-    assert.match(result.error,/several scrolling panels/);
+    assert.match(result.error,/Scroll the panel into view/);
     assert.doesNotMatch(result.error,/Cannot read properties/);
     assert.equal(window.__omnicopyCapture,undefined);
     assert.equal(styles.size,0);
-  } finally {chrome.scripting.executeScript=execute;document.querySelectorAll=query;globalThis.getComputedStyle=computed;}
+  } finally {chrome.scripting.executeScript=execute;document.querySelectorAll=query;globalThis.getComputedStyle=computed;document.createElement=originalCreate;}
+});
+
+test('several scrolling panels no longer stop the capture: the largest one is captured', async () => {
+  const query = document.querySelectorAll, computed = globalThis.getComputedStyle;
+  const rootHeight = document.documentElement.scrollHeight, bodyHeight = document.body.scrollHeight;
+  const panel = (width, height) => { let top = 0; return {clientWidth:width,clientHeight:height,scrollHeight:height*2,clientLeft:0,clientTop:0,
+    getBoundingClientRect:()=>({left:0,top:50,width,height}),get scrollTop(){return top;},set scrollTop(value){top=Math.min(value,height);}}; };
+  const small = panel(420, 700), large = panel(560, 700);
+  document.documentElement.scrollHeight=document.body.scrollHeight=800;
+  document.querySelectorAll=()=>[small, large];
+  globalThis.getComputedStyle=node=>node===small||node===large?{overflowY:'auto',visibility:'visible',display:'block'}:computed(node);
+  try {
+    const result=await request('capture-full-page');
+    assert.equal(result.success,true,result.error);
+    assert.equal(metrics.region.width,560);
+    assert.equal(metrics.totalHeight,1400);
+  } finally {document.querySelectorAll=query;globalThis.getComputedStyle=computed;document.documentElement.scrollHeight=rootHeight;document.body.scrollHeight=bodyHeight;}
+});
+
+test('a panel that runs past the window is trimmed to what shows instead of refused', async () => {
+  const query = document.querySelectorAll, computed = globalThis.getComputedStyle;
+  const rootHeight = document.documentElement.scrollHeight, bodyHeight = document.body.scrollHeight;
+  let top = 0;
+  // A 100vh panel under a 64 px header: its last 64 px are below the window.
+  const panel = {clientWidth:1000,clientHeight:800,scrollHeight:2400,clientLeft:0,clientTop:0,
+    getBoundingClientRect:()=>({left:0,top:64,width:1000,height:800}),get scrollTop(){return top;},set scrollTop(value){top=Math.min(value,1600);}};
+  document.documentElement.scrollHeight=document.body.scrollHeight=800;
+  document.querySelectorAll=()=>[panel];
+  globalThis.getComputedStyle=node=>node===panel?{overflowY:'auto',visibility:'visible',display:'block'}:computed(node);
+  try {
+    const result=await request('capture-full-page');
+    assert.equal(result.success,true,result.error);
+    assert.deepEqual(metrics.region,{x:0,y:64,width:1000,height:736,windowWidth:1000,windowHeight:800});
+    assert.equal(metrics.totalHeight,2336);
+    assert.match(result.notice,/trimmed/);
+    assert.deepEqual(frames,[0,736,1472,1600]);
+    assert.equal(top,0);
+  } finally {document.querySelectorAll=query;globalThis.getComputedStyle=computed;document.documentElement.scrollHeight=rootHeight;document.body.scrollHeight=bodyHeight;}
+});
+
+test('a client-side route change during capture stops instead of stitching two pages', async () => {
+  const original = window.scrollTo;
+  window.scrollTo = function(position) { original.call(this, position); if (this.scrollY >= 800) currentUrl = 'https://example.test/other'; };
+  try {
+    const result = await request('capture-full-page');
+    assert.equal(result.success, false);
+    assert.match(result.error, /page changed/);
+    assert.equal(window.__omnicopyCapture, undefined);
+  } finally { window.scrollTo = original; currentUrl = 'https://example.test/page'; }
+});
+
+test('In 3 seconds counts down, then captures the visible area; Cancel stops the countdown', async () => {
+  const statuses = [], send = chrome.runtime.sendMessage;
+  chrome.runtime.sendMessage = async message => { if (message.target === 'popup') statuses.push(message.status); return send(message); };
+  const timeout = globalThis.setTimeout;
+  // Run the countdown fast: the one-second steps are not what this test checks.
+  globalThis.setTimeout = (fn, ms, ...rest) => timeout(fn, ms === 1000 ? 1 : ms, ...rest);
+  try {
+    const result = await request('capture-full-page', {mode:'visible', delay:3});
+    assert.equal(result.success, true, result.error);
+    assert.deepEqual(statuses.filter(s => s.phase === 'waiting').map(s => s.seconds), [3, 2, 1]);
+    assert.deepEqual(frames, [0]);
+    globalThis.setTimeout = timeout;
+    const pending = request('capture-full-page', {mode:'visible', delay:3});
+    await new Promise(resolve => timeout(resolve, 20));
+    await request('cancel-capture');
+    const cancelled = await pending;
+    assert.equal(cancelled.success, false);
+    assert.match(cancelled.error, /cancelled/);
+  } finally { chrome.runtime.sendMessage = send; globalThis.setTimeout = timeout; }
+});
+
+test('Area captures the dragged box from one frame and removes the selection layer', async () => {
+  const originalCreate = document.createElement, appended = new Set();
+  let layer;
+  document.createElement = () => { const node = {style:{},listeners:{},addEventListener(type,fn){this.listeners[type]=fn;},remove(){appended.delete(this);styles.delete(this);}}; layer ??= node; return node; };
+  document.documentElement.append = (...nodes) => nodes.forEach(node => appended.add(node));
+  document.addEventListener = () => {}; document.removeEventListener = () => {};
+  const frame = globalThis.requestAnimationFrame;
+  try {
+    layer = undefined;
+    const pending = request('capture-full-page', {mode:'area'});
+    await new Promise(resolve => setTimeout(resolve, 20));
+    const picker = [...appended].find(node => node.listeners.pointerdown);
+    picker.listeners.pointerdown({button:0,clientX:300,clientY:100,preventDefault(){}});
+    picker.listeners.pointerup({clientX:100,clientY:400});
+    const result = await pending;
+    assert.equal(result.success, true, result.error);
+    assert.deepEqual(metrics.region, {x:100,y:100,width:200,height:300,windowWidth:1000,windowHeight:800});
+    assert.equal(metrics.totalHeight, 300);
+    assert.deepEqual(frames, [0]);
+    assert.equal([...appended].length, 0);
+    assert.equal(window.scrollY, 300);
+  } finally { document.createElement = originalCreate; globalThis.requestAnimationFrame = frame; }
+});
+
+test('one-go render uses the debugging protocol in tiles and never scrolls the page', async () => {
+  const commands = [], capture = chrome.tabs.captureVisibleTab;
+  chrome.permissions = { contains: async ({permissions}) => permissions.includes('debugger') };
+  chrome.debugger = {
+    attach: async target => { commands.push(['attach', target.tabId]); },
+    detach: async target => { commands.push(['detach', target.tabId]); },
+    sendCommand: async (target, method, params) => { commands.push([method, params.clip]); return {data:'cmVuZGVy'}; },
+  };
+  chrome.tabs.captureVisibleTab = async () => { throw new Error('The render engine must not use visible-frame capture'); };
+  try {
+    const result = await request('capture-full-page');
+    assert.equal(result.success, true, result.error);
+    assert.equal(result.engine, 'render');
+    assert.equal(metrics.engine, 'render');
+    assert.equal(metrics.viewportHeight, 1900);
+    assert.deepEqual(commands, [['attach',7],['Page.captureScreenshot',{x:0,y:0,width:1000,height:1900,scale:1}],['detach',7]]);
+    assert.equal(window.scrollY, 300);
+    assert.equal(window.__omnicopyCapture, undefined);
+    assert.equal(styles.size, 0);
+  } finally { delete chrome.permissions; delete chrome.debugger; chrome.tabs.captureVisibleTab = capture; }
+});
+
+test('a failed render falls back to scroll and stitch without showing its error', async () => {
+  const statuses = [], send = chrome.runtime.sendMessage;
+  chrome.runtime.sendMessage = async message => { if (message.target === 'popup') statuses.push(message.status); return send(message); };
+  chrome.permissions = { contains: async () => true };
+  let detached = 0;
+  chrome.debugger = { attach: async () => {}, detach: async () => { detached++; }, sendCommand: async () => { throw new Error('Target closed'); } };
+  try {
+    const result = await request('capture-full-page');
+    assert.equal(result.success, true, result.error);
+    assert.equal(result.engine, undefined);
+    assert.deepEqual(frames, [0, 800, 1100]);
+    assert.equal(detached, 1);
+    assert.equal(statuses.some(s => s.phase === 'error'), false);
+  } finally { chrome.runtime.sendMessage = send; delete chrome.permissions; delete chrome.debugger; }
+});
+
+test('choosing the slower way keeps captures on scroll and stitch even with the permission', async () => {
+  const storage = chrome.storage;
+  let attached = 0;
+  chrome.storage = { local: { get: async key => key === 'captureEngine' ? {captureEngine:'scroll'} : {}, set: async () => {} } };
+  chrome.permissions = { contains: async () => true };
+  chrome.debugger = { attach: async () => { attached++; }, detach: async () => {}, sendCommand: async () => ({data:''}) };
+  try {
+    const result = await request('capture-full-page');
+    assert.equal(result.success, true, result.error);
+    assert.equal(attached, 0);
+    assert.deepEqual(frames, [0, 800, 1100]);
+  } finally { chrome.storage = storage; delete chrome.permissions; delete chrome.debugger; }
 });
 
 
@@ -369,4 +529,20 @@ test('inner-panel capture includes its pinned header once and restores its visib
  chrome.tabs.captureVisibleTab=async()=>{assert.equal(header.style.getPropertyValue('visibility'),captures===0?'visible':'hidden');captures++;return 'data:image/png;base64,frame';};
  try{const result=await request('capture-full-page');assert.equal(result.success,true,result.error);assert.equal(captures,3);assert.equal(top,75);assert.equal(header.style.getPropertyValue('visibility'),'visible');assert.equal(header.style.getPropertyPriority('visibility'),'important');assert.equal(styles.size,0);}
  finally{document.querySelectorAll=query;globalThis.getComputedStyle=computed;chrome.tabs.captureVisibleTab=capture;document.documentElement.scrollHeight=rootHeight;document.body.scrollHeight=bodyHeight;}
+});
+
+test('extension stores and pages the browser protects explain why they cannot be captured', async () => {
+  const previous = currentUrl;
+  const execute = chrome.scripting.executeScript;
+  try {
+    currentUrl = 'https://chromewebstore.google.com/detail/example';
+    assert.match((await request('capture-full-page')).error, /does not let extensions capture this page/);
+    currentUrl = 'https://example.test/report.pdf';
+    chrome.scripting.executeScript = async () => { throw new Error('Cannot access contents of url "chrome-extension://viewer/index.html". Extension manifest must request permission to access this host.'); };
+    assert.match((await request('capture-full-page')).error, /does not let extensions capture this page/);
+    // A missing site permission on a normal page is not reported as a protected page.
+    currentUrl = 'https://example.test/page';
+    chrome.scripting.executeScript = async () => { throw new Error('Cannot access contents of the page. Extension manifest must request permission to access the respective host.'); };
+    assert.match((await request('capture-full-page')).error, /must request permission/);
+  } finally { currentUrl = previous; chrome.scripting.executeScript = execute; }
 });

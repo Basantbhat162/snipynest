@@ -14,9 +14,13 @@ function enqueue<T>(operation: () => Promise<T>): Promise<T> {
   return result;
 }
 export function saveDraft(draft: Draft) {
-  const serialized = JSON.stringify(draft);
-  if(serialized.length*2>64*1024*1024) return Promise.reject(new Error("Draft exceeds 64 MB. Save the image to history before closing."));
-  const snapshot: Draft = JSON.parse(serialized);
+  // Copy everything except the encoded image, which is an immutable string and may be large,
+  // so later edits cannot change what is saved and the image is not copied twice.
+  const baseline = (draft.document as { baseline?: string }).baseline;
+  const rest = JSON.stringify({ ...draft, document: { ...draft.document, baseline: "" } });
+  if ((rest.length + (baseline?.length ?? 0)) * 2 > 64*1024*1024) return Promise.reject(new Error("Draft exceeds 64 MB. Save the image to history before closing."));
+  const snapshot: Draft = JSON.parse(rest);
+  if (baseline !== undefined) snapshot.document.baseline = baseline;
   return enqueue(async () => {
     const previous = await transaction<Draft | undefined>(false,s=>s.get("current"));
     if (previous && previous.clip.id !== snapshot.clip.id) throw new Error("Another image has an unfinished draft. Resume and save or discard it first.");

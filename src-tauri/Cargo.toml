@@ -1,6 +1,6 @@
 [package]
 name = "omnicopy"
-version = "1.6.5"
+version = "2.0.0"
 description = "Next-Generation Windows Clipboard Workspace & Screen Studio"
 authors = ["SnipyNest contributors"]
 edition = "2021"
@@ -34,13 +34,16 @@ windows-sys = { version = "0.59", features = [
     "Win32_System_DataExchange",
     "Win32_UI_WindowsAndMessaging",
     "Win32_Graphics_Gdi",
+    "Win32_Graphics_Dwm",
     "Win32_System_Memory",
     "Win32_System_LibraryLoader",
     "Win32_System_Threading",
     "Win32_System_Registry",
     "Win32_Security",
     "Win32_UI_HiDpi",
+    "Win32_UI_Controls_Dialogs",
     "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
 ] }
 
 [profile.release]
@@ -49,3 +52,16 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+# Image decode/encode and compression dominate snip, drag and thumbnail timings.
+# Optimise them in dev builds too, so `tauri dev` does not exaggerate those costs.
+[profile.dev.package.image]
+opt-level = 3
+[profile.dev.package.png]
+opt-level = 3
+[profile.dev.package.fdeflate]
+opt-level = 3
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+[profile.dev.package.zune-jpeg]
+opt-level = 3

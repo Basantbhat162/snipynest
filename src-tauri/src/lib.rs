@@ -5,9 +5,18 @@ pub mod drag_drop;
 pub mod keyboard;
 pub mod image_pdf;
 pub mod lifecycle;
+pub mod media;
 pub mod preferences;
+pub mod privacy;
+pub mod quick_keys;
+pub mod win_v;
+pub mod quick_clipboard;
+pub mod paste;
+pub mod perf;
 pub mod region_capture;
+pub mod save_as;
 pub mod screen_capture;
+pub mod snip_freeze;
 pub mod sound;
 pub mod storage;
 pub mod window;
@@ -25,7 +34,6 @@ use tauri::{
 };
 
 use clipboard::ClipboardListener;
-use commands::reposition_sidebar_to_active_display;
 use drag_drop::DragDropStager;
 use storage::{ClipType, Database};
 
@@ -36,7 +44,6 @@ pub struct AppState {
     pub image_arrivals: Arc<parking_lot::Mutex<clipboard::arrival::ImageArrivals>>,
     pub db: Arc<Database>,
     pub stager: Arc<DragDropStager>,
-    pub is_pinned: Arc<AtomicBool>,
     pub interaction_active: Arc<AtomicBool>,
     pub native_drag_active: Arc<AtomicBool>,
     pub window_move_active: Arc<AtomicBool>,
@@ -44,6 +51,7 @@ pub struct AppState {
     pub preferences: Arc<RwLock<preferences::Preferences>>,
     pub _listener: Arc<RwLock<Option<ClipboardListener>>>,
     pub single_keys: keyboard::Service,
+    pub quick_keys: quick_keys::Service,
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -76,8 +84,14 @@ pub fn run() {
     let db_path = data_dir.join("clips.db");
     let blob_dir = data_dir.join("blobs");
 
-    let db =
-        Arc::new(Database::new(&db_path, &blob_dir).expect("Failed to initialize SQLite database"));
+    let db = match Database::new(&db_path, &blob_dir) {
+        Ok(db) => Arc::new(db),
+        Err(error) => fatal_startup_error(&format!(
+            "SnipyNest could not open its clipboard history.
+
+{error}"
+        )),
+    };
     let mut preferences = match db.load_preferences() {
         Ok(preferences) => {
             let _ = db.prune_old_trash(i64::from(preferences.trash_retention_days));
@@ -94,13 +108,15 @@ pub fn run() {
         preferences.single_key_enabled = false;
     }
     let capture_paused = Arc::new(AtomicBool::new(preferences.capture_paused));
+    let shared_preferences = Arc::new(RwLock::new(preferences.clone()));
+    let preferences_for_worker = shared_preferences.clone();
+    if let Err(error) = db.set_save_window_titles(preferences.save_window_titles) {
+        eprintln!("Stored window titles could not be removed: {error}");
+    }
     let stager = Arc::new(DragDropStager::new(data_dir.join("drops")));
-    stager.cleanup_old_sessions();
-    let is_pinned = Arc::new(AtomicBool::new(false));
+    stager.cleanup_old_sessions(std::time::Duration::ZERO);
     let interaction_active = Arc::new(AtomicBool::new(false));
     let native_drag_active = Arc::new(AtomicBool::new(false));
-    let busy_on_blur = interaction_active.clone();
-    let drag_on_blur = native_drag_active.clone();
     let listener_holder = Arc::new(RwLock::new(None));
 
     let image_arrivals = Arc::new(parking_lot::Mutex::new(
@@ -135,6 +151,29 @@ pub fn run() {
             let weight = item.pdf.as_ref().map_or(0, |pdf| pdf.len())
                 + item.text.as_ref().map_or(0, |text| text.len())
                 + item.image_png.as_ref().map_or(0, |image| image.len());
+            // Privacy comes before any write: a skipped copy never reaches the database.
+            let skipped = {
+                let preferences = preferences_for_worker.read();
+                privacy::check(
+                    &privacy::Copy { app: item.source_app.as_deref(), title: item.source_title.as_deref(), text: item.text.as_deref() },
+                    &privacy::Rules {
+                        ignored_apps: &preferences.ignored_apps,
+                        ignored_title_words: &preferences.ignored_title_words,
+                        secret_allowed_apps: &preferences.secret_allowed_apps,
+                    },
+                )
+            };
+            if let Some(skip) = skipped {
+                drop(item);
+                bytes_for_worker.fetch_sub(weight, Ordering::Relaxed);
+                if let Some(app) = app_handle_for_listener.read().as_ref() {
+                    let _ = app.emit("clip-skipped", serde_json::json!({ "reason": skip.reason() }));
+                    if skip == privacy::Skip::Once {
+                        let _ = app.emit("ignore-next-copy", false);
+                    }
+                }
+                continue;
+            }
             let inserted = if let Some(pdf) = item.pdf {
                 db_for_listener.insert_pdf(
                     &pdf,
@@ -143,20 +182,7 @@ pub fn run() {
                     item.source_title.as_deref(),
                 )
             } else if let Some(text) = item.text {
-                let candidate = text.trim();
-                let clip_type = if (candidate.starts_with("http://")
-                    || candidate.starts_with("https://"))
-                    && !candidate.chars().any(char::is_whitespace)
-                {
-                    ClipType::Link
-                } else if text.contains('{') && text.contains('}')
-                    || text.contains("fn ")
-                    || text.contains("const ")
-                {
-                    ClipType::Code
-                } else {
-                    ClipType::Text
-                };
+                let clip_type = crate::clipboard::classify::classify_text(&text);
 
                 db_for_listener.insert_text(
                     &text,
@@ -189,7 +215,7 @@ pub fn run() {
                             let app2 = app.clone();
                             let arrival = clip.clone();
                             let _ = app.run_on_main_thread(move || {
-                                window::image_arrived(&app2, &arrival, monitor)
+                                window::image_arrived(&app2, &arrival, monitor, true)
                             });
                         }
                         let _ = app.emit("new-clip", clip);
@@ -295,7 +321,25 @@ pub fn run() {
         eprintln!("Single-key mode is disarmed: {error}");
     }
 
+    let app_for_quick = app_handle_holder.clone();
+    let quick_keys = quick_keys::Service::start(move || {
+        if let Some(app) = app_for_quick.read().as_ref() {
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                if let Err(message) = quick_clipboard::toggle(&handle) { let _ = handle.emit("capture-error", serde_json::json!({"message":message})); }
+            });
+        }
+    }).expect("Quick Clipboard keyboard service unavailable");
+    if let Err(error) = quick_keys.apply(&preferences.quick_clipboard_shortcut, preferences.replace_win_v) {
+        preferences.replace_win_v = false;
+        // Keep a usable fallback if Win+V is reserved. Never change a user's history shortcut.
+        let _ = quick_keys.apply(&preferences.quick_clipboard_shortcut, false);
+        *quick_keys.error.lock()=Some(error.clone());
+        eprintln!("Quick Clipboard shortcut: {error}");
+    }
+    let media_db = db.clone();
     let state = AppState {
+        quick_keys,
         single_keys,
         data_dir,
         editor_expanded: Arc::new(AtomicBool::new(false)),
@@ -303,35 +347,42 @@ pub fn run() {
         image_arrivals,
         db,
         stager,
-        is_pinned: is_pinned.clone(),
         interaction_active,
         native_drag_active,
         window_move_active: Arc::new(AtomicBool::new(false)),
         capture_paused,
-        preferences: Arc::new(RwLock::new(preferences)),
+        preferences: {
+            // Start-up may have turned keys off above; the worker shares the same settings.
+            *shared_preferences.write() = preferences;
+            shared_preferences
+        },
         _listener: listener_holder,
     };
 
-    tauri::Builder::default()
+    media::register(tauri::Builder::default(), media_db)
         .plugin(tauri_plugin_opener::init())
         .manage(state)
         .manage(region_capture::RegionState::default())
+        .manage(quick_clipboard::State::default())
         .setup(move |app| {
             let app_handle = app.handle().clone();
             if let Err(message) = browser_bridge::start() {
                 let _ = app_handle.emit("capture-error", serde_json::json!({"message":message}));
             }
             window::pad_timer::initialize(app_handle.clone());
+            window::follow_pointer(app_handle.clone());
             if app.state::<AppState>().preferences.read().start_at_login {
                 let _ = preferences::set_start_at_login(true);
             }
             *app_handle_holder.write() = Some(app_handle.clone());
 
             // Create System Tray Menu
-            let toggle_item = MenuItem::with_id(app, "toggle", "Show history", true, None::<&str>)?;
+            let toggle_item = MenuItem::with_id(app, "toggle", "Open Library", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit SnipyNest", true, None::<&str>)?;
             let snip_item = MenuItem::with_id(app, "snip", "Screen snip", true, None::<&str>)?;
+            let quick_item = MenuItem::with_id(app, "quick", "Quick Clipboard", true, None::<&str>)?;
             let pad_item = MenuItem::with_id(app, "pad", "Show Capture Pad", true, None::<&str>)?;
+            let ignore_item = MenuItem::with_id(app, "ignore-next", "Ignore next copy", true, None::<&str>)?;
             let reset_item =
                 MenuItem::with_id(app, "reset-pad", "Reset Pad position", true, None::<&str>)?;
             let disarm_item = MenuItem::with_id(
@@ -345,7 +396,9 @@ pub fn run() {
                 app,
                 &[
                     &toggle_item,
+                    &quick_item,
                     &snip_item,
+                    &ignore_item,
                     &pad_item,
                     &reset_item,
                     &disarm_item,
@@ -361,6 +414,7 @@ pub fn run() {
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(move |app, event| match event.id.as_ref() {
+                    "quick" => { let _ = quick_clipboard::from_tray(app); }
                     "toggle" => {
                         if let Some(window) = app.get_webview_window("main") {
                             commands::toggle_window_visibility(&window);
@@ -378,10 +432,14 @@ pub fn run() {
                     "pad" => {
                         let _ = window::show_capture_pad(app.clone());
                     }
+                    "ignore-next" => {
+                        commands::ignore_next_copy(app.clone(), true);
+                    }
                     "reset-pad" => {
                         let _ = window::reset_capture_pad(app.clone());
                     }
                     "quit" => {
+                        window::library::before_exit(app);
                         app.exit(0);
                     }
                     "disarm-keys" => {
@@ -410,18 +468,7 @@ pub fn run() {
                     TrayIconEvent::DoubleClick { button, .. } => {
                         if button == tauri::tray::MouseButton::Left {
                             let app = tray.app_handle();
-                            if let Some(window) = app.get_webview_window("main") {
-                                if !app
-                                    .state::<AppState>()
-                                    .editor_expanded
-                                    .load(Ordering::Relaxed)
-                                {
-                                    commands::reposition_sidebar_to_active_display(&window);
-                                }
-                                let _ = window.unminimize();
-                                let _ = window.show();
-                                let _ = window.set_focus();
-                            }
+                            let _ = window::library::show(app);
                         }
                     }
                     _ => {}
@@ -430,27 +477,18 @@ pub fn run() {
 
             // Configure Main Window
             if let Some(window) = app.get_webview_window("main") {
-                reposition_sidebar_to_active_display(&window);
-                #[cfg(windows)]
-                if let Ok(hwnd) = window.hwnd() {
-                    let raw_hwnd = hwnd.0 as windows_sys::Win32::Foundation::HWND;
-                    unsafe {
-                        use windows_sys::Win32::UI::WindowsAndMessaging::{
-                            GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_APPWINDOW,
-                            WS_EX_TOOLWINDOW,
-                        };
-                        let style = GetWindowLongPtrW(raw_hwnd, GWL_EXSTYLE);
-                        let new_style =
-                            (style | (WS_EX_TOOLWINDOW as isize)) & !(WS_EX_APPWINDOW as isize);
-                        SetWindowLongPtrW(raw_hwnd, GWL_EXSTYLE, new_style);
-                    }
-                }
+                // The Library is a normal window: taskbar button, Alt+Tab, Snap and the
+                // place it was left in (ADR 0027).
+                window::library::restore(app.handle());
                 if !std::env::args().any(|arg| arg == "--background") {
                     let _ = window.show();
                     let _ = window.set_focus();
                 }
             }
 
+            if let Some(popup) = app.get_webview_window(quick_clipboard::LABEL) {
+                window::prepare_popup(&popup);
+            }
             let _ = window::ensure_pad(app.handle());
             if app.state::<AppState>().preferences.read().pad_mode == "always" {
                 let _ = window::show_capture_pad(app.handle().clone());
@@ -477,8 +515,20 @@ pub fn run() {
                 }
                 return;
             }
+            if window.label() == quick_clipboard::LABEL {
+                match event {
+                    tauri::WindowEvent::CloseRequested { api, .. } => { api.prevent_close(); let _ = quick_clipboard::dismiss(window.app_handle(), None); }
+                    // Clicking anywhere else closes the popup, like the Windows clipboard.
+                    tauri::WindowEvent::Focused(false) if quick_clipboard::active(window.app_handle()) && !window::has_native_focus(window) => { let _ = quick_clipboard::dismiss(window.app_handle(), None); }
+                    _ => {}
+                }
+                return;
+            }
             if window.label() != "main" {
                 return;
+            }
+            if let tauri::WindowEvent::Focused(false) = event {
+                window::panel::focus_lost(window.app_handle());
             }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
@@ -489,37 +539,23 @@ pub fn run() {
                 {
                     let _ = window.emit("editor-close-request", ());
                 } else {
-                    if let Some(webview) = window.app_handle().get_webview_window("main") {
-                        let _ = commands::hide_history_window(&webview);
-                    }
-                    window::history_closed(window.app_handle());
-                }
-            }
-            if let tauri::WindowEvent::Focused(focused) = event {
-                // Peek Mode: auto-hide on blur if not pinned
-                if !focused
-                    && !window::has_native_focus(window)
-                    && !window
-                        .state::<AppState>()
-                        .editor_expanded
-                        .load(Ordering::Relaxed)
-                    && !is_pinned.load(Ordering::Relaxed)
-                    && !busy_on_blur.load(Ordering::Relaxed)
-                    && !drag_on_blur.load(Ordering::Relaxed)
-                    && !window
-                        .state::<AppState>()
-                        .window_move_active
-                        .load(Ordering::Relaxed)
-                {
-                    if let Some(webview) = window.app_handle().get_webview_window("main") {
-                        let _ = commands::hide_history_window(&webview);
-                    }
-                    window::history_closed(window.app_handle());
+                    // X hides the Library; SnipyNest keeps running in the tray.
+                    let _ = window::library::hide(window.app_handle());
                 }
             }
         })
         .invoke_handler(tauri::generate_handler![
+            window::appearance::system_accent_color,
+            window::appearance::set_window_appearance,
+            perf::perf_enabled,
+            perf::perf_mark,
+            quick_clipboard::get_quick_session,
+            quick_clipboard::dismiss_quick_clipboard,
+            quick_clipboard::open_quick_workspace,
+            quick_clipboard::get_quick_clips,
+            quick_clipboard::paste_quick_clip,
             region_capture::get_region_capture_snapshot,
+            region_capture::get_region_capture_frame,
             region_capture::show_region_capture,
             region_capture::cancel_region_capture,
             region_capture::copy_region_capture,
@@ -542,15 +578,17 @@ pub fn run() {
             window::dismiss_capture_pad,
             window::open_from_pad,
             window::get_pad_unread,
+            save_as::save_clip_as,
+            window::panel::get_library_layout,
+            window::panel::set_library_as_window,
+            window::panel::set_panel_options,
+            window::panel::resize_panel,
             window::set_editor_mode,
             commands::get_shortcut_error,
             commands::get_interaction_status,
             commands::get_clips,
             commands::locate_clip_in_history,
-            commands::get_clip_preview,
             commands::get_clip_by_id,
-            commands::get_clip_full_image,
-            commands::get_clip_file_path,
             commands::open_clip_file,
             commands::toggle_clip_pin,
             commands::trash_clip,
@@ -563,12 +601,8 @@ pub fn run() {
             commands::copy_image_base64_to_clipboard,
             commands::save_annotated_image,
             commands::save_image_pdf,
-            commands::prepare_drag_drop,
-            commands::export_clips,
-            commands::toggle_sidebar,
-            commands::set_sidebar_pinned,
-            commands::get_sidebar_pinned,
-            commands::hide_sidebar,
+            commands::hide_library,
+            commands::count_clips,
             commands::set_interaction_active,
             commands::start_native_drag,
             commands::export_clips_with_picker,
@@ -576,7 +610,30 @@ pub fn run() {
             screen_capture::capture_monitor,
             commands::get_preferences,
             commands::update_preferences,
+            commands::ignore_next_copy,
+            commands::erase_all_data,
+            commands::ignoring_next_copy,
+            commands::set_capture_paused,
+            commands::open_clip_link,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+/// Startup failures happen before any window exists, and release builds abort on panic
+/// without output. Tell the person what happened, then exit without touching their data.
+fn fatal_startup_error(message: &str) -> ! {
+    eprintln!("{message}");
+    let text: Vec<u16> = message.encode_utf16().chain(std::iter::once(0)).collect();
+    let title: Vec<u16> = "SnipyNest".encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(
+            std::ptr::null_mut(),
+            text.as_ptr(),
+            title.as_ptr(),
+            windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONERROR
+                | windows_sys::Win32::UI::WindowsAndMessaging::MB_OK,
+        );
+    }
+    std::process::exit(1)
 }

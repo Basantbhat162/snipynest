@@ -38,3 +38,11 @@ test('autosave snapshots actions before a later edit mutates the document',async
   assert.deepEqual((await readDraft()).document.actions,[]);
   await discardDraft();
 });
+test('the encoded image is saved as is and counts toward the 64 MB limit',async()=>{
+  const input=draft('a');input.document.baseline='data:image/png;base64,AAAA';
+  await saveDraft(input);
+  assert.equal((await readDraft()).document.baseline,'data:image/png;base64,AAAA');
+  await discardDraft();
+  const huge=draft('a');huge.document.baseline='x'.repeat(33*1024*1024);
+  await assert.rejects(saveDraft(huge),/64 MB/);
+});

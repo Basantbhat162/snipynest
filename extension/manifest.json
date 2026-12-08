@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
   "name": "SnipyNest Companion — HD Full-Page Web Snip",
-  "version": "1.6.5",
+  "version": "2.0.0",
   "minimum_chrome_version": "116",
   "description": "Copy a visible snapshot or scrolling PNG, or capture a full page as PDF. Optional desktop keys for faster capture.",
-  "optional_permissions": ["nativeMessaging"],
+  "optional_permissions": ["nativeMessaging", "debugger"],
   "optional_host_permissions": ["<all_urls>"],
   "options_ui": {"page": "options.html", "open_in_tab": true},
   "permissions": [

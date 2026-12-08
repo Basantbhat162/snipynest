@@ -29,12 +29,18 @@ export interface ClipFilter {
 
 export interface StorageStats {
   total_clips: number;
+  /** Text, code and links. */
   text_clips: number;
+  link_clips?: number;
   image_clips: number;
+  file_clips: number;
   pinned_clips: number;
   trash_clips: number;
   total_bytes: number;
 }
+
+export type PasteKeys = "ctrl-v" | "ctrl-shift-v" | "shift-insert" | "alt-v";
+export interface PasteOverride { app: string; text: PasteKeys; image: PasteKeys; }
 
 export interface Preferences {
   excludeTaskbar?: boolean;
@@ -46,6 +52,8 @@ export interface Preferences {
   startAtLogin: boolean;
   snipShortcut?: string;
   quickCaptureShortcut?: string;
+  quickClipboardShortcut?: string;
+  replaceWinV?: boolean;
   historyShortcut?: string;
   padMode?: "arrival" | "always" | "off";
   padPrivacy?: boolean;
@@ -54,4 +62,15 @@ export interface Preferences {
   soundVolume?: number;
   padHideSeconds?: number;
   padOnHistoryClose?: boolean;
+  saveWindowTitles?: boolean;
+  ignoredApps?: string[];
+  ignoredTitleWords?: string[];
+  secretAllowedApps?: string[];
+  terminalImages?: "alt-v" | "path";
+  pasteOverrides?: PasteOverride[];
+  libraryLayout?: "panel" | "window";
+  panelSide?: "right" | "left";
+  panelKeepOpen?: boolean;
+  panelPushAside?: boolean;
+  panelWidth?: number;
 }

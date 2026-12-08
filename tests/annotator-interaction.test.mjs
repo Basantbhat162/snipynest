@@ -5,14 +5,25 @@ import ts from "typescript";
 import * as cropGeometry from "../src/annotation/crop.ts";
 import * as geometry from "../src/annotation/geometry.ts";
 import * as regionLayout from "../src/annotation/region-layout.ts";
+import * as markupStyle from "../src/annotation/markup-style.ts";
+import * as pixelRatio from "../src/lib/pixelRatio.ts";
+import * as hitTest from "../src/annotation/hit-test.ts";
 
-// Run the production component and its handlers. Canvas drawing and native IPC
-// are adapters; document pixel correctness has its own production-document tests.
-const compiled = ts.transpileModule(readFileSync(new URL("../src/components/AnnotatorModal.tsx", import.meta.url), "utf8"), {
+// Run the production component, its production child components and its handlers.
+// Canvas drawing and native IPC are adapters; document pixel correctness has its own
+// production-document tests.
+const transpile = file => ts.transpileModule(readFileSync(new URL(file, import.meta.url), "utf8"), {
   compilerOptions: {module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022},
 }).outputText;
+const compiled = transpile("../src/components/AnnotatorModal.tsx");
+// The editor's presentational parts live in src/components/annotator/ and hold no hooks,
+// so they render inline here exactly as React would call them.
+const childSources = Object.fromEntries(["model", "AnnotatorHeader", "QuickBar", "Feedback", "CropOverlay", "CropActions", "Dialogs", "SelectionDim"]
+  .map(name => [name, transpile(`../src/components/annotator/${name}.${name === "model" ? "ts" : "tsx"}`)]));
 
-function editorHarness(quickCrop = false, regionCapture) {
+// The full editor opens with a drawing tool; most tests here start from Crop, as a person
+// choosing Crop would. `openCrop: false` keeps the editor as it opened.
+function editorHarness(quickCrop = false, regionCapture, {openCrop = true} = {}) {
   const slots = [];
   let cursor = 0, tree, loads = [], listeners = [];
   let copied = 0, closed = 0, saved = 0, exportedCrop;
@@ -20,7 +31,7 @@ function editorHarness(quickCrop = false, regionCapture) {
   const hooks = {
     useState(initial) {
       const index = cursor++;
-      if (!(index in slots)) slots[index] = initial;
+      if (!(index in slots)) slots[index] = typeof initial === "function" ? initial() : initial;
       return [slots[index], value => {slots[index] = typeof value === "function" ? value(slots[index]) : value;}];
     },
     useRef(initial) {
@@ -36,33 +47,60 @@ function editorHarness(quickCrop = false, regionCapture) {
     },
     useLayoutEffect() {},
   };
-  const jsx = (type, props) => ({type, props});
+  const jsx = (type, props) => typeof type === "function" && type.inline ? type(props) : ({type, props});
   class TestDocument {
     canvas = {width: 100, height: 80};
     canUndo = false;
     canRedo = false;
     exportPng(crop) { exportedCrop = crop; return "synthetic-png"; }
+    async exportPngAsync(crop) { return this.exportPng(crop); }
+    async snapshotAsync() { return {version: 1, baseline: "", actions: [], undone: [], baselineStep: 1, trimmed: 0}; }
     dispose() {}
   }
   const modules = {
     react: hooks,
     "react/jsx-runtime": {jsx, jsxs: jsx, Fragment: "fragment"},
     "@tauri-apps/api/event": {listen: async () => () => {}},
+    "../lib/perf": {perfMark: () => {}},
+    "../lib/menuGuard": {swallowNextClick: () => {}},
+    "../lib/media": {clipImageUrl: clip => `http://snipy.localhost/full/${clip.id}`},
     "@tauri-apps/api/core": {invoke: async (name, args) => { nativeCalls.push({name, args}); return "data:fixture"; }},
     "../annotation/drafts": {readDraft: async () => null, saveDraft: async () => {}, discardDraft: async () => {}},
     "../annotation/document": {AnnotationDocument: TestDocument},
     "../annotation/crop": cropGeometry,
     "../annotation/geometry": geometry,
     "../annotation/region-layout": regionLayout,
+    "../annotation/markup-style": markupStyle,
+    "../lib/pixelRatio": pixelRatio,
+    "../annotation/hit-test": hitTest,
     "./RegionToolbar": {RegionToolbar: function RegionToolbar() {}},
     "lucide-react": new Proxy({}, {get: (_target, name) => name}),
     "./Annotator.css": {},
   };
-  const exports = {};
-  new Function("require", "exports", compiled)(name => {
-    assert.ok(name in modules, `Unexpected module ${name}`);
-    return modules[name];
-  }, exports);
+  const children = {};
+  const load = (source, local) => {
+    const exports = {};
+    new Function("require", "exports", source)(name => {
+      // The loupe owns hooks and draws imperatively; it is a leaf stub here.
+      if (name === "./annotator/Loupe") return {Loupe: "loupe"};
+      if (name.startsWith("./annotator/")) return child(name.slice("./annotator/".length));
+      // Child modules import from one level deeper; they resolve to the same adapters.
+      const key = local && name.startsWith("../../") ? name.slice(3) : local && name.startsWith("./") ? `./annotator/${name.slice(2)}` : name;
+      if (key.startsWith("./annotator/")) return child(key.slice("./annotator/".length));
+      assert.ok(key in modules, `Unexpected module ${name}`);
+      return modules[key];
+    }, exports);
+    return exports;
+  };
+  function child(name) {
+    if (!children[name]) {
+      assert.ok(name in childSources, `Unexpected module ./annotator/${name}`);
+      children[name] = load(childSources[name], true);
+      for (const value of Object.values(children[name])) if (typeof value === "function") value.inline = true;
+    }
+    return children[name];
+  }
+  const exports = load(compiled, false);
   const render = () => {
     cursor = 0;
     listeners = [];
@@ -81,10 +119,12 @@ function editorHarness(quickCrop = false, regionCapture) {
     return found;
   };
   const find = predicate => nodes().find(predicate);
+  // Line, Ellipse, Pixelate, Pan and Save PDF are in the More menu.
+  const openMore = () => { find(node => node.type === "button" && node.props["data-menu-toggle"] === "more").props.onClick({currentTarget: {offsetLeft: 0}}); render(); };
   const button = label => find(node => node.type === "button" && (node.props["aria-label"] === label || node.props.children === label));
   const crop = () => find(node => node.props?.className === "annotator-crop");
   render();
-  return {render, nodes, find, button, crop, nativeCalls,
+  return {render, nodes, find, button, crop, nativeCalls, openMore,
     key(key, edge, shiftKey = false, ctrlKey = false) {
       const previousWindow = globalThis.window, previousElement = globalThis.HTMLElement;
       const handlers = new Map();
@@ -99,7 +139,12 @@ function editorHarness(quickCrop = false, regionCapture) {
     async load() {
       const OriginalImage = globalThis.Image;
       globalThis.Image = class {width = 100; height = 80; set src(value) {if (value) queueMicrotask(() => this.onload());}};
-      try {loads.forEach(effect => effect()); await new Promise(resolve => setImmediate(resolve)); render();}
+      try {
+        loads.forEach(effect => effect()); await new Promise(resolve => setImmediate(resolve)); render();
+        if (openCrop && !quickCrop && !regionCapture) {
+          find(node => node.type === "button" && node.props.children?.[1]?.props?.children === "Crop").props.onClick(); render();
+        }
+      }
       finally {globalThis.Image = OriginalImage;}
     },
   };
@@ -121,6 +166,29 @@ test("right clicking area capture offers a keyboard accessible Cancel action",as
  const cancel=editor.find(n=>n.props?.role==="menuitem");assert.ok(cancel);
  cancel.props.onClick();await new Promise(resolve=>setImmediate(resolve));
  assert.equal(editor.closed,1);assert.ok(editor.nativeCalls.some(call=>call.name==="cancel_region_capture"));
+});
+
+test("Edit opens ready to mark up with a box, with no crop guide over the image", async () => {
+  const editor = editorHarness(false, undefined, {openCrop: false});
+  await editor.load();
+  const pressed = editor.nodes().filter(node => node.type === "button" && node.props["aria-pressed"] === true && node.props.className?.includes("annotator-tool"));
+  assert.deepEqual(pressed.map(node => node.props.children?.[1]?.props?.children), ["Box"]);
+  assert.equal(editor.crop(), undefined);
+  assert.equal(editor.find(node => node.props?.className === "annotator-crop-actions"), undefined);
+});
+
+test("the hint, crop bar and zoom sit in the bar under the image", async () => {
+  const editor = editorHarness();
+  await editor.load();
+  const foot = editor.find(node => node.props?.className === "annotator-foot");
+  assert.ok(foot, "a bar under the image");
+  const inside = [];
+  (function walk(node) { if (!node || typeof node !== "object") return; if (Array.isArray(node)) return node.forEach(walk); inside.push(node); walk(node.props?.children); })(foot.props.children);
+  for (const className of ["annotator-feedback", "annotator-crop-actions", "annotator-zoom"]) assert.ok(inside.some(node => node.props?.className === className), className);
+  const stage = editor.find(node => node.props?.className?.startsWith?.("annotator-stage"));
+  const stageInside = [];
+  (function walk(node) { if (!node || typeof node !== "object") return; if (Array.isArray(node)) return node.forEach(walk); stageInside.push(node); walk(node.props?.children); })(stage.props.children);
+  assert.ok(!stageInside.some(node => ["annotator-crop-actions", "annotator-feedback", "annotator-zoom"].includes(node.props?.className)), "none of them inside the image area");
 });
 
 test("opening Crop starts with a full-image adjustable guide and eight resize targets", async () => {
@@ -225,16 +293,26 @@ test("keyboard focused edge resizes by one or ten image pixels and Escape cancel
   assert.deepEqual(editor.crop().props.style, before);
 });
 
+test("Apply crop stays disabled until the area differs from the whole image", async () => {
+  const editor = editorHarness();
+  await editor.load();
+  const apply = () => editor.find(node => node.type === "button" && node.props.className === "is-primary" && [].concat(node.props.children).includes("Apply crop"));
+  assert.equal(apply().props.disabled, true, "nothing to cut yet");
+  assert.match(apply().props.title, /Drag an edge/);
+  editor.key("ArrowRight", "w"); editor.render();
+  assert.equal(apply().props.disabled, false, "one pixel trimmed: Apply works");
+});
+
 test("the initial guide does not disable Copy or Save until the crop changes", async () => {
   const editor = editorHarness();
   await editor.load();
   const action = label => editor.find(node => node.type === "button" && node.props.children?.[1] === label);
-  assert.equal(action("Copy image").props.disabled, false);
-  assert.equal(action("Save image").props.disabled, false);
+  assert.equal(action("Copy").props.disabled, false);
+  assert.equal(action("Save").props.disabled, false);
   const down = pointer({edge: "w"});
   editor.crop().props.onPointerDown(down);
   editor.crop().props.onPointerUp({...down, clientX: 0.2}); editor.render();
-  assert.equal(action("Copy image").props.disabled, true);
+  assert.equal(action("Copy").props.disabled, true);
 });
 
 test("Quick crop copies the pending selection with Ctrl+C and saves with Ctrl+S", async () => {
@@ -249,7 +327,7 @@ test("Quick crop copies the pending selection with Ctrl+C and saves with Ctrl+S"
     const editor = editorHarness(true); await editor.load();
     editor.key("ArrowRight", "w", true); editor.render();
     const action = label => editor.find(node => node.type === "button" && node.props.children?.[1] === label);
-    assert.equal(action("Copy image").props.disabled, false);
+    assert.equal(action("Copy").props.disabled, false);
     editor.key("c", undefined, false, true);
     await waitFor(()=>editor.copied===1); editor.render();
     assert.equal(editor.copied, 1);
@@ -272,7 +350,8 @@ test("Quick crop closes with Escape without a discard prompt", async () => {
 test("Quick crop exposes markup tools and keeps its pending crop when switching tools", async () => {
   const editor = editorHarness(true); await editor.load();
   const tool = label => editor.find(node => node.type === "button" && node.props.children?.[1]?.props?.children === label);
-  for (const label of ["Crop", "Pen", "Arrow", "Line", "Box", "Ellipse", "Highlight", "Redact", "Text", "Step", "Pan"])
+  editor.openMore();
+  for (const label of ["Crop", "Pen", "Arrow", "Line", "Box", "Ellipse", "Highlight", "Redact", "Pixelate", "Text", "Step", "Pan", "Select"])
     assert.ok(tool(label), `Quick crop must offer ${label}`);
   editor.key("ArrowRight", "w", true); editor.render();
   const selection = editor.crop().props.style;
@@ -282,13 +361,30 @@ test("Quick crop exposes markup tools and keeps its pending crop when switching 
   assert.deepEqual(editor.crop().props.style, selection, "Switching tools must keep the export selection");
 });
 
+test("single-letter shortcuts choose editor tools, but not with Ctrl", async () => {
+  const editor = editorHarness(); await editor.load();
+  const pressed = label => editor.find(node => node.type === "button" && node.props.children?.[1]?.props?.children === label)?.props["aria-pressed"];
+  editor.openMore();
+  const pixelate = editor.find(node => node.type === "button" && node.props.children?.[1]?.props?.children === "Pixelate");
+  assert.equal(pixelate.props.title, "Pixelate (X)");
+  assert.equal(pixelate.props["aria-keyshortcuts"], "X");
+  editor.key("x"); editor.render();
+  assert.equal(pressed("Pixelate"), true);
+  assert.ok(editor.nodes().some(node => typeof node.props?.children === "string" && node.props.children.includes("use Redact")), "Pixelate must point to Redact for secrets");
+  editor.key("a", undefined, false, true); editor.render();
+  assert.equal(pressed("Pixelate"), true, "Ctrl+A must not choose Arrow");
+  editor.key("a"); editor.render();
+  assert.equal(pressed("Arrow"), true);
+});
+
 test("Save PDF exports the pending crop without Apply crop", async () => {
   const original = globalThis.requestAnimationFrame;
   globalThis.requestAnimationFrame = callback => setTimeout(callback, 0);
   try {
     const editor = editorHarness(); await editor.load();
     editor.key("ArrowRight", "w", true); editor.render();
-    const pdf = editor.find(node => node.type === "button" && node.props.children?.[1] === "Save PDF");
+    editor.openMore();
+    const pdf = editor.find(node => node.type === "button" && node.props.children?.[1]?.props?.children === "Save PDF");
     assert.equal(pdf.props.disabled, false);
     editor.key("p", undefined, false, true);
     const deadline = Date.now() + 2000;

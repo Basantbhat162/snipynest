@@ -50,14 +50,19 @@ let clips: Clip[] = Array.from({ length: 125 }, (_, i) => ({
   is_deleted: i > 121,
   thumbnail: i % 5 === 0 ? image : undefined,
 }));
-let pinned = true;
 const isPad = new URLSearchParams(location.search).get("surface") === "pad";
 const isQuickCrop = new URLSearchParams(location.search).get("surface") === "crop";
 const isRegion = new URLSearchParams(location.search).get("surface") === "region";
 const isPdf = new URLSearchParams(location.search).get("surface") === "pdf";
+const isQuick = new URLSearchParams(location.search).get("surface") === "quick";
+// ?surface=crop&full=1 opens the full editor (Edit from the toast or Library), not Quick crop.
+const isFullEditor = new URLSearchParams(location.search).get("full") === "1";
+let quickBatch: string[]=[];
 const copiedPng = document.createElement("img");
 copiedPng.id = "fixture-copy"; copiedPng.alt = "Copied crop verification";
 copiedPng.style.cssText = "position:fixed;width:1px;height:1px;opacity:0;pointer-events:none";
+// ?layout=panel draws the Library as the side panel (ADR 0029); &side=left docks it left.
+let panelLayout={panel:new URLSearchParams(location.search).get("layout")==="panel",side:new URLSearchParams(location.search).get("side")==="left"?"left":"right",keepOpen:false,pushAside:false,width:380};
 let preferences = {
   capturePaused: false,
   trashRetentionDays: 30,
@@ -65,11 +70,52 @@ let preferences = {
   padMode: "arrival",
   padPrivacy: false,
 };
+/** The fixture's version of the database query: same filters and order as storage/db.rs. */
+function matching(f: any) {
+  const result = clips.filter(
+    (c) =>
+      c.is_deleted === !!f.trash_only &&
+      (!f.pinned_only || c.is_pinned) &&
+      (!f.clip_type || c.clip_type === f.clip_type || (f.clip_type === "capture" && ["image", "file"].includes(c.clip_type)) || (f.clip_type === "words" && ["text", "code"].includes(c.clip_type))) &&
+      (!f.search || `${c.text_content ?? ""} ${c.source_app ?? ""}`.toLowerCase().includes(f.search.toLowerCase())),
+  );
+  return result.sort((a, b) => Number(b.is_pinned) - Number(a.is_pinned) || b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id));
+}
 mockWindows(isPad ? "capture-pad" : "main");
+// The media protocol is native; serve the fixture image instead. The fragment keeps the
+// URL's query (`?s=…&v=…`) out of the data URL's payload.
+(window as any).__TAURI_INTERNALS__ ??= {};
+(window as any).__TAURI_INTERNALS__.convertFileSrc = () => `${image}#`;
 mockIPC(
   async (command, payload: any) => {
     switch (command) {
+      case "get_quick_session": return isQuick?{id:"fixture-quick",can_paste:true,paused:false}:null;
+      case "dismiss_quick_clipboard": document.body.dataset.closed="true";return;
+      case "open_quick_workspace": document.body.dataset.workspace=`${payload.action??"reveal"}:${payload.clipId??"all"}`;return;
+      case "set_capture_paused": preferences={...preferences,capturePaused:payload.paused};return payload.paused;
+      case "ignore_next_copy": document.body.dataset.ignoreNext=String(payload.on);return payload.on;
+      case "open_clip_link": document.body.dataset.opened=payload.id;return;
+      case "get_clip_by_id": return clips.find(c=>c.id===payload.id)??null;
+      case "get_quick_clips": {
+        if(new URLSearchParams(location.search).get("state")==="error")throw "The clipboard history file is busy.";
+        if(new URLSearchParams(location.search).get("state")==="empty")return [];
+        const result=clips.filter(c=>!c.is_deleted&&(!payload.pinned||c.is_pinned)&&(!payload.kind||c.clip_type===payload.kind||(payload.kind==="text"&&c.clip_type==="code"))&&(!payload.search||(c.text_content||"").toLowerCase().includes(payload.search.toLowerCase())));
+        return result.slice(payload.offset,payload.offset+40).map(c=>({...c,thumbnail:undefined,file_path:undefined}));
+      }
+      case "paste_quick_clip": {
+        const calls=JSON.parse(document.body.dataset.quickCalls||"[]");calls.push(payload);document.body.dataset.quickCalls=JSON.stringify(calls);
+        if(payload.copyOnly)return {pasted:false,message:"Copied. Paste with Ctrl+V."};
+        document.body.dataset.closed="true";return {pasted:true};
+      }
+      case "prepare_clip_batch": quickBatch=payload.ids?.length?clips.filter(c=>payload.ids.includes(c.id)).map(c=>c.id):(payload.filter?matching({...payload.filter,trash_only:false}):clips.filter(c=>!c.is_deleted)).filter(c=>payload.includePinned||!c.is_pinned).map(c=>c.id);return {token:"quick-batch",count:quickBatch.length};
+      case "trash_clip_batch": clips.forEach(c=>{if(quickBatch.includes(c.id))c.is_deleted=true;});return quickBatch.length;
+      case "undo_clip_batch": clips.forEach(c=>{if(quickBatch.includes(c.id))c.is_deleted=false;});return quickBatch.length;
       case "get_pad_unread": return 3;
+      case "get_library_layout": return panelLayout;
+      case "set_panel_options": panelLayout={...panelLayout,...Object.fromEntries(Object.entries(payload).filter(([,v])=>v!==undefined))};if(payload.pushAside)panelLayout.keepOpen=true;panelLayout.pushAside=panelLayout.keepOpen&&panelLayout.pushAside;return panelLayout;
+      case "set_library_as_window": panelLayout={...panelLayout,panel:!payload.asWindow};await emit("library-layout",panelLayout);return;
+      case "resize_panel": document.body.dataset.panelWidth=String(payload.width);return;
+      case "save_clip_as": return "C:/Fixture/Pictures/SnipyNest capture.png";
       case "show_region_capture": document.body.dataset.regionShown = "true"; return;
       case "cancel_region_capture": document.body.dataset.closed = "true"; return;
       case "save_image_pdf": document.body.dataset.pdf = payload.dataBase64; return {...clips[0], id:"pdf-fixture", clip_type:"file"};
@@ -87,18 +133,8 @@ mockIPC(
         return preferences;
       case "get_clips": {
         const f = payload.filter;
-        let result = clips.filter(
-          (c) =>
-            c.is_deleted === !!f.trash_only &&
-            (!f.pinned_only || c.is_pinned) &&
-            (!f.clip_type || c.clip_type === f.clip_type || (f.clip_type === "capture" && ["image","file"].includes(c.clip_type))) &&
-            (!f.search ||
-              (c.text_content || "")
-                .toLowerCase()
-                .includes(f.search.toLowerCase())),
-        );
-        result.sort((a,b)=>Number(b.is_pinned)-Number(a.is_pinned)||b.created_at.localeCompare(a.created_at)||b.id.localeCompare(a.id));
-        return result.slice(f.offset || 0, (f.offset || 0) + f.limit);
+        if (new URLSearchParams(location.search).get("state") === "empty") return [];
+        return matching(f).slice(f.offset || 0, (f.offset || 0) + f.limit);
       }
       case "locate_clip_in_history": {
         const ordered=clips.filter(c=>c.is_deleted===payload.trash).sort((a,b)=>Number(b.is_pinned)-Number(a.is_pinned)||b.created_at.localeCompare(a.created_at)||b.id.localeCompare(a.id));
@@ -107,19 +143,16 @@ mockIPC(
       case "get_storage_stats":
         return {
           total_clips: clips.filter((c) => !c.is_deleted).length,
-          image_clips: 25,
-          text_clips: 97,
+          image_clips: clips.filter((c) => !c.is_deleted && c.clip_type === "image").length,
+          text_clips: clips.filter((c) => !c.is_deleted && ["text", "code", "link"].includes(c.clip_type)).length,
+          link_clips: clips.filter((c) => !c.is_deleted && c.clip_type === "link").length,
+          file_clips: 0,
           pinned_clips: clips.filter((c) => c.is_pinned).length,
           trash_clips: clips.filter((c) => c.is_deleted).length,
           total_bytes: 15728640,
         };
-      case "get_sidebar_pinned":
-        return pinned;
-      case "set_sidebar_pinned":
-        pinned = payload.pinned;
-        return;
-      case "get_clip_full_image":
-        return image;
+      case "hide_library": document.body.dataset.hidden = "true"; return;
+      case "count_clips": return matching(payload.filter).length;
       case "copy_clip_to_clipboard":
         return new URLSearchParams(location.search).get("copyFail") !== "1";
       case "copy_selected_text": document.body.dataset.copiedSelection=JSON.stringify(payload.ids);return true;
@@ -167,9 +200,21 @@ mockIPC(
   },
   { shouldMockEvents: true },
 );
-const { App } = await import("../src/App");
-const { CapturePad } = await import("../src/components/CapturePad");
+const { Library } = await import("../src/library/Library");
+const { CaptureToast } = await import("../src/components/CaptureToast");
 const { AnnotatorModal } = await import("../src/components/AnnotatorModal");
+const { ClipboardPopup } = await import("../src/clipboard/Popup");
+const { PopupModel } = await import("../src/clipboard/model");
+if (isQuick) { await import("../src/clipboard/popup.css"); document.documentElement.dataset.frame = ""; }
+function QuickFixture(){
+  const [model]=React.useState(()=>{
+    const model=new PopupModel((command,args)=>import("@tauri-apps/api/core").then(({invoke})=>invoke(command,args)));
+    model.start();
+    setTimeout(()=>model.opened({id:"fixture-quick",can_paste:true,paused:false}),0);
+    return model;
+  });
+  return <ClipboardPopup model={model}/>;
+}
 function PdfFixture() {
   const [url,setUrl] = React.useState("");
   return <main><h1>PDF capture verification</h1><p>Synthetic 960 × 2400 capture. Production PDF encoder; no clipboard writes.</p><button onClick={async()=>{
@@ -186,6 +231,6 @@ function PdfFixture() {
 }
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    {isPad ? <><div style={{ width:216, height:112 }}><CapturePad /></div><p id="fixture-status" role="status">Pad fixture: native actions are simulated</p></> : isQuickCrop || isRegion ? <AnnotatorModal regionCapture={isRegion ? {id:"fixture-region", image} : undefined} quickCrop clip={clips[0]} onClose={()=>{document.body.dataset.closed="true";}} onSave={async png=>{document.body.dataset.saved=png;}} onCopyResult={async png=>{copiedPng.src=png;document.body.append(copiedPng);}}/> : isPdf ? <PdfFixture/> : <App />}
+    {isQuick ? <QuickFixture/> : isPad ? <><div style={{ position:"relative", width:296, height:262 }}><CaptureToast /></div><p id="fixture-status" role="status">Toast fixture: native actions are simulated</p></> : isQuickCrop || isRegion ? <AnnotatorModal regionCapture={isRegion ? {id:"fixture-region", image} : undefined} quickCrop={!isFullEditor} clip={clips[0]} onClose={()=>{document.body.dataset.closed="true";}} onSave={async png=>{document.body.dataset.saved=png;}} onCopyResult={async png=>{copiedPng.src=png;document.body.append(copiedPng);}}/> : isPdf ? <PdfFixture/> : <Library />}
   </React.StrictMode>,
 );

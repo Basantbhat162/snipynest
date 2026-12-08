@@ -1,5 +1,92 @@
 # Changelog
 
+## 2.0.0 — 2026-12-08
+
+The first public release since 1.5.1. It also includes every change listed under 1.6.0–1.7.0 below; those versions were never released separately.
+
+- Fixes from the owner's report and a 30-person user panel:
+  - **Editor:** the hint, crop bar and zoom sit in a bar under the image instead of over it. Edit opens with the drawing tool used last (Box the first time) instead of Crop. Apply crop stays greyed until the area changes.
+  - **Capture toast:** follows the pointer to the display it is on, keeping its corner; no longer repeats “Moved to Trash” when shown again (it says “Latest capture”); and can no longer show a light Windows title strip behind its card.
+  - **Paste:** pasting text into Windows Terminal or VS Code's terminal no longer opens History. SnipyNest never pastes with one of its own shortcuts; terminals get Shift+Insert instead of Ctrl+Shift+V when History uses Ctrl+Shift+V.
+  - The empty Library names the snip shortcut.
+  - **Shortcuts:** click a shortcut field in Settings and press the keys. Shortcuts can now be keys that don't type, alone or with modifiers: Home, End, Page Up, Page Down, Insert, Print Screen, Pause, Scroll Lock and F1–F24. Settings warns when a key alone takes over what it does in other apps.
+
+- Companion is rebuilt for hard pages:
+  - **Render in one go:** with the optional debugger permission, Full page, Full page as PDF and Element are rendered by the browser in one pass. App shells with an inner scroller come out whole, 3D/WebGL scenes show, and the tab can go to the background. The popup explains it the first time; "Use the slower way" keeps scroll and stitch. A failed render retries with scroll and stitch.
+  - **Pause animations** (on by default) finishes transitions and reveal effects and holds endless animations still; lazy images load first, and Lenis and Locomotive-style scrolling are handled.
+  - No more "Keep the entire selected panel visible": a panel past the window edge is scrolled into view or trimmed, and with several panels the largest is captured.
+  - A client-side route change during capture stops with "The page changed while capturing" instead of joining two pages.
+  - New: **Area** (drag a box), **Element** (point and click) and **In 3 seconds**.
+  - The popup is redesigned: Visible area, Full page and Full page as PDF as big actions with V/F/P keys, More ways to capture, a protected-page view, and a quieter status line.
+  - Up to 120 frames, with a longer deadline for long pages.
+
+- The editor is redesigned as Quick edit: a title bar, one toolbar (the everyday tools, colour and size, Undo, Copy, Save and More), and the hint, zoom and crop bar in a bar under the image. Text is typed where you click, can be dragged, and opens again with a click (Text) or a double-click (Select). From the side panel the editor opens in its own large window and docks back when it closes.
+- The Library opens as a side panel on the right or left edge of the screen: compact rows, filter chips, click to copy, drag into any app, → to preview. It hides when you click elsewhere, or stays with Keep open, and can push other windows aside like the taskbar. Drag its edge to resize it. "Open as a window" (and Settings › General) still give the full Library window.
+- The Capture toast has Delete, with Undo, and no longer shows a Windows title bar around its card.
+- Drag clips out of the clipboard popup into any app.
+- Panel rows show Edit, Copy, Pin and ⋯ under the pointer; ⋯, right-click or Shift+F10 opens the Clip's menu, which flips above the row near the bottom of the screen. The Library window has the same right-click menu.
+- Menus close like Windows menus: pressing ⋯ again closes the menu, and a press outside it doesn't also act on what is behind it.
+- Fixed: pasting from the clipboard popup always said "The clipboard changed. Automatic paste was cancelled."
+
+- Screen snip freezes the screen as soon as it has taken its picture, on every display at once, instead of waiting for the selection tools to load. Capturing is also faster (a DIB section instead of a separate pixel read).
+- The Capture toast replaces the Capture Pad: after a capture, a card in the corner shows the picture, whether it was copied or only saved, and Edit and Save as… (PNG, JPEG or PDF through the Windows Save dialog). Drag the picture into any app; drag the title to move the card.
+- The Library replaces the History sidebar. It is a normal window you can resize, snap and find on the taskbar, and it remembers where you left it. Sections for Recent, Pinned, Images, Text, Links and Files; one endless list grouped by day, or a grid; a preview pane with the clip's actions; Settings as pages inside it. Peek and Pinned modes are gone: the clipboard popup does the quick glance, and the Library stays until you hide it.
+- Redesigned History:
+  - Screen snip sits beside the title.
+  - Filters use a Windows selector bar.
+  - Quieter cards: the selection box appears on hover or while selecting, code shows as a code block, and a selection pill marks selected cards.
+  - Keycap number badges, and a focus ring that appears only when you use the keyboard.
+- Quick Clipboard and Capture Pad match the new look: Quick Clipboard has the selector bar, list rows with a selection pill, and row actions that appear on the active row. Capture Pad has a quieter control rail.
+- Companion popup, settings and result pages are redesigned to match the desktop: capture actions are command cards with shortcut keycaps, options sit in a tidy expander with a toggle switch, and pages use card panels with one primary button.
+- Shortcut settings check as you type and name the exact shortcut that conflicts, whether with another SnipyNest shortcut, a common app shortcut, or another app that already owns it.
+- The editor stays sharp on 250% and 300% displays, and when you move it to a monitor with a different scale.
+- Settings now has four pages (General, Capture, Shortcuts, Storage). Settings are card rows with toggle switches, and Save stays visible at the bottom.
+- Editor:
+  - New Pixelate tool. It points to Redact for secrets, because pixelation can sometimes be reversed.
+  - One-letter tool shortcuts, shown in tooltips.
+  - A custom colour picker beside the presets. The last colour and stroke are remembered.
+  - Text can sit on a filled label, and step numbering can restart at 1.
+  - Large images no longer freeze the editor while saving, copying or autosaving. PNG encoding runs off the main thread, and the draft image is encoded only when it changes.
+  - New Select tool: move, nudge, recolour, resize the stroke of, or delete anything you drew, with undo.
+- Quick Clipboard: press 1–9 to paste a row, or Alt+1–9 while searching.
+- Screen snip shows a pixel magnifier with the colour under the pointer while you select.
+- New Windows 11 look:
+  - Mica behind History on Windows 11.
+  - Your Windows accent colour, adjusted to stay readable, or SnipyNest teal.
+  - A System theme that follows Windows light or dark mode.
+  - Rounded Fluent-style controls and soft shadows.
+  - Brief press and dialog motion that respects reduced motion.
+- Companion browser capture:
+  - Scrolls faster and stutters less: it waits for images instead of a fixed delay, and no longer re-scans the whole page each frame.
+  - Hides scrollbars while scrolling.
+  - Scales very long pages down instead of refusing them.
+  - Explains why store and PDF pages cannot be captured.
+- Fixed:
+  - Excel and OneNote copies are saved as text, not as a picture of the cells.
+  - Sentences containing "const", "fn" or braces are no longer marked as Code.
+  - PDFs are no longer counted as text in storage stats.
+  - The Trash message shows your retention setting.
+  - Edited images say where they came from.
+- Removed three unused internal commands, including one that could write exports to any folder.
+- History search uses an index for queries of three or more characters, and now ignores case for all languages (for example `école` finds `ÉCOLE`). History cards re-render only when they change.
+- Dragging a Clip out starts sooner and shows its thumbnail under the pointer. The image is decoded only if the drop target asks for a bitmap.
+- Dragging a selection no longer repaints the whole screen each frame.
+- Screen snip is faster.
+  - It starts capturing at once unless a SnipyNest window was showing, and then waits only for the compositor instead of a fixed 40 ms.
+  - Copy closes the overlay first, then publishes PNG/DIB formats built straight from the captured pixels.
+  - A busy clipboard no longer loses the capture.
+- The history database now has a schema version and ordered, transactional upgrades. It makes a backup copy before upgrading, refuses databases from newer versions without changing them, and shows a clear error dialog if history cannot be opened, instead of failing silently.
+- Clip images now load straight from disk through a scoped `snipy:` protocol instead of base64 text over IPC. History pages carry only metadata, previews load in parallel and are cached, Quick Clipboard uses 160 px previews, and the editor opens originals without an image-sized string.
+- Added opt-in latency marks (`SNIPYNEST_PERF_LOG`) and a report script, so speed work can be measured. See docs/PERFORMANCE.md.
+
+## 1.7.0 — unreleased
+
+- Added Quick Clipboard: a compact, keyboard-accessible view with search, five type filters, pins, copy-only, Clear/Undo and Open full workspace. It reuses the main WebView and queries bounded metadata.
+- Added destination-checked one-action paste, with clipboard-sequence and modifier guards and a manual-paste fallback. The full Sidebar shortcut remains independent.
+- Added a configurable Quick Clipboard shortcut and experimental opt-in Win+V replacement while the app runs. No Windows history or registry remapping changes are made.
+- Screen snip disables per-window DWM transitions, sends a bounded bitmap through binary IPC, defers its undo baseline until needed, and encodes only the selected region for unannotated Copy. Confirmed clipboard success closes the overlay before bounded archival work.
+- Corrected the canonical Windows clipboard-monitor exclusion marker while retaining legacy marker compatibility.
+
 ## 1.6.5 — unreleased
 
 - Added Show in history on search results, with destination-page scrolling and a visible position outline. Stale results clear as search changes.

@@ -1,4 +1,5 @@
 pub mod arrival;
+pub mod classify;
 pub mod listener;
 pub mod pdf;
 pub mod win32;

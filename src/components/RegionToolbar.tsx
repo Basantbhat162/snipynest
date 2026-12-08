@@ -9,7 +9,7 @@ interface Props {
   selection: Rectangle | null;
   viewport: {width: number; height: number};
   screens?: readonly Rectangle[];
-  tools: readonly {id: AnnotationTool; label: string; icon: LucideIcon}[];
+  tools: readonly {id: AnnotationTool; label: string; icon: LucideIcon; key?: string}[];
   tool: AnnotationTool;
   onTool: (tool: AnnotationTool) => void;
   color: string;
@@ -43,12 +43,14 @@ export function RegionToolbar(props: Props) {
     return () => window.removeEventListener("pointerdown", outside);
   }, []);
   useEffect(() => {if (open === "text") textInput.current?.focus();}, [open]);
+  // A tool shortcut can choose Text without a click; open its input the same way.
+  useEffect(() => {if (props.tool === "text") setOpen("text");}, [props.tool]);
   const toggle = (value: typeof open, button: HTMLButtonElement) => {trigger.current = button; setOpen(current => current === value ? null : value);};
   const selectTool = (tool: AnnotationTool) => {props.onTool(tool); setOpen(tool === "text" ? "text" : null);};
   const screen=captureScreen(props.selection,props.screens ?? []);
   if (!props.selection) return <div className="region-prompt" style={screen ? {left:screen.x+screen.width/2,top:screen.y+8} : undefined}><span>Select area <kbd>Esc</kbd></span><button aria-label="Close area capture" title="Cancel (Escape)" onClick={props.onClose}><X size={15}/></button></div>;
   const layout = regionToolbarLayout(props.selection, props.viewport,screen);
-  const toolButton = ({id, label, icon: Icon}: Props["tools"][number]) => <button key={id} aria-label={label} title={label} aria-pressed={props.tool === id} disabled={props.disabled} onClick={event => {trigger.current = event.currentTarget;selectTool(id);}}><Icon size={17}/></button>;
+  const toolButton = ({id, label, icon: Icon, key}: Props["tools"][number]) => <button key={id} aria-label={label} title={key ? `${label} (${key})` : label} aria-keyshortcuts={key} aria-pressed={props.tool === id} disabled={props.disabled} onClick={event => {trigger.current = event.currentTarget;selectTool(id);}}><Icon size={17}/></button>;
   return <div ref={root} className="region-toolbar">
     <div className="region-tool-strip" role="group" aria-label="Capture tools" style={{left:layout.tools.x,top:layout.tools.y,width:layout.tools.width,maxHeight:layout.tools.height}}>
       {props.tools.filter(tool => primary.has(tool.id)).map(toolButton)}
@@ -67,8 +69,8 @@ export function RegionToolbar(props: Props) {
       if (event.key === "Escape") {event.preventDefault();event.stopPropagation();setOpen(null);trigger.current?.focus();}
     }}>
       {open === "text" ? <input ref={textInput} aria-label="Annotation text" value={props.text} maxLength={1000} placeholder="Type, then click the image" onChange={event => props.onText(event.target.value)} disabled={props.disabled}/>
-      : open === "color" ? <><div className="region-color-options">{colors.map(color => <button key={color.value} aria-label={`${color.name} annotation color`} aria-pressed={props.color === color.value} onClick={() => props.onColor(color.value)}><span className="region-color" style={{backgroundColor:color.value}}/></button>)}</div><label>Stroke <select value={props.width} onChange={event => props.onWidth(Number(event.target.value))}><option value={2}>Thin</option><option value={4}>Medium</option><option value={8}>Thick</option><option value={16}>Bold</option></select></label></>
-      : <><div className="region-extra-tools">{props.tools.filter(tool => !primary.has(tool.id)).map(tool => <button key={tool.id} aria-pressed={props.tool === tool.id} onClick={() => selectTool(tool.id)}><tool.icon size={16}/>{tool.label}</button>)}</div><div className="region-extra-zoom"><button aria-label="Zoom out" onClick={() => props.onZoom(-1)}><ZoomOut size={16}/></button><button onClick={props.onFit}>Fit</button><button aria-label="Zoom in" onClick={() => props.onZoom(1)}><ZoomIn size={16}/></button></div></>}
+      : open === "color" ? <><div className="region-color-options">{colors.map(color => <button key={color.value} aria-label={`${color.name} annotation color`} aria-pressed={props.color === color.value} onClick={() => props.onColor(color.value)}><span className="region-color" style={{backgroundColor:color.value}}/></button>)}<input type="color" className="region-custom-color" aria-label="Custom annotation color" title="Custom color" value={props.color} onChange={event => props.onColor(event.target.value)}/></div><label>Stroke <select value={props.width} onChange={event => props.onWidth(Number(event.target.value))}><option value={2}>Thin</option><option value={4}>Medium</option><option value={8}>Thick</option><option value={16}>Bold</option></select></label></>
+      : <><div className="region-extra-tools">{props.tools.filter(tool => !primary.has(tool.id)).map(tool => <button key={tool.id} aria-pressed={props.tool === tool.id} title={tool.key ? `${tool.label} (${tool.key})` : tool.label} aria-keyshortcuts={tool.key} onClick={() => selectTool(tool.id)}><tool.icon size={16}/>{tool.label}</button>)}</div><div className="region-extra-zoom"><button aria-label="Zoom out" onClick={() => props.onZoom(-1)}><ZoomOut size={16}/></button><button onClick={props.onFit}>Fit</button><button aria-label="Zoom in" onClick={() => props.onZoom(1)}><ZoomIn size={16}/></button></div></>}
     </div>}
   </div>;
 }

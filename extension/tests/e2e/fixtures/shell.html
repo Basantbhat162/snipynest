@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>App shell fixture</title>
+<style>
+  /* A dashboard: the document never scrolls; the main panel under the header does. */
+  html,body{margin:0;height:100%;overflow:hidden;font:16px/1.4 system-ui,sans-serif}
+  body{display:flex;flex-direction:column;height:100vh}
+  header{flex:none;height:64px;background:#cc0000}
+  .cols{flex:1;display:flex;min-height:0}
+  nav{flex:none;width:200px;background:#333333}
+  main{flex:1;overflow-y:auto}
+  .band{height:600px}
+  footer{height:150px;background:#00aa00}
+</style></head>
+<body>
+<header></header>
+<div class="cols"><nav></nav><main>
+  <div class="band" style="background:#0040ff"></div>
+  <div class="band" style="background:#ffaa00"></div>
+  <div class="band" style="background:#00cccc"></div>
+  <div class="band" style="background:#888888"></div>
+  <div class="band" style="background:#ffaa00"></div>
+  <footer></footer>
+</main></div>
+</body></html>

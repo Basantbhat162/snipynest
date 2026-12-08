@@ -4,7 +4,7 @@ SnipyNest is a Windows desktop clipboard workspace (Tauri, Rust, React) with a C
 
 ## Before changing code
 
-Read README.md and docs/VERIFICATION.md. For capture or delivery changes, read extension/README.md and ADRs 0005 and 0009 in docs/adr/. For window behavior, read ADRs 0006–0008. Historical specifications describe targets; source and verification records define implemented behavior.
+Read README.md and docs/VERIFICATION.md. Use docs/ARCHITECTURE.md to find the module, window, thread or IPC command that owns a behavior. For capture or delivery changes, read extension/README.md and ADRs 0005 and 0009 in docs/adr/. For window behavior, read ADRs 0006–0008. Historical specifications describe targets; source and verification records define implemented behavior.
 
 Keep modules separated across clipboard ingestion, storage, native drag/drop, window management, and browser capture. Use small public interfaces and test those interfaces. Preserve legacy application identifiers and data paths until an explicit, tested migration replaces them.
 

@@ -82,8 +82,9 @@ pub fn monitor_work_area_at(cursor: (i32, i32)) -> MonitorBounds {
     }
 }
 
-pub const PAD_WIDTH: f64 = 216.0;
-pub const PAD_HEIGHT: f64 = 112.0;
+/// The Capture toast window: a 280 x 246 card plus an 8 px margin for its shadow.
+pub const PAD_WIDTH: f64 = 296.0;
+pub const PAD_HEIGHT: f64 = 262.0;
 
 /// Preserve a user's position on this monitor; follow arrivals to a different one.
 pub fn pad_placement(
@@ -115,9 +116,55 @@ pub fn pad_placement(
     )
 }
 
+/// Where the toast goes when it follows the pointer from `from` to `to`: the same corner, at
+/// the same distance from its two nearest edges, scaled to the new display.
+pub fn pad_follow_placement(
+    from: MonitorBounds,
+    to: MonitorBounds,
+    previous: (i32, i32, u32, u32),
+) -> (i32, i32, u32, u32) {
+    let (x, y, w, h) = previous;
+    let ratio = to.scale_factor / from.scale_factor.max(0.1);
+    let size = pad_placement(to, None);
+    let (width, height) = (size.2 as i32, size.3 as i32);
+    let right_side = x + w as i32 / 2 >= from.x + from.width / 2;
+    let bottom_side = y + h as i32 / 2 >= from.y + from.height / 2;
+    let gap_x = if right_side { from.x + from.width - (x + w as i32) } else { x - from.x };
+    let gap_y = if bottom_side { from.y + from.height - (y + h as i32) } else { y - from.y };
+    let gap_x = (gap_x.max(0) as f64 * ratio).round() as i32;
+    let gap_y = (gap_y.max(0) as f64 * ratio).round() as i32;
+    let max_x = (to.x + to.width - width).max(to.x);
+    let max_y = (to.y + to.height - height).max(to.y);
+    let nx = if right_side { to.x + to.width - width - gap_x } else { to.x + gap_x };
+    let ny = if bottom_side { to.y + to.height - height - gap_y } else { to.y + gap_y };
+    (nx.clamp(to.x, max_x), ny.clamp(to.y, max_y), width as u32, height as u32)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pad_follows_the_pointer_to_the_same_corner_of_another_display() {
+        let left = MonitorBounds { x: -1920, y: 0, width: 1920, height: 1040, scale_factor: 1.0 };
+        let right = MonitorBounds { x: 0, y: 0, width: 3840, height: 2080, scale_factor: 2.0 };
+        // Default corner (bottom right, 16 px in) on the left display.
+        let start = pad_placement(left, None);
+        let moved = pad_follow_placement(left, right, start);
+        assert_eq!(moved.2, 592, "the toast is resized for 200%");
+        assert_eq!(moved.0 + moved.2 as i32, 3840 - 32, "16 px from the right edge, scaled");
+        assert_eq!(moved.1 + moved.3 as i32, 2080 - 32);
+        // A toast the user put at the top left stays at the top left.
+        let top_left = (-1920 + 40, 30, 296, 262);
+        let moved = pad_follow_placement(left, right, top_left);
+        assert_eq!((moved.0, moved.1), (80, 60));
+        // Going back returns to the same place.
+        let back = pad_follow_placement(right, left, moved);
+        assert_eq!((back.0, back.1), (top_left.0, top_left.1));
+        // A position that would not fit is clamped onto the display.
+        let tiny = MonitorBounds { x: 5000, y: 0, width: 300, height: 200, scale_factor: 1.0 };
+        let p = pad_follow_placement(left, tiny, start);
+        assert!(p.0 >= 5000 && p.1 >= 0);
+    }
     #[test]
     fn pad_follows_three_monitors_with_negative_coordinates_and_mixed_dpi() {
         let areas = [
@@ -162,13 +209,19 @@ mod tests {
             height: 600,
             scale_factor: 2.0,
         };
+        // The window is 592 x 524 at 200%: the most it can sit at is (208, 76).
         assert_eq!(
-            pad_placement(area, Some((200, 100, 432, 176))),
-            (200, 100, 432, 224)
+            pad_placement(area, Some((200, 50, 592, 524))),
+            (200, 50, 592, 524)
         );
         assert_eq!(
-            pad_placement(area, Some((550, 450, 432, 176))),
-            (368, 376, 432, 224)
+            pad_placement(area, Some((150, 40, 592, 524))),
+            (150, 40, 592, 524)
+        );
+        assert_eq!(
+            pad_placement(area, Some((300, 60, 400, 400))),
+            (208, 60, 592, 524),
+            "a position left over from the smaller Pad is clamped onto the display"
         );
         let tiny = MonitorBounds {
             width: 100,

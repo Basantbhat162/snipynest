@@ -1,3 +1,626 @@
+# Verification: owner's report and a 30-person user panel, December 8, 2026
+
+- **What changed** (ADR 0031):
+  - **Editor:** the hint, the crop bar and zoom sit in a bar under the image; nothing covers the image. Edit opens with the drawing tool used last (Box the first time); Quick edit and the screen snip still start on Crop. Apply crop stays greyed until the area changes.
+  - **Capture toast:** follows the pointer to the display it is on, keeping its corner. A toast shown again (closing the Library, the tray) clears Delete's Undo and says "Latest capture". The window is subclassed so it can never paint a Windows caption, and it is erased to transparent on every show.
+  - **Paste:** never with one of SnipyNest's own shortcuts. With History on Ctrl+Shift+V (the default), text to Windows Terminal and VS Code's terminal is pasted with Shift+Insert.
+  - **Library:** the empty Recent view names the snip shortcut.
+  - **Shortcuts:** Settings records the keys pressed in a shortcut field. Shortcuts may be Home, End, Page Up, Page Down, Insert, Print Screen, Pause, Scroll Lock or F1–F24, alone or with modifiers (`parse_shortcut`, mirrored in `src/lib/shortcuts.ts`). A key alone gets a warning naming what it does in other apps. The owner chose Home for the Library, Page Up for the snip and Win+V for the clipboard; the defaults are unchanged. Tests cover parsing on both sides, the recorder and the warnings. On the owner's machine, another running program already held Home, Page Up and Page Down (Windows refused them with error 1409 before SnipyNest started); End, Print Screen, Scroll Lock and F24 were free. Which program holds them was not found. SnipyNest names a refused shortcut in its existing conflict message.
+  - **Debug builds only:** with `OMNICOPY_DATA_DIR` set, a debug build uses its own instance lock, so it can run beside the installed app. `SNIPYNEST_DEV_CAPTURABLE=1` lets the toast be screenshotted.
+- **User panel:** 30 simulated people, ages 10 to 35, kept locally in `reviews/2026-12-08-user-panel/` (git-ignored). 15 findings (13 verified in code or screenshots, 2 likely), 3 dropped; 24 of 30 still using it on day 7. All four owner issues confirmed.
+  - **Not fixed, needs the owner:** the default shortcuts take Save As (Ctrl+Shift+S), paste as plain text (Ctrl+Shift+V) and Paste Special (Ctrl+Alt+V) from Office, Adobe apps, browsers and Slack. This caused four of the six drop-offs.
+- **Automated checks:** `pnpm check`, `pnpm test` (238) and `pnpm build` passed. `cargo test --locked` passed (142, 7 ignored as before).
+  - **New tests:** a toast shown again doesn't repeat "Moved to Trash"; Edit opens on the remembered drawing tool; the hint, crop bar and zoom render in the bar under the image; Apply crop waits for a change; the opening tool is stored and ignores Crop, Select and Pan; the toast keeps its corner when it follows the pointer to a 200% display, and back; no paste uses one of SnipyNest's shortcuts.
+- **UI harness (headless Edge, synthetic image):** at 1202, 1366 and 390 px the crop bar, hint and zoom no longer overlap the image.
+- **Title strip, debug build on the owner's machine:** with `SNIPYNEST_DEV_CAPTURABLE=1` and a scratch data folder, the light "SnipyNest Capture Pad" strip was reproduced behind the card. It appeared 20–160 ms after the first show, while the window style already had no caption, and a later repaint removed it. After the fix (erase after the show, then at 120, 420 and 1120 ms):
+  - the strip pixel, sampled every 100 ms for 2 s over three starts, was clean every time;
+  - the strip stayed away when a test script put the caption styles back and sent the frame-paint messages.
+  - Screenshots stay in the session scratch folder because they show the desktop.
+- **Following the pointer:** in the same runs the toast moved by itself to the display the pointer was on, keeping its bottom-right corner. Nobody moved it by hand or watched it on three displays.
+- **Not checked:** the terminal paste with Shift+Insert in Windows Terminal, PowerShell and Claude Code; the editor in the installed app; the toast following the pointer while being dragged or hovered. The owner checks these by hand.
+- **Installer:** `python scripts/build-public.py` built `SnipyNest_2.0.0_x64-setup.exe` with these fixes and the shortcut recorder (2.91 MiB, SHA-256 83903306414e4667b1d1c3c12b121132f7dc90ad94dc5b9f289419ee4067fd8a) and passed its local-path check. It is kept in the git-ignored `artifacts/phase-8b/`. It was not installed or run here.
+
+# Verification: redesign Phase 8: the Companion, December 8, 2026
+
+- **What changed** (ADR 0030):
+  - **Full-page method:** the one-go render (`chrome.debugger`, optional permission, tiles from `Page.captureScreenshot`) or scroll and stitch, with a fallback from the first to the second.
+  - **Page preparation** (`extension/page-capture.mjs`): Pause animations, lazy content, Lenis and transform-scroller handling, inner-scroller unrolling for the render.
+  - **No dead ends:** panels past the window edge are scrolled into view or trimmed, the largest of several panels is used, and a route change stops the capture.
+  - **New modes:** Area, Element and In 3 seconds.
+  - **Popup:** redesigned to the prototype, with a first-time render explanation and a protected-page view.
+  - **Settings:** a Full-page method choice.
+  - **Limits:** 120 frames and a scaled deadline.
+- **Automated checks:** `pnpm check`, `pnpm test` (233, of which 75 are Companion tests) and `pnpm build` passed. `cargo test --locked` passed (140 passed, 7 ignored); there were no Rust changes.
+  - **New simulated tests:** both engines, the fallback without showing the render error, "Use the slower way", several panels, a trimmed 100vh panel, route change, the countdown and its cancel, Area, Pause animations on and off, and the popup's first-time, More, and protected-page views.
+  - **Changed tests:** the old "several scrolling panels" error test now checks that a chosen off-screen panel gives "Scroll the panel into view". The animation test checks that Pause animations is its own removable style.
+- **Real browser:** `pnpm test:companion` loaded an unpacked copy into headless Microsoft Edge 158 and passed 26 of 26 captures at 100% and 150% scale.
+  - **Pages:** a long page (fixed header, 100vh hero, reveal-on-scroll bands, JavaScript lazy image), an app shell with an inner scroller, WebGL, a Locomotive-style scroller, and a client-side route change.
+  - **Engines:** each page with both engines.
+  - **Modes:** Element with both engines, Area, and In 3 seconds.
+  - **What each check looked at:** the PNG's colour columns, row by row. Reveal bands are complete, the lazy image is present, the header appears once, the hero isn't stretched, the app shell's footer is reached, WebGL shows, and the route change is refused.
+  - **Found and fixed by this suite:** the debugging bar shrinks the viewport while it shows and stays about 5 seconds after the render. A scroll capture started in that time failed with "The browser size changed". It now waits for the bar to close.
+- **Popup look:** 344 px at 100% and 150%, light and dark; ready, More, first-time, busy, error and protected-page views in headless Edge. Forced colours were emulated once (dark). The popup has a fixed width, so the 390–1920 px layout widths don't apply.
+- **Not checked:**
+  - Brave, Chrome or Edge with a person at the keyboard: the real permission prompt, the debugging bar, the clipboard and desktop ingestion.
+  - Real sites against GoFullPage.
+  - The Lenis `stop()` path (no fixture).
+  - Element and Area by keyboard only (Enter falls back to Full page or Visible area).
+  - CPU slowed 4×.
+- **Not done:** chunked delivery over native messaging, overlap matching between frames, and growing pages.
+- **Delivered:** `artifacts/phase-8/SnipyNest-Companion-2.0.0-phase8.zip`, git-ignored. The desktop installer is unchanged since Phase 7b, because the installer does not bundle the extension.
+
+# Verification: redesign Phase 7b: the Quick edit editor, December 8, 2026
+
+- **What changed:** the editor's chrome follows the approved round 3 prototype.
+  - **Title bar:** the title and image size, Larger window (not from the panel), Full screen and Close. When the editor is docked from the side panel, dragging the title moves its frameless window (`move_utility_window`, now allowed for `main`).
+  - **One toolbar:** `src/components/annotator/QuickBar.tsx` holds Select, Crop, Pen, Highlight, Arrow, Box, Text, Redact and Step, the colour and size popover, Undo, Redo, Copy, Save, and More (Line, Ellipse, Pixelate, Pan, zoom, Save PDF). A tool chosen from More shows in the bar while it is active. Menus follow `menuGuard`: a press outside More, the ⋯ included, only closes it; Escape and Tab close it and return focus to ⋯.
+  - **Floating:** the hint (bottom left), the zoom group (bottom right) and the crop bar (Adjust edges / Draw area, ratio, size, Cancel or Whole image, Apply crop) float over the image. The old footer and tool row are gone (`EditorFooter.tsx`, `ToolOptions.tsx` removed).
+  - **Text in place:** the Text tool types into a textarea drawn at the click, in the label's font, size and colour. Enter, Escape, or a click elsewhere commits the label; Shift+Enter adds a line. A click on a label with Text reopens it, and a drag moves it. Select double-click reopens it. Emptying a label removes it. Each commit is one undo step. The snip overlay keeps its own text field.
+  - **Docked:** opened from the side panel, the editor asks for its own large window on open and docks back on close (moved from `Library.edit` into the editor, so the Capture toast's Edit gets it too).
+- **Checks:** `pnpm check`, `pnpm test` (220), `pnpm build` and `cargo test --locked` (140 passed, 7 ignored) passed. The editor tests now open More for Line, Ellipse, Pixelate, Pan and Save PDF, and use the Copy and Save labels.
+- **Visual and gesture check:** `tests/ui-harness.html?surface=crop` in headless Edge through the DevTools protocol, CPU slowed 4×:
+  - 1920, 1366 and 980 px in dark and light, 390 px dark, and forced colours. No horizontal overflow, and no toolbar control off screen; at 390 px the toolbar wraps to two rows and the crop bar wraps.
+  - More: opens with focus on its first item; ⋯ again, Escape (focus back on ⋯, editor stays open) and a press on the image each close it.
+  - Colour popover: opens; the colour button again closes it.
+  - Text: a click opens a focused field; typing then Enter places the label and enables Undo; a click on the label reopens it with its words; Escape commits without closing the editor; a drag moves it without opening it; Select double-click reopens it at the new place; a second Escape closes the editor.
+  - The screenshots stayed local and are not committed.
+- **Installer:** built from commit 162db08 with `python scripts/build-public.py` (2.90 MiB, SHA-256 c099e29462ce066766490c46505dfb6158be7e6610ce122383569f938ef69ca6) and kept in the git-ignored `artifacts/phase-7/`. It was not installed or run here.
+- **Not verified:** the docked editor window on Windows (size, centring, moving by the title, docking back), text placement against the exported PNG at 125–200% display scale, IME input in the label field, and Narrator.
+
+# Verification: redesign Phase 7: the side panel, toast Delete, popup drag and paste fix, December 8, 2026
+
+- **What changed:** ADR 0029.
+  - **Side panel:** the Library window is dressed as a panel on the right or left edge of the monitor's work area: no frame, no taskbar button, DWM rounded corners, 320–600 px wide. It hides 90 ms after focus moves to another process, unless Keep open is on. With Keep open on, Push other windows aside reserves the strip as an AppBar. "Open as a window", Trash and Settings show the normal Library window.
+  - **Panel rows:** click copies, Enter copies, → previews, ← closes the preview, drag into any app. Edit, Copy, Pin and ⋯ appear under the pointer. ⋯, right-click and Shift+F10 open the Clip menu, placed from a rectangle taken at click time; it flips above near the bottom and scrolls when tall. The Library window gets the same right-click menu.
+  - **Menus:** a press outside an open menu, the ⋯ that opened it included, only closes it; the click that follows is swallowed (`src/lib/menuGuard.ts`, shared with the clipboard popup). Wheel, blur and resize close menus; Home/End move within them.
+  - **Capture toast:** Delete (with Undo, Delete and Ctrl+Z keys), and no Windows caption: Tao keeps WS_CAPTION/WS_SYSMENU on undecorated tool windows, so `strip_frame` removes them for the toast and the clipboard popup.
+  - **Clipboard popup:** drag a row into any app; the popup closes when the drag starts.
+  - **Paste fix (ae1537e):** the paste guard reads the clipboard sequence after CloseClipboard, so a paste from the popup is no longer reported as "The clipboard changed".
+- **Checks:** `pnpm check`, `pnpm test` (220, including 2 new menu-guard tests), `pnpm build` and `cargo test --locked` (140 passed, 7 ignored) passed. New Rust tests cover panel bounds, scale and width limits, a narrow display, the AppBar strip, and the caption-free style.
+- **Visual and gesture check:** `tests/ui-harness.html?layout=panel` in headless Edge through the DevTools protocol, CPU slowed 4×:
+  - 320 (docked left), 380 and 600 px; dark, light and forced colours. No horizontal overflow; the header buttons and the six filter chips fit on one line at 320 px.
+  - Panel options: opens; pressing ⋯ again closes it; Escape closes it and returns focus to ⋯; a press on a row closes it without copying the row.
+  - Row ⋯: opens in view; pressing it again closes it. Right-click on the last row opens the menu above, in view; Escape closes it. Shift+F10 opens it for the active row.
+  - The Images chip shows only images; → opens and ← closes the preview.
+  - The screenshots stayed local and are not committed.
+- **Installer:** `python scripts/build-public.py` built `SnipyNest_2.0.0_x64-setup.exe` with the toast, popup drag and paste fix, but before the side panel (2.89 MiB, SHA-256 648ea7168f4448875ffb68fd590ed8bb492450988d97fd9acdeeadb915277f8e). It is kept in the git-ignored `artifacts/phase-7/`. A second build from commit 50f72bc includes the side panel and row menus (2.90 MiB, SHA-256 73699e89a5bc7d2332a39635127db359215a2d24832faa2583d779db4261c23c), in the same folder. Neither installer was installed or run here.
+- **Not verified:** the real panel window on Windows: placement on each of three monitors, mixed DPI, rounded corners, focus-loss hiding, the AppBar push and its release on exit, resizing by the edge, and the editor opening as a centred window from the panel and docking back. Paste from the popup into Notepad, a browser and Windows Terminal; the toast's Delete/Undo and caption removal on the installed build; dragging from the popup into Explorer, WhatsApp or a browser. Narrator announcements.
+
+# Verification: redesign Phase 6: snip freeze and the Capture toast, December 8, 2026
+
+- **What changed:** ADR 0028.
+  - **Snip freeze:** Screen snip now shows the captured desktop at once in native windows, one per display, while the overlay loads underneath. The freeze closes 120 ms after the overlay shows. Escape on the freeze cancels the snip.
+  - **Faster capture:** `capture_frame` uses a DIB section instead of GetDIBits.
+  - **Fewer round trips:** the `region-start` event carries the snapshot.
+  - **Capture toast:** it replaces the Capture Pad. It shows the picture (click to edit, drag to share); "Copied to clipboard", "Saved to Library" or "PDF saved to Library" with the size; Open Library; Dismiss; Edit or Open; and **Save as…**. Save as is the Windows Save dialog: PNG original, JPEG or PDF for an image, PDF for a PDF capture.
+  - **Copied or saved:** `image_arrived` now says whether the capture was copied.
+  - **Renames:** the Pad settings now name the toast.
+- **Checks:** `pnpm check`, `pnpm test` (216), `pnpm build` and `cargo test --locked` (135 passed, 6 ignored) passed.
+  - **New Rust tests:**
+    - `snip_freeze`: a display paints its own part of the frame, checked pixel by pixel in a memory DC. This caught that `StretchDIBits` counts source rows from the bottom.
+    - `save_as`: typed extensions and the picked file type decide the format; PNG is the untouched original; JPEG and PDF are valid.
+    - The toast placement test was updated for the larger window.
+  - **New JS tests:** `tests/capture-toast.test.mjs` (5) replaces `tests/pad-lifecycle.test.mjs`. It covers listeners attached before the first read and stale responses ignored; one native share per gesture; Dismiss and Open Library, with no window action during a share; Edit for an image and Open for a PDF; Save as naming the saved file; and the wording for copied, saved, PDF, several new captures and paused saving.
+  - `tests/region-session.test.mjs` now sends the snapshot in the start event. `tests/capabilities.test.mjs` checks the toast's grants, including `save_clip_as`.
+- **Capture timing on the owner's PC** (three displays, 4366 × 1920 bounding box, release build, `live_desktop_capture_timing`; only reads pixels into memory):
+  - the old capture: median 72–74 ms;
+  - the DIB section: 56–69 ms across runs;
+  - per-display parallel capture, tried and dropped: 58–67 ms, no reliable gain;
+  - the BMP copy for the overlay: about 5 ms.
+- **Browser check of the toast:** headless Edge ran the UI harness (`?surface=pad`) at 296 × 262. It covered 1×, 1.25×, 1.5× and 2× scale, light, dark and forced colours. All 17 checks passed:
+  - every element inside the card, with no scrolling;
+  - the detail line is not cut off;
+  - every control has a name;
+  - Save as reports the file;
+  - keyboard focus is visible;
+  - Escape dismisses, and Open Library works;
+  - no page errors.
+- **Installer:** `scripts/build-public.py` built `SnipyNest_2.0.0_x64-setup.exe` (3,026,451 bytes, unsigned; SHA-256 `93ce4986d0bc3ff27e9bebb13b497c95739bdec86d175bd2eb7fa9599551714b`) from this branch and passed the local-path check. Local only, not installed.
+- **Not checked:**
+  - **The installed app on the owner's PC:**
+    - the hotkey-to-freeze and hotkey-to-overlay times (`SNIPYNEST_PERF_LOG`, steps `snip: frozen` and `snip: shown`) against the plan's 100 ms gate;
+    - that the freeze lines up pixel for pixel with each display, including the portrait one;
+    - that the overlay replaces the freeze without a flash;
+    - Escape during the freeze;
+    - the toast's corner placement, transparency and shadow on Windows;
+    - the Save dialog;
+    - dragging from the toast.
+  - **Not built:**
+    - DXGI Desktop Duplication;
+    - per-display WebView overlays with selections handed between them.
+  - Narrator.
+
+## Earlier verification
+
+# Verification: redesign Phase 5: the Library, December 8, 2026
+
+- **What changed:** ADR 0027. The `main` window is now the Library: a normal Windows window (title bar, taskbar button, Alt+Tab, Snap, resizing, minimum 380 × 420) that opens centred at 1100 × 720 and remembers its place in `library-window.json`. It replaces the right-edge History sidebar; Peek and Pinned modes, the pin button and the custom title bar are gone. The shortcut and tray toggle it, X and Escape hide it, and a snip hides it and shows it again afterwards. Inside: sections with counts, a header count (`count_clips`), search, an endless grouped list or a grid, a preview pane, a selection bar, Trash with Undo, "Move all that match to Trash…", and Settings as pages. New storage kind `words` (text and code) and `link_clips` in the statistics. The popup's "Show in History" and "Open History", the Pad button and the shortcut list now say Library. Sidebar-only rules were removed from `App.css` (27.3 KB → 15.4 KB).
+- **Checks:** `pnpm check`, `pnpm test` (216), `pnpm build` and `cargo test --locked` (132 passed, 5 ignored) passed.
+  - New tests: `tests/library-model.test.mjs` (11: section counts, day groups, list and grid items, the key map in list, grid, search and Trash); `tests/history.test.mjs` rewritten (8: loading more without repeats, newest request wins, refresh in bounded chunks, the Text and Trash filters); two Settings tests (tab keys; Save hidden on About). Rust: six placement tests (first start, small display, restore, partly off screen, another display with a different scale, missing display) and `library_views_count_and_list_the_same_clips` (each section's count matches its list, including `words`).
+  - `tests/capabilities.test.mjs` checks the main window's new grants; `tests/clip-card.test.mjs` was removed with the card it tested.
+- **Browser check:** headless Edge drove the UI harness (`tests/ui-harness.html`, 122 synthetic clips) — 136 checks, none failed. Widths 390, 800, 1100, 1366, 1440 and 1920 px; 1×, 1.25×, 1.5× and 2× scale; light, dark and forced colours; reduced motion. No sideways overflow at any size; the preview is beside the list from 1001 px and opens over it below; at 390 px the sections become a row. Keyboard: arrows, Page Up/Down, Home (back to the top with its heading), End (loads all 122), Space and Shift+arrows select, typing starts a search, Ctrl+F and Ctrl+K focus it, ↓ returns to the list, Alt+2 copies the second clip, Delete then Ctrl+Z restores, Escape clears the preview, selection and search in that order. Grid columns follow the width; the More menu, Trash, Empty Trash dialog, Restore, Settings tabs and the empty state work. No page errors.
+  - Forced colours showed white-on-white text on accent buttons (system colours are kept, and the text backplate is white). Fixed for the Library's and the dialogs' primary buttons and re-checked.
+- **Speed (production build of the harness, CPU slowed 4×, 122 clips):** ArrowDown work p95 26.6 ms at 1366 px and 33.8 ms at 1920 px (median 20.5 and 23.2 ms); scrolling two rows p95 20.2 ms and 20.9 ms; grid ArrowDown p95 39.4 ms, scrolling 26.5 ms. Before deferring the preview, ArrowDown at 1920 px measured p95 60 ms; without the preview pane it is about 20 ms. A development-build run measures about 5× slower and is not used.
+- **Bundle:** main page JavaScript 174.3 KB (51.0 KB gzip) plus the shared editor and React chunk; the popup's own code is unchanged at 23.8 KB.
+- **Installer:** `scripts/build-public.py` built `SnipyNest_2.0.0_x64-setup.exe` (2,992,072 bytes, unsigned; SHA-256 `b0befb99faa766973d6faa2c225a2fc4f74ac5210857aee5eda44f8aa56bc8f5`) from this branch and passed the local-path check. Local only, not installed.
+- **Not checked:**
+  - The installed app on the owner's PC: first-start centring, saved bounds after a restart, opening on the display under the pointer, mixed-DPI moves (Windows rescaling), Snap and maximize, taskbar and Alt+Tab, the window hiding during a snip and coming back, native drag from rows and tiles, and the tray click. The owner checks these by hand.
+  - Memory with the larger main window; Narrator.
+  - Real Brave, Chrome or Edge: the harness runs the page in headless Edge only.
+
+## Earlier verification
+
+# Verification: redesign Phases 3–4: the clipboard popup, December 8, 2026
+
+- **What changed:** ADR 0026. Quick Clipboard is now its own `clipboard` window with its own page (`clipboard.html`, `src/clipboard/`). It loads hidden at start, keeps its list current while hidden, and opens below the text cursor (or at the pointer) without a resize or remount. The UI is the approved prototype's Native list: search, filter chips (All, Text, Images, Links, Files, Pinned), 48 px rows, preview, row and header menus, pause, "Don't save the next copy", Clear unpinned with Undo, Delete with Undo, and the key map in README. The main window no longer hosts it. New commands: `set_capture_paused`, `open_clip_link` (http and https only). `show_quick_clipboard` is gone. The "Text" filter now includes code, and "Files" is new.
+- **Checks:** `pnpm check`, `pnpm test` (203), `pnpm build` and `cargo test --locked` (125 passed, 5 ignored) passed.
+  - New tests: `tests/clipboard-popup.test.mjs` (13) covers single-flight paste, stale-search protection, copy-only sessions, the key map (IME, repeated Enter, Ctrl+C on selected search text, Alt+1–9, preview arrows), Escape layering, Clear and Delete with Undo, reset on close, and failures. Rust tests cover placement below and above the cursor, scaling and negative mixed-DPI work areas, the "Text" filter, and which links may open. `tests/capabilities.test.mjs` now includes the `clipboard` window and checks that it cannot delete permanently, erase data, change settings or capture.
+  - The old `tests/quick-clipboard-interaction.test.mjs` was removed with the component it tested; its cases moved to the new test file.
+- **Browser check:** headless Edge drove the UI harness (`tests/ui-harness.html?surface=quick`, synthetic clips) at 360 × 460 and 1×, 1.25×, 1.5× and 2× scale, light and dark, forced colours, and a short 360 × 340 window. Nothing overflowed and there were no page errors. Keyboard: focus starts in the search, arrows move the selection and `aria-activedescendant` follows, → and Escape open and close the preview, search highlights the match, Escape clears the search, Ctrl+K opens the row menu with focus inside it, Escape returns to the search, ⋯ on the last visible row opens a menu next to it and inside the window, Tab stays inside the popup, Clear asks first and Undo restores, and Enter pastes once. Empty and error states show.
+- **Speed (production build, CPU slowed 4×):** ArrowDown median 9.9 ms, p95 16.8 ms of work; scrolling two rows median 15.3 ms, p95 34.1 ms. A first development-build run measured 114 ms per arrow; rows are now memoised and the date formatter is cached.
+- **Bundle:** the popup's own code is 25.3 KB (8.3 KB gzip). With React and the Tauri API, shared with the main page, it loads 251.5 KB (79.7 KB gzip) of JavaScript, over the plan's 120 KB target; React DOM alone is most of it.
+- **Installer:** `scripts/build-public.py` built `SnipyNest_2.0.0_x64-setup.exe` (2,983,627 bytes, unsigned; SHA-256 `f8852d5bd655190c7439c8f0f1b37f5377c5b6cb9968d64280c480fec7d2be99`) from this branch and passed the local-path check. Local only, not installed.
+- **Not checked:**
+  - The installed app: the hotkey-to-visible time (`quick: start → shown → first_paint`, `SNIPYNEST_PERF_LOG`), idle memory with the extra WebView, caret placement in real apps (Notepad, Word, Chrome, Windows Terminal), blur closing, mixed-DPI moves between monitors, and paste from the new window. The owner checks these by hand.
+  - The forced-colours screenshot predates the search-box border fix.
+  - Narrator.
+
+## Earlier verification
+
+# Verification: redesign Phase 2b: paste everywhere, December 8, 2026
+
+- **What changed:** ADR 0025. Quick Clipboard picks paste keys by destination and clip, can paste a stored file's path into terminals, refuses to send keys to apps running as administrator and says so, and waits for focus with one `AttachThreadInput` retry. Settings › Shortcuts › Paste has "Images in terminals" and per-app keys.
+- **Checks:** `cargo test --locked` passed 122 tests (5 ignored). New tests: window classification, the key table for every destination and clip kind, path mode, per-app overrides and their validation, the guard order (an elevated app, like a closed app, lost focus, held keys or a changed clipboard, receives no input), settings serialisation, and the integrity check on the test process itself. `pnpm check` and `pnpm test` (192) passed.
+- **Installer:** `scripts/build-public.py` built `SnipyNest_2.0.0_x64-setup.exe` (2,966,280 bytes, unsigned; SHA-256 `a25dbe3425d6844bd6e741b5aa26a6c965517842996b706a6f21ac8565020135`) from this branch, which includes Phase 2, and passed the local-path check. Local only, not installed.
+- **Not checked (owner's hands-on matrix):** Notepad, Word, Chrome; Windows Terminal with PowerShell and Claude Code (text, and image showing `[Image #1]`); the legacy console; Git Bash; VS Code's terminal; an administrator PowerShell window (expect the message, no keys).
+
+## Earlier verification
+
+# Verification: redesign Phase 2 installer build, December 8, 2026
+
+- `scripts/build-public.py` built `SnipyNest_2.0.0_x64-setup.exe` (2,957,121 bytes, NSIS, unsigned) from the Phase 2 branch and passed its local-path check. SHA-256: `a72a2eaab6fc82c67e4555160cdb343898978b8ecc7e5dfb0a7c83c603e3071e`. The copy is local only (`artifacts/` is git-ignored).
+- **Not checked:** installing it, the uninstaller checkbox, and every window's commands at run time (ADR 0024). The owner runs these by hand.
+
+## Earlier verification
+
+# Verification: redesign Phase 2, step 4: per-window permissions and release CSP, December 8, 2026
+
+- **What changed:** ADR 0024. An app command manifest in `build.rs`; separate capabilities for the main window, the Capture Pad and the snip overlay, each granting only the commands its interface calls; `opener:default` removed; the release CSP no longer allows `localhost:1420` (kept in `devCsp`).
+- **Checks:** `cargo test --locked` built with the new manifest and capabilities (tauri-build validates every permission name) and passed 117 tests (5 ignored). The new `tests/capabilities.test.mjs` (7 tests) passed: it derives each window's commands from its imports and requires exact grants. A first run caught a missed command hidden behind a nested generic type; the test was fixed and the grant was already present.
+- **Not checked:** the installed app. Every surface must be exercised once (history, Quick Clipboard, editor, Settings including key recording and browser connection, Pad, snip overlay) to confirm no command is refused at run time.
+
+## Earlier verification
+
+# Verification: redesign Phase 2, step 3: Erase all data, December 8, 2026
+
+- **What changed:** Settings › Privacy › Erase all data (hold 1.5 s by pointer, Space or Enter) deletes every clip and stored file, rebuilds the database file, shreds dragged files and upgrade backups, clears the WebView's cache and storage (drafts, theme), hides the Pad and keeps settings. The uninstaller's checkbox now reads "Also delete my clipboard history and settings" and also removes the legacy data folder where history lives (it previously removed only the bundle folders, so history stayed).
+- **Checks:** `cargo test --locked` passed 117 tests (5 ignored), including a new test that erases text, Trash and an image, then checks the raw database and log bytes, the empty image folder and the kept settings. `pnpm check` and `pnpm test` (185 tests, including the hold timing: early release cancels, key repeat does not restart) passed.
+- **Not checked:** the button on screen, clearing WebView data in the running app, and the uninstaller (the installer was not rebuilt in this step).
+
+## Earlier verification
+
+# Verification: redesign Phase 2, step 2: real deletion, December 8, 2026
+
+- **What changed:** ADR 0023. Secure delete in SQLite and the search index, incremental vacuum and a log checkpoint after deletes, overwrite-then-delete for images, PDFs, previews, upgrade backups and dragged files, and `no-store` for clip images.
+- **Regression first:** a new test writes a synthetic marker, empties Trash and searches the raw `test.db` and `test.db-wal` bytes. With secure delete turned off it failed; with the change it passes.
+- **Checks:** `cargo test --locked` passed 116 tests (5 ignored), including the deletion test, the backup clean-up test, the drag-session sweep test and two erase tests.
+- **Not checked:** an installed upgrade from 2.0.0 (the one-time `VACUUM` time on a large history), drops into real apps within the five-minute grace period, and SSD behaviour.
+
+## Earlier verification
+
+# Verification: redesign Phase 2, step 1: privacy check before storage, December 8, 2026
+
+- **What changed:** copies are checked before they are stored (ADR 0022): ignore next copy, password managers and user ignore rules, and secret detection. Window titles are off by default and turning them off clears stored titles. Settings has a Privacy page; the tray has "Ignore next copy".
+- **Checks:** `cargo test --locked` passed 111 tests (5 ignored), including 13 new privacy tests (provider formats with synthetic keys built at run time, private keys, JWTs, connection strings, assignments, references and placeholders, everyday copies that must not match, the scan limit, rules and the one-time skip) and a database test for window titles. `pnpm check`, `pnpm test` (183 tests, including the new list and notice tests) and `pnpm build` passed.
+- **Not checked:** the installed app on Windows, copies from real password managers and browsers, the Privacy page on screen, and false-positive rates on real clipboard history.
+
+## Earlier verification
+
+# Verification: redesign prototype, design-skills review pass, December 8, 2026
+
+- **What changed:** the round 2 prototype (`design/prototype/`, not app code) was reviewed against public design skills, read from their sources and not installed into the repository:
+  - Used: Jakub Krehel's interface skills (better UI, typography, colours, accessibility), Emil Kowalski's animation standards, transitions.dev's open/close guidance, and aiforui's break-UI, layout-shift and animation reviews.
+  - Not used: tasteskill and stageshow, which target landing pages and marketing layouts rather than tool windows.
+- **Fixes from the review:**
+  - Deleting a clip shows an Undo toast that stays until it is used or dismissed; other toasts leave after 5 s and pause while hovered or focused, and every toast has a Dismiss button.
+  - Deleting for good (one clip, several, or Empty Trash) asks first in a modal dialog that starts on Cancel and returns focus to where it came from. A stale dialog can no longer linger behind a new one.
+  - "Hold to erase all" works by holding Space or Enter, and stops on release or focus loss.
+  - Hover styles apply only on devices that can hover. Small handles have a larger hit area. Headings and paragraphs use balanced wrapping. Interface text uses typographic apostrophes; counts use proper plurals.
+  - The editor announces the selected mark to screen readers. Extension Area mode: Enter captures the visible area, and the hint says so.
+  - The clipboard popup fits short screens (it was cut off at 200% zoom). Library thumbnails were invisible and the editor's number fields were 14 px wide; both fixed. Narrow sidebars, tabs and the tool rail scroll with thin scrollbars instead of clipping.
+- **Checks in headless Edge** (`node design/prototype/check.mjs`, each group in a fresh browser): 53 layout runs with no overflow, off-screen or clipped content and no text below WCAG AA contrast, now also at 320 px and 200% zoom. The new safety group checks the persistent Undo toast, the confirm dialog (Escape keeps the Trash, confirm empties it), keyboard hold-to-erase and the editor announcement.
+  - CPU slowed 4x: editor drag worst frame 50 ms (1 of 65 over 34 ms); clipboard search typing had one 103 ms long task; library scroll through 1,000 clips had 8 of 160 frames over 34 ms (worst 50 ms), and typing a library search one 137 ms long task. The groups that had failed on timing passed when run again alone.
+  - Fixed waits in the checks were replaced by waits for the expected state, and a stalled screenshot is retried once, because a full run on a busy machine failed three groups on timing alone.
+- **Not checked:** Brave, Firefox, Narrator, touch, real mixed-DPI monitors, and the real app (nothing in `src/` changed).
+
+## Earlier verification
+
+# Verification: redesign Phase 1 prototype, round 2, December 8, 2026
+
+- **What changed:** the design prototype (`design/prototype/`, not app code) gained the Library with Settings, the Editor and the browser extension popup. The snip preview's Edit button and the clipboard's Edit, Library and Settings items now open those screens.
+- **Checks in headless Edge** (`node design/prototype/check.mjs`, every group in a fresh browser):
+  - Library, Settings, Editor and extension at 390, 1366, 1440 (dark), 1920 px, 150% scale and 1366 dark: no page overflow, nothing off-screen or clipped, no text below WCAG AA contrast (lowest 4.64).
+  - Library keyboard: one Tab stop for the whole list; arrows, Space to select, Delete to Trash, Ctrl+Z restores with focus kept; End reaches row 1,000; settings tabs move with the arrow keys.
+  - Editor text, at 1366 and 390 px: click types in place; the label drags while the Text tool is on; double-click edits it again; the corner handle resizes it; three Ctrl+Z steps return it to where it was typed.
+  - Extension at 1366 and 390 px: ready, first-run permission explainer, capturing with Cancel, done, Esc closes and returns focus, desktop app closed, protected page, and Area drag. No page errors.
+  - Forced colours and reduced motion for the three new screens: selection outlines show, nothing animates.
+  - CPU slowed 4x: editor box drag and pen had no frame over 34 ms. Library scroll through 1,000 clips had 4 to 8 of 160 frames over 34 ms (worst 67 ms); typing a search had one long task of 104 to 129 ms; grid scroll had at most 3 slow frames.
+  - The round 1 checks still pass (clipboard layout, keyboard, row-menu regression, states, reduced motion, forced colours, snip).
+- **Chrome:** the round 2 layout, Library keyboard, editor text and extension groups also passed in Chrome.
+- **Not checked:** Brave, Firefox, Narrator, touch, real mixed-DPI monitors, and the real app (nothing in `src/` changed). The multi-monitor snip is not mocked in the prototype; it is built and measured on the owner's three monitors in Phase 6. In one long run the Library speed group timed out once in headless Edge; it passed in three separate runs.
+
+## Earlier verification
+
+# Verification: redesign Phase 0 baseline, December 7, 2026
+
+- **Memory, installed 2.0.0 (release build at idle in the tray):** `scripts/measure-memory.ps1` sampled the app and all its child processes for 10 seconds: 9 processes (8 WebView2), **304.4 MiB private memory**, 617.1 MiB summed working sets (shared pages are counted more than once), and no measurable CPU time over the window. History had been opened earlier in that session, so this is not a cold-start figure. The redesign budget is 120 MiB private at idle.
+- **Clipboard privacy markers:** `scripts/clipboard-formats.ps1` lists the formats on the clipboard without printing content. A synthetic copy carrying `CanIncludeInClipboardHistory = 0` was listed with its value, and plain text showed no marker.
+- **Not checked yet:**
+  - Whether Chrome's and Edge's own "Copy password" buttons add a privacy marker. That needs a real saved password; the owner runs the script right after copying one.
+  - Latency baselines (`SNIPYNEST_PERF_LOG`). They need the hotkey flows driven on the desktop, and are recorded at the start of Phase 3 against the same build as the after-numbers.
+
+## Earlier verification
+
+# Verification — SnipyNest 2.0.0 release preparation, December 7, 2026
+
+- **Version:** 2.0.0 is aligned across `package.json`, `src-tauri/Cargo.toml` (and `Cargo.lock`), `src-tauri/tauri.conf.json` and `extension/manifest.json`. The README, Companion README and ARCHITECTURE headers are updated.
+- **ADRs:**
+  - 0019: Windows 11 design system shared with the Companion.
+  - 0020: annotation edit records for the Select tool.
+  - 0021: direct snip copy and lazy drag rendering.
+- **Docs:** ARCHITECTURE lists the new modules. `docs/ACCEPTANCE-2.0.md` lists the manual Windows and browser checks that tests cannot certify.
+- **Checks:** Rust passed 97 tests (5 ignored), the frontend and Companion suites passed 181 tests, and the type check and build passed.
+- **Installer:** `scripts/build-public.py` built `SnipyNest_2.0.0_x64-setup.exe` (2,926,013 bytes, NSIS, unsigned) and passed its local-path check.
+  - `scripts/package-release.py` verified the installer copy and `SnipyNest-Companion-2.0.0.zip` (39,700 bytes; 18 source files, plus the licence and notices).
+  - SHA-256 of the installer: `8a5ada0f1fcf830f67314c30389bc00f8ed4b303f76e961fe6f02689040fd85f`.
+  - SHA-256 of the Companion zip: `a418f01ede5ef6f6561fdc8b67dd7cf267264840ff9ffb240eceba0999329cdd`.
+  - The artifacts are local only (`artifacts/` is git-ignored).
+  - The installer was not run: install, upgrade from 1.7.0 and uninstall are untested.
+- **Not done:** no GitHub Release was published and nothing was uploaded; publishing needs maintainer approval. The acceptance checklist has not been run.
+
+## Earlier verification
+
+# Verification — SnipyNest 2.0 off-main-thread export and draft encoding, December 7, 2026
+
+- **Before:**
+  - Every export ran a synchronous `toDataURL` on the full canvas.
+  - Every autosave, 900 ms after a change, re-encoded the full baseline as PNG on the UI thread, then copied the whole draft through `JSON.stringify` and `JSON.parse`. On large images this could pause the editor.
+- **Now:**
+  - `canvasToPngUrl` encodes with `canvas.toBlob`, which runs off the main thread in Chromium/WebView2, with `toDataURL` as the fallback. Export uses `exportPngAsync`.
+  - `snapshotAsync` caches the encoded baseline until the baseline changes (first use, or an undo-limit merge), so autosaves usually encode nothing.
+  - Snapshots copy the action lists.
+  - `saveDraft` deep-copies only the small parts. The image string is immutable, so it is passed through, and it still counts toward the 64 MB limit.
+- **Why not OffscreenCanvas in a worker:** the document canvas would have to be transferred or copied for each export. `toBlob` already encodes off-thread without a pixel copy.
+- **Tests:** new tests cover one encode for repeated snapshots, a separate action list per snapshot, async and sync export matching, and the draft image being kept and counted toward the limit. The frontend suite passed 181 tests; the type check and build passed.
+- **Not measured:** the frame time on a real 40-megapixel image in WebView2.
+
+# Verification — SnipyNest 2.0 editor Select tool, December 7, 2026
+
+- **Model (`src/annotation/document.ts`, `hit-test.ts`):**
+  - Annotations keep their place in the history. A move, restyle or delete replaces the annotation in place and adds an `edit` record holding the before and after. Undo and redo swap them back and forth and redraw.
+  - A delete leaves a hidden placeholder, so later indices stay stable.
+  - Edit records count positions across history merged into the baseline by the undo limit. If an edit's target was merged, it can no longer be reverted.
+  - Drafts save that offset.
+  - Only annotations after the last crop can be selected, because earlier ones are in pre-crop coordinates.
+  - Hit testing: strokes (pen, highlight, line, arrow) by distance to the stroke; shapes, labels and steps by their area. Reach is about 6 screen pixels at any zoom.
+- **Editor:**
+  - While dragging, the original is left out of the canvas and its moved copy is drawn on the preview.
+  - The dashed accent outline is drawn on the preview canvas only. It reads the selection through refs, so an animation frame from an earlier render cannot erase it.
+  - Delete and Backspace remove the selection, and arrow keys nudge it (Shift for ten pixels). Colour or stroke changes restyle it. Escape clears it before closing anything.
+  - Changing tool, undo and redo all clear the selection. The shortcut is S.
+- **Tests:**
+  - New document tests cover move, undo, redo, delete and undoing a delete with real pixel results, plus no selection before a crop and hiding only the dragged original.
+  - New hit-test tests cover strokes versus areas, bounds and copying on move.
+  - The frontend suite passed 179 tests, and the type check and build passed.
+- **Visual check:** in headless Edge, a box was drawn in the Quick edit fixture, then selected, dragged and recoloured with synthetic pointer events. The box moved, the outline showed in light and dark, and the colour changed.
+- **Not verified:** pen and touch input on a real device, and very long histories near the 256-action limit.
+
+# Verification — SnipyNest 2.0 accessibility and display-scale pass, December 7, 2026
+
+- **Contrast:** a new test (`tests/contrast.test.mjs`) reads `tokens.css` and `extension/popup.css` and requires 4.5:1 in light and dark for:
+  - text and muted text on the surface, panel and raised fills;
+  - accent on panel, surface and accent surface;
+  - on-accent on accent;
+  - danger on panel and danger surface;
+  - success and warning on panel.
+  - It also requires the Companion neutrals and accent to match the desktop. All pairs pass.
+- **Labels:** a source scan found no icon-only `<button>` without an `aria-label` in `src/`.
+- **Hidden controls:** selection boxes, Pin and Quick Clipboard row actions are hidden with opacity, not `display`, so they stay focusable and appear on `:focus-within`.
+- **Display scale:** the editor preview used to cap its backing store at 2×, so it was blurry at 250% and 300%. It now uses the real scale, bounded to 4096 × 4096 backing pixels (`src/lib/pixelRatio.ts`). A `matchMedia` resolution listener resizes the preview when the window moves to a monitor with another scale.
+- **Tests:** the frontend suite passed 174 tests, including new tests for the pixel budget and for re-subscribing after a scale change. The type check passed.
+- **Not verified:** Narrator walkthroughs, a real move between 100% and 200% monitors, and forced colours on Windows.
+
+# Verification — SnipyNest 2.0 shortcut conflict messages, December 7, 2026
+
+- **Native:**
+  - `conflict_message` in `clipboard/listener.rs` names each shortcut that `RegisterHotKey` refused, both at startup and on Save, where it adds that the previous shortcuts were kept.
+  - `Preferences::validate` names the field with a format error, and both fields that share a shortcut, however it is spelled.
+  - An unreadable stored shortcut now falls back to its default instead of stopping the listener thread.
+- **Settings:**
+  - `src/lib/shortcuts.ts` mirrors the native parser. Global shortcut rows show errors (format, duplicate) and warnings (Ctrl+letter combinations common in apps) as you type, with `aria-invalid` and `aria-describedby`.
+  - Save is blocked only by errors, and it then opens the Shortcuts page.
+- **Tests:**
+  - Rust passed 97 tests (5 ignored), with new tests for conflict naming and duplicate and format messages.
+  - The frontend suite has new tests for the parser and checks, and for settings blocking an invalid save but allowing a warning.
+  - A visual check of the Shortcuts page with a duplicate and a warning was done in headless Edge.
+- **Not verified:** a real conflict with another running app, which needs Windows with a second app holding the hotkey.
+
+# Verification — SnipyNest 2.0 Companion redesign, December 7, 2026
+
+- **Styles:** `extension/popup.css` is rewritten on tokens that mirror `src/styles/tokens.css`, covering light, dark, reduced motion and forced colours.
+- **Popup:**
+  - The markup gains icon tiles for the three capture cards and a settings icon button. The slow option becomes a `role="switch"` toggle, and Capture is the one primary button.
+  - All element IDs that `popup.js` uses are unchanged.
+- **Options and result pages:** these gain the app tile and `primary` buttons (Change browser shortcuts, Enable desktop-key access, Copy image).
+- **Visual check:** headless Edge rendered the pages from the dev server without the `chrome` APIs, so they show only static layout. Checked:
+  - the popup in light (with a stand-in last capture) and in dark (options open, progress shown);
+  - options in light, and the result page in dark.
+- **Tests:** the frontend and Companion suites passed 164 tests, including the popup MV3 script check.
+- **Not verified:** the loaded extension in Brave, Chrome or Edge, real shortcut text in keycaps, and popup height limits.
+
+# Verification — SnipyNest 2.0 Quick Clipboard and Capture Pad restyle, December 7, 2026
+
+- **Scope:** CSS only (`QuickClipboard.css`, `CapturePad.css`). The markup, keys and IPC are unchanged.
+- **Quick Clipboard:**
+  - Selector-bar categories and Windows list rows with an accent pill on the active row.
+  - Pin and Copy show on the active or hovered row, and pinned rows keep a filled pin.
+  - Close turns red on hover, the info bar is tinted, and the confirm buttons are standard and destructive.
+  - There are still no transitions or press scaling.
+- **Capture Pad:** neutral rail hovers, with Quick edit in the accent and Close in red. The count is an accent pill, and under reduced motion the arrival is a fade.
+- **Visual check:** headless Edge rendered the UI fixture: Quick Clipboard at 400 × 520 and the Pad at 260 × 160, in light and dark. The editor and Screen snip prompt were re-checked for regressions in light and dark.
+- **Tests:** the frontend suite passed 164 tests.
+- **Not verified:** the real flyout over other apps, high-contrast mode and touch.
+
+# Verification — SnipyNest 2.0 History and Settings redesign, December 7, 2026
+
+- **History:**
+  - Screen snip moved from its own row to the title row (`SidebarHeader`), with the snip shortcut in its tooltip and `aria-keyshortcuts`. A Paused chip shows while capture is paused.
+  - Filters became a selector bar with an accent pill.
+  - Cards: a type badge that the selection box replaces on hover, focus, selection or select mode; a hover-only Pin unless pinned; code blocks; a selection pill.
+  - Arrow-key focus rings appear only after keyboard navigation, using `data-keyboard` on the list, which a pointer press clears.
+  - Window Close turns red on hover. On touch screens (`hover: none`), the selection boxes and Pin are always shown.
+- **Settings:**
+  - Four pages in a selector bar, with card rows and `role="switch"` toggles. Save sits in a sticky bar. An invalid field on a hidden page opens that page and reports the error.
+  - The History key reference and Companion note moved to Shortcuts. Stats and Empty Trash moved to Storage.
+  - The README paths to settings are updated.
+- **Visual check:** the UI fixture (`tests/ui-harness.html`, synthetic data) was rendered in headless Edge through the DevTools protocol:
+  - History at 380 and 320 px, in light and dark;
+  - the Pinned and Trash views;
+  - each Settings page at 400 and 320 px;
+  - Quick Clipboard and the Quick edit editor, to check that the shared button and keycap styles did not break them.
+  - The screenshots stayed local and are not committed.
+- **Tests:** a new test covers switching settings pages, hiding Save on Storage, and opening the page of an invalid field. The frontend suite passed 164 tests (the settings test now stubs every icon). The type check and build passed. Rust was not changed, so cargo test was not re-run.
+- **Not verified:** Mica behind the new header in the real window, Narrator announcements for the switches and settings pages, forced colours on a real desktop, and 150%/200% display scale.
+
+# Verification — SnipyNest 2.0 editor: text labels and step restart, December 7, 2026
+
+- **Label background:** the Text option draws a box with rounded corners in the markup colour behind all lines, with 0.3 em padding. The text is black or white, whichever has the higher WCAG contrast (`readableTextColor`). The flag is stored on the action, so drafts, undo and redo keep it.
+- **Restart numbering:** the Step option makes the next step 1. Later steps count on from it, and undoing that step restores the earlier numbering. The button is disabled when the next step is already 1.
+- **Tests:** new tests cover the label colour choice for five colours, the box geometry and drawing order, and plain text drawing no box. The frontend suite passed 163 tests, and the type check and build passed. Rust was not changed, so cargo test was not re-run.
+- **Not verified on a real desktop:** label rendering with Segoe UI at each stroke size. Screen snip has no label toggle yet; it uses plain text.
+
+# Verification — SnipyNest 2.0 editor: Pixelate, tool shortcuts and remembered style, December 7, 2026
+
+- **Pixelate:** a new tool, drawn by `drawAnnotation` in `src/annotation/document.ts`.
+  - The area is clamped to whole image pixels (`pixelateGrid`). It is shrunk to one pixel per block with smoothing, then drawn back without smoothing.
+  - Blocks are at least 6 pixels and three times the stroke width.
+  - The preview reads the document canvas, so it matches the committed result. Undo and redo replay it in order.
+  - The hint says pixelation can sometimes be reversed and points to Redact.
+- **Tool shortcuts:** these are single letters with no modifier (`toolForKey` in `annotator/model.ts`). They are ignored in text fields, on key repeat, while busy or drawing, and in Screen snip before an area is chosen. Tooltips and `aria-keyshortcuts` show them. Choosing Text by key opens the Screen snip text field.
+- **Style:** a colour picker sits beside the preset colours in the editor and in Screen snip. Colour and stroke are kept in local storage (`src/annotation/markup-style.ts`). Malformed values fall back to red, Medium.
+- **Tests:** new tests cover the pixelate grid, letter shortcuts with and without Ctrl, and style storage, including corrupt and blocked storage. The frontend suite passed 162 tests, and the type check and build passed. Rust was not changed, so cargo test was not re-run.
+- **Not verified on a real desktop:** pixelate appearance and speed on large areas, and key handling with non-Latin keyboard layouts.
+
+# Verification — SnipyNest 2.0 Quick Clipboard number keys and snip loupe, December 7, 2026
+
+- **Quick Clipboard:** 1–9 paste the matching row when the list has focus, and Alt+1–9 do the same while typing a search. Plain digits still type into the search. Rows show their number, and the footer names the keys. A new interaction test covers digits in the search, Alt+1 pasting row one, and Alt+9 with no ninth row doing nothing.
+- **Screen snip loupe:** while selecting, a 15 × 15 pixel magnifier at 8× shows the colour and pixel position under the pointer (`components/annotator/Loupe.tsx`).
+  - It draws in an animation frame without React renders, follows the pointer through `transform`, flips at screen edges and hides outside the capture.
+  - Where pixels cannot be read, it shows only the position.
+  - The editor harness stubs it as a leaf.
+- **Tests:** the frontend suite passed 158 tests. The type check and build passed.
+- **Not verified on a real desktop:** loupe position at mixed DPI and its frame cost on 4K.
+
+
+# Verification — SnipyNest 2.0 Windows 11 design foundation, December 7, 2026
+
+- **DESIGN.md** is rewritten for the Windows 11 direction. It adds motion, accessibility and surface rules, and credits the four MIT sources and the Windows 11 guidance.
+- **Tokens:** these live in `src/styles/tokens.css` and cover colour roles, radius, spacing, type ramp, elevation, motion and layers, in light and dark. Shared CSS, the editor, Quick Clipboard and the Pad now use the token radii, shadows and fills. Text boxes have the Windows focus underline.
+- **Motion:**
+  - Buttons scale to 0.97 when pressed. This is off for Quick Clipboard and under reduced motion.
+  - Dialogs grow from 96% with a fade; under reduced motion they only fade.
+  - The Pad arrival animation uses the token easing.
+- **Theme:** System (the default) follows Windows light or dark mode, alongside Light and Dark, in both desktop and Companion settings.
+- **Accent:**
+  - The Windows accent is read from `HKCU\Software\Microsoft\Windows\DWM\AccentColor` and contrast-adjusted, and it is the default. SnipyNest teal can be chosen in Settings.
+  - In forced colours, the system colours apply.
+- **Mica:**
+  - Mica is applied to the History window only when the build is 22000 or later and transparency effects are on.
+  - The native window theme follows the app theme.
+  - Otherwise, and under `prefers-reduced-transparency`, backgrounds stay solid.
+- **Tests:** Rust passed 95 tests (5 ignored), including the accent byte order and the Mica support gate. The frontend suite passed 157 tests. New tests cover accent contrast for seven accents in both themes, and the System theme following and ignoring Windows changes. The type check and build passed.
+- **Not verified:** these were not seen on a real desktop:
+  - Mica appearance, the accent on real Windows settings and window theme switching;
+  - Windows 10 fallback, mixed DPI and narrow layouts.
+
+## Earlier verification
+
+# Verification — SnipyNest 2.0 Companion capture speed and reliability, December 7, 2026
+
+- **Pinned elements:** these are found with one scan, including open shadow roots, and then tracked with a `MutationObserver` over added nodes and `class`/`style` changes. Before, every element was queried with `getComputedStyle` on every frame. A change to `<html>` or `<body>` triggers a full rescan, so the worst case is the old cost.
+- **Frame wait:** the fixed per-frame wait is now 250 ms instead of 500 ms. After that, the capture waits up to 1.2 s for images in view that are still loading (`img.decode`). Slow pages is unchanged at 1.4 s. The 550 ms `captureVisibleTab` floor still applies.
+- **Scrollbars:** these are hidden during scrolling capture, after panel selection, and restored afterwards with the other temporary styles.
+- **Visible area:** this delivers the captured PNG without decoding and encoding it again.
+- **Large pages:** pages above 32 MP or 32,767 px are scaled down to fit, to no less than half resolution, instead of being refused. `scaledBand` tiles the frame bands without gaps.
+- **Encode timeout:** encoding gets a 90 s timeout. Before, it shared the 20 s per-frame timeout, which could close the offscreen document during a long encode.
+- **Protected pages:** extension stores, the PDF viewer and browser pages now get a clear explanation. A missing site permission keeps its own message.
+- **Tests:** the frontend and Companion suite passed 152 tests. New tests cover scaled geometry and band tiling, single-frame pass-through versus stitched encoding, and protected-page messages. Existing tests confirm that pages are restored, including the new scrollbar style.
+- **Not verified:** these are simulated browser tests. They do not certify Chrome, Edge or Brave on real pages, image-load waiting, shadow-DOM headers or capture timings.
+- **Unchanged:** the 400 ms desktop-key poll. The native host needs it for fresh focus state and to deliver key presses within 2 s.
+
+## Earlier verification
+
+# Verification — SnipyNest 2.0 clipboard and history bug fixes, December 7, 2026
+
+- **Excel and OneNote copies:** these also carry a picture of the selection, so they were saved as images.
+  - When the clipboard has a document or spreadsheet marker (`Csv`, `Biff12`, `Biff8`, `XML Spreadsheet` or `Rich Text Format`) and non-blank Unicode text, the text is now saved.
+  - "HTML Format" is excluded on purpose, because browsers add it to copied images.
+  - A new live-clipboard test using a synthetic Excel-style copy is included, but it is ignored by default and was not run.
+- **Code detection:** detection now needs several independent signals (`clipboard/classify.rs`). Before, any `{…}`, `fn ` or `const ` made a clip Code. Tests cover code in Rust, JS, Python, SQL, JSON, C and HTML, and sentences, notes and addresses that must stay text.
+- **Storage stats:** PDFs are no longer counted as text, and a separate `file_clips` count appears in Housekeeping when there are any.
+- **Trash text:** the empty Trash message now shows the configured retention period, not a fixed "30 days".
+- **Edited images:** these now keep their origin: "Edited from Paint", kept across repeated edits.
+- **Removed commands:** the unused IPC commands `export_clips` (wrote to any folder the WebView named), `prepare_drag_drop` and `get_clip_file_path` were removed. Export still uses the folder picker.
+- **Tests:** Rust passed 93 tests (5 ignored: 4 live-clipboard tests and 1 benchmark). The frontend suite passed 149 tests.
+- **Not verified:** real copies from Excel, OneNote, Word, PowerPoint or Firefox's Copy image.
+
+## Earlier verification
+
+# Verification — SnipyNest 2.0 history rendering and search, December 7, 2026
+
+- **History cards:** `ClipCard` is memoised, and App passes it stable handlers (`useStableHandlers`). Cards now re-render only when their own data changes.
+- **Search index:** schema step 2 adds `clips.search_key`, a contentless FTS5 trigram index `clips_search` and sync triggers. It drops the unused `clips_fts` word index.
+- **Search rule:** history, Quick Clipboard and "Trash all matching" share one rule, `db::search_condition`.
+  - Queries of 3+ characters use the index, with Unicode case folding.
+  - Shorter queries scan as before, with ASCII folding.
+  - Matching stays literal and substring-based.
+- **Backup:** 1.x databases are now backed up before the first upgrade.
+- **Tests:** Rust passed 88 tests (4 ignored). New tests cover:
+  - Unicode case folding, mid-word substrings, source titles, literal quotes and `%_`, and the short-query fallback;
+  - removal from the index on delete;
+  - backfill and backup of 1.x history.
+  The frontend suite passed 149 tests, including the stable-handler hook.
+- **Not measured:** query time on a large real history, and the one-time `VACUUM INTO` and backfill time at first 2.0 start.
+
+## Earlier verification
+
+# Verification — SnipyNest 2.0 drag start, December 7, 2026
+
+- **No decode at drag start:** the drag no longer decodes the image before `DoDragDrop`.
+  - CF_DIBV5 is rendered from the PNG on its first `GetData` and cached for the rest of the drag. Explorer and browsers, which read only the file or PNG, never pay for it.
+  - The PNG bytes are shared between formats instead of copied.
+- **Drag image:** the drag now shows the clip's 160 px cached thumbnail under the pointer, through the shell `IDragSourceHelper`.
+  - The data object now accepts HGLOBAL `SetData` (capped at 16 MiB), which the helper needs to store the image. Other media are refused.
+  - If the helper is unavailable, the drag works as before.
+- **Cleanup off the drag path:** expired drag sessions are swept on a background thread after each drag, as well as at startup, not before staging.
+- **No list re-render:** the Sidebar no longer re-renders every card at drag start. A ref guards the drag instead of the shared busy state.
+- **Tests:** Rust passed 87 tests (4 ignored). New tests cover:
+  - lazy DIB rendering: nothing is decoded before a request, the output is cached, and pixels are correct;
+  - SetData ownership and round-trip;
+  - drag-image premultiplication and size bound.
+  The frontend suite passed 148 tests.
+- **Not verified on a real desktop:**
+  - the drag image's appearance in Explorer, Word, Paint, Chrome, Teams and Slack;
+  - DIB paste into targets that ask for CF_DIBV5 during DragOver;
+  - timings.
+- Releasing the mouse button before the drag starts still ends silently.
+
+## Earlier verification
+
+# Verification — SnipyNest 2.0 selection dimming, December 7, 2026
+
+- **Dimming:** the area outside the selection is now dimmed by up to four solid panels (`components/annotator/SelectionDim.tsx`). They replace the desktop-sized `box-shadow` on the crop box and the `filter: brightness` on the snip canvas, which repainted the whole frame on every pointer move.
+- **Close listener:** the editor now subscribes to `editor-close-request` once instead of on every render. Before, each pointer move added and removed an IPC listener.
+- **Tests:** new tests in `tests/selection-dim.test.mjs` check that the panels cover exactly the area outside the selection at any scale, with no negative sizes. All 148 frontend tests passed, and the type check and build passed.
+- **Not verified:** frame timing on a real 4K or dual-monitor desktop. The dim colour without a selection is now the crop tint, not a 65% brightness filter.
+
+## Earlier verification
+
+# Verification — SnipyNest 2.0 Screen snip speed, December 7, 2026
+
+- **Copy order:** Copy now closes the overlay before encoding and publishing. Ending the session decides a race with Escape, so a cancelled Copy writes nothing.
+- **No re-decode:** for an unannotated selection, the clipboard formats are built from the frame's pixels without decoding the PNG again.
+  - CF_DIBV5 and CF_DIB now share one row-flipped pixel buffer, copied a row at a time. The BMP encoder and the per-pixel loop are gone.
+  - The clipboard PNG uses fast lossless compression. History re-encodes its own normalised original.
+- **Busy clipboard:** a busy clipboard now leaves the capture in history (unless capture is paused) and reports this, instead of leaving the overlay open.
+- **Capture wait:**
+  - The fixed 40 ms wait is gone. Capture starts at once when no SnipyNest window was showing.
+  - When one was showing, capture waits for two DWM compositions, falling back to 40 ms if composition is unavailable.
+  - The overlay is moved or resized only when the desktop layout changed.
+  - The frame is captured straight into its BMP buffer, which removes one full-frame copy.
+- **Tests:** Rust passed 85 tests (4 ignored, as before), including a test of the DIB header and row flip decoded as a BMP, and a test that fast PNG output is pixel-identical. The frontend suite passed 145 tests.
+- **Not verified on a real desktop:**
+  - paste of the new CF_DIB/CF_DIBV5 into Paint, Word or Teams;
+  - DwmFlush timing with a visible Sidebar;
+  - the new latency figures.
+- Capture errors still appear only in the main window, so they are not seen while it is hidden.
+
+## Earlier verification
+
+# Verification — SnipyNest 2.0 editor split (Foundation C), December 7, 2026
+
+- `AnnotatorModal.tsx` went from 975 to 747 lines.
+  - **Moved out:** tools, palette, stroke presets, edge labels and hints are now in `components/annotator/model.ts`. The header, tool options, crop overlay, crop actions, footer, feedback, close prompt and region context menu are now hook-free child components.
+  - **Behaviour:** the markup and the disabled rules are unchanged.
+  - **Stayed put:** state, gestures, keyboard handling and export remain in the parent.
+- The editor interaction harness now renders the production child components inline, instead of stopping at the parent, and resolves their imports to the same adapters. All 16 editor interaction tests passed unchanged. The suite passed 145 tests, and the TypeScript check and production build passed.
+- No visual comparison was made on a real desktop.
+
+## Earlier verification
+
+# Verification — SnipyNest 2.0 schema versioning (Foundation B), December 7, 2026
+
+- `clips.db` now carries a schema version, and changes apply as ordered migration steps (ADR 0018). Rust tests cover:
+  - a fresh database reaching the latest version, and re-running being a no-op;
+  - an unversioned 1.x database being adopted with its rows unchanged;
+  - the pre-upgrade `VACUUM INTO` copy holding the old version and its data;
+  - a failing step rolling back as a whole while earlier steps stay committed;
+  - a newer database being refused without changes;
+  - step numbering.
+- Rust passed 83 tests (4 ignored, as before). Startup database failures now show a native error dialog instead of aborting silently. That dialog was not opened on a real desktop.
+
+## Earlier verification
+
+# Verification — SnipyNest 2.0 media protocol (Foundation A), December 7, 2026
+
+- Clip images now load through the `snipy:` protocol (ADR 0017). Rust tests cover:
+  - route parsing, including escaped slashes;
+  - refusal of traversal, separators, invalid UTF-8, over-long IDs, unknown routes and sizes;
+  - CORS limited to SnipyNest origins and non-GET refusal;
+  - serving image originals, both preview sizes and PDF capture previews by Clip ID;
+  - refusal of text Clips and PDF bytes;
+  - Trash previews, and the stored-preview fallback when an original is missing;
+  - atomic cache seeding at save time;
+  - originals served unchanged when already small;
+  - removal of every cached size with the blob.
+- Rust passed 78 tests (4 ignored, as before), and the build has no warnings. The frontend/Companion suite passed 145 tests, including URL-shape tests for `src/lib/media.ts`. The TypeScript check and the production build passed.
+- `get_clips` no longer returns base64 previews or absolute paths. `get_clip_preview`, `get_quick_preview` and `get_clip_full_image` were removed.
+- Not verified on a real desktop yet:
+  - the WebView loading `http://snipy.localhost` under the shipped CSP;
+  - the editor canvas staying exportable with the CORS response;
+  - the browser UI harness, whose images are mapped to its fixture.
+
+## Earlier verification
+
+# Verification — SnipyNest 2.0 Phase 0 latency instrumentation, November 27, 2026
+
+- Added opt-in timing marks (`SNIPYNEST_PERF_LOG`) for Screen snip, Screen snip Copy, native drag, Quick Clipboard and history loading, plus `scripts/perf-report.mjs`. The method is in docs/PERFORMANCE.md. Without the variable no file is opened and no marks are written.
+- Rust passed 71 tests, including a new log-line test that strips tabs, newlines and path characters coming from the WebView. Four tests remain ignored, as before. The frontend/Companion suite passed 143 tests, including 4 new report-summary tests. The TypeScript check and the production frontend build passed.
+- Debug builds now optimise the `image`, `png`, `fdeflate`, `miniz_oxide` and `zune-jpeg` crates. Release settings are unchanged.
+- No baseline timings have been recorded yet. A real desktop run is needed for the end-to-end Screen snip, drag and Quick Clipboard numbers. No installer was built and the installed executable was not changed.
+
+## Earlier verification
+
+# Verification — SnipyNest 1.7.0 Quick Clipboard and snip startup, November 6, 2026
+
+- A production exclusion-marker regression failed with the canonical Windows marker before correction and passed afterward. A production RegionCapture regression reproduced an old decode callback revoking the replacement frame; it now verifies late decode, clear and Copy completion cannot dismiss or revoke a new capture.
+- TypeScript check and the production frontend build passed. The frontend/Companion suite passed 139 tests. Rust passed 70 tests; three live-clipboard tests and one explicitly invoked synthetic benchmark are excluded from the default run. Native shortcut tests reserve real Windows hotkeys, exercise conflict rollback and verify release on Drop. Paste-gate and Win+V chord tests cover changed clipboard/focus, held modifiers, repeat, both Windows keys, release order, modified chords and injected input. They do not certify global interception or an external app accepting paste.
+- Installed-Brave headless fixtures use production React components with simulated IPC. Quick Clipboard passed All/Images/Text/Code/Links, pinned filtering, search/Enter dispatch, normal search-field copying, copy-only, confirmation/Cancel/Trash/Undo, Open full and Escape. Eight light/dark combinations at 360 × 480, 320 × 480, 240 × 280 and 360 × 240 had no horizontal overflow or page errors; only four to seven virtual rows were mounted from the 40-Clip page. The default light and dark layouts were visually inspected.
+- The compact region fixture still exported 630 × 410 source pixels after markup, color/stroke selection, text/Escape, extra tools and PDF actions at 320/800/1100px. Native BMP decoding and selected-region PNG tests preserve exact pixel positions and opaque alpha; invalid/overflowing bounds fail. Lazy-baseline document tests preserve crop, markup, undo, redo, original pixels and disposal.
+- An old settings fixture verifies that a conflicting new Quick Clipboard default does not reset existing custom history shortcuts, capture pause or sign-in preferences. Stored metadata is bounded and recent-first; full selected text remains intact. Canonical storage identifiers and paths are unchanged.
+- Ordinary Win+V registration was tested and rejected on this Windows session. Optional takeover therefore uses a chord-only hook and remains experimental/off by default; no Windows history or registry remapping settings were changed.
+- Windows UI verification stopped when Computer Use could not determine the current browser URL confidently enough to enforce policy. No further native UI input was attempted. This build's no-zoom visual lifecycle, target-app paste acceptance, native X/Escape/focus-loss/rapid-reopen behavior, Win+V/Start-menu/remapper/dictation compatibility, mixed physical DPI, cold/warm p50/p95 and resource-pressure targets remain unverified. The synthetic local browser target was closed. No private clipboard database or user screenshots were used as public test fixtures.
+- A ten-iteration optimized synthetic encoding benchmark passed: BMP construction plus a binary copy measured medians of 5.63 ms at 1080p and 25.39 ms at 4K; full-frame PNG compression alone measured 27.05 and 118.10 ms. These are isolated encoding/transfer-construction stages, not first-selectable-frame timing, actual IPC latency or general app-speed guarantees. Earlier unoptimized runs were much slower; they are not used as release-performance evidence. Provisional end-to-end plan targets are not marked passed.
+- During compilation the drive ran out of space. After verifying the workspace target and absence of a custom Cargo target override, cargo clean removed 35.5 GiB of disposable debug output. The final Rust run uses disabled development/test debug symbols and incremental output; no user data was removed.
+
+- The final unsigned x64 NSIS installer built and passed the local-path binary scan. Fingerprints verified that all 135 desktop/Companion build inputs remained unchanged during final packaging. The 2,914,916-byte installer copy, 35,967-byte Companion ZIP, all 18 extension source files plus notices, ZIP integrity and SHA-256 listings were verified locally. These are development artifacts, not a published GitHub Release.
+- The installed executable was backed up, replaced byte-for-byte with the final 1.7.0 build and restarted in the tray. A subsequent process check confirmed it remained running, and a second byte comparison still matched. This was a local executable update, not an installer upgrade/uninstall test; existing history and configured shortcuts were preserved.
+- One five-second background sample included the application and all discovered descendants: nine processes, eight WebView processes, 237.9 MiB private committed memory and 494.2 MiB summed working sets (shared pages can be counted repeatedly). Aggregate CPU counters advanced 0.0156 seconds. Compilation and other workloads were present; this observation does not establish zero CPU, peak capture memory or low-resource/end-to-end performance targets.
+
+Public release publication and main-branch merging require separate maintainer review.
+
+## Earlier verification
+
 # Verification — SnipyNest 1.6.5 history and capture fixes, November 5, 2026
 
 - Failing production-component regressions reproduced missing Show in history/Shift forwarding and right-click Cancel. A packed Windows DIB fixture reproduced bitfield masks being decoded as image pixels; it passed after correcting the pixel offset. V5 alpha and truncated-input tests also pass.

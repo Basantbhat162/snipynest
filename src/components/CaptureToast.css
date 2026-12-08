@@ -1,0 +1,77 @@
+@import "../styles/tokens.css";
+/*
+ * Capture toast: a Windows notification-sized card in the corner. The window is a little
+ * larger than the card and transparent, so the card keeps its shadow. Most of the height is
+ * the picture, which drags out; the actions sit below it.
+ */
+html:has(.toast), body:has(.toast), #root:has(.toast) { margin: 0; height: 100%; overflow: hidden; background: transparent !important; }
+.toast {
+  --icons: "Segoe Fluent Icons", "Segoe MDL2 Assets";
+  --ink2: light-dark(#5c5c5c, #d0d0d0);
+  --line: light-dark(rgb(0 0 0 / .08), rgb(255 255 255 / .08));
+  --line2: light-dark(rgb(0 0 0 / .15), rgb(255 255 255 / .15));
+  --stage: light-dark(rgb(0 0 0 / .05), rgb(255 255 255 / .06));
+  box-sizing: border-box;
+  position: absolute;
+  inset: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 0 0 1px var(--border-strong), var(--shadow-2);
+  font: 14px/20px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+.toast *, .toast *::before, .toast *::after { box-sizing: border-box; }
+.toast.fresh { animation: toast-rise var(--dur-menu) var(--ease-out); }
+@keyframes toast-rise { from { opacity: 0; transform: translateY(8px); } }
+.toast .ic { font-family: var(--icons); font-style: normal; font-weight: normal; font-size: 16px; line-height: 1; display: inline-block; flex: none; }
+.toast button { font: inherit; color: inherit; margin: 0; }
+.toast button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+.toast .thumb { position: relative; flex: 1 1 auto; min-height: 0; display: grid; place-items: center; padding: 0; overflow: hidden; border: 0; border-radius: 4px; background: var(--stage); cursor: grab; touch-action: none; }
+.toast .thumb:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--line2); }
+.toast .thumb:active:not(:disabled) { cursor: grabbing; }
+.toast .thumb:disabled { cursor: default; }
+.toast .thumb img { max-width: 100%; max-height: 100%; object-fit: contain; pointer-events: none; box-shadow: 0 0 0 1px var(--line); }
+.toast .placeholder { display: flex; align-items: center; gap: 8px; color: var(--ink2); font-size: 12px; }
+.toast .tag { position: absolute; left: 6px; top: 6px; padding: 1px 6px; border-radius: 4px; background: rgb(0 0 0 / .65); color: #fff; font-size: 11px; font-weight: 600; line-height: 16px; }
+.toast .tag.busy { left: auto; right: 6px; }
+
+.toast .tt { display: flex; align-items: center; gap: 8px; flex: none; min-width: 0; }
+.toast .lead { display: grid; place-items: center; width: 20px; color: var(--accent); }
+.toast .words { flex: 1; min-width: 0; cursor: default; touch-action: none; }
+.toast .words b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.toast .words small { display: block; font-size: 12px; line-height: 16px; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.toast .words small.err { color: var(--danger); }
+.toast .ib { display: grid; place-items: center; width: 28px; height: 28px; flex: none; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--ink2); }
+.toast .ib .ic { font-size: 14px; }
+.toast .ib:hover:not(:disabled) { background: var(--hover-fill); color: var(--text); }
+.toast .ib:active:not(:disabled) { background: var(--press-fill); }
+
+.toast .ta { display: flex; gap: 6px; flex: none; }
+.toast .btn { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 10px; border: 1px solid var(--line2); border-radius: 4px; background: var(--raised, var(--panel)); font-size: 13px; white-space: nowrap; }
+.toast .btn .ic { font-size: 14px; }
+.toast .btn:hover:not(:disabled) { background: var(--hover-fill); }
+.toast .btn:active:not(:disabled) { background: var(--press-fill); }
+.toast .btn.sq { flex: none; width: 30px; padding: 0; }
+.toast .btn.danger:hover:not(:disabled) { color: var(--danger); }
+.toast .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent, #fff); }
+.toast .btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, black); }
+.toast .thumb.gone { cursor: default; opacity: .45; filter: grayscale(1); }
+.toast button:disabled { opacity: .5; }
+
+@media (prefers-reduced-motion: reduce) {
+  .toast.fresh { animation: toast-fade var(--dur-fast) linear; }
+  @keyframes toast-fade { from { opacity: 0; } }
+}
+@media (forced-colors: active) {
+  .toast { border: 1px solid CanvasText; }
+  .toast .btn, .toast .tag { border: 1px solid CanvasText; }
+  .toast .btn.primary { forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight; }
+  .toast .lead { color: CanvasText; }
+}

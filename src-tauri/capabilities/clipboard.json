@@ -1,0 +1,31 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "clipboard",
+  "description": "The clipboard popup: list, search, paste, drag out, pin, delete and clear clips.",
+  "windows": [
+    "clipboard"
+  ],
+  "permissions": [
+    "core:default",
+    "allow-dismiss-quick-clipboard",
+    "allow-get-clip-by-id",
+    "allow-get-quick-clips",
+    "allow-get-quick-session",
+    "allow-ignore-next-copy",
+    "allow-open-clip-link",
+    "allow-open-quick-workspace",
+    "allow-paste-quick-clip",
+    "allow-perf-enabled",
+    "allow-perf-mark",
+    "allow-prepare-clip-batch",
+    "allow-restore-clip",
+    "allow-set-capture-paused",
+    "allow-set-window-appearance",
+    "allow-start-native-drag",
+    "allow-system-accent-color",
+    "allow-toggle-clip-pin",
+    "allow-trash-clip",
+    "allow-trash-clip-batch",
+    "allow-undo-clip-batch"
+  ]
+}

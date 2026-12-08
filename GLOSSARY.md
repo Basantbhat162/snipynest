@@ -8,17 +8,37 @@ The ubiquitous language for Copy Tool (SnipyNest), establishing precise definiti
 An individual captured item (text, image, link, or file reference) along with its associated metadata, timestamp, source application, and hash.
 _Avoid_: Snippet, clipboard item, record, entry
 
-**Sidebar**:
-The vertical desktop surface housing Clip history, categorization, search, and action triggers.
-_Avoid_: Flyout, drawer, popup, floating window
+**Library**:
+The main window for finding, sorting and editing Clips. It opens as the Side panel or, by choice, as a normal resizable window with sections (Recent, Pinned, Images, Text, Links, Files, Trash), search, a list or grid, a preview pane and Settings. It replaced the Sidebar in 2.0.
+_Avoid_: Sidebar, history panel, dashboard
 
-**Peek Mode**:
-Window state where the Sidebar automatically dismisses when user focuses another application or clicks outside.
-_Avoid_: Auto-hide, dismissible mode, ephemeral mode
+**Side panel**:
+The Library docked to the right or left edge of a display: one column of Clips with search and filter chips. It hides when focus moves to another app unless Keep open is on, and can push other windows aside (it reserves its strip of the screen as the taskbar does). Same window as the Library, in a compact layout (ADR 0029).
+_Avoid_: Sidebar, drawer, dock
 
-**Pinned Mode**:
-Window state where the Sidebar stays visible and anchored across external clicks and focus shifts.
-_Avoid_: Always-on-top, sticky mode, persistent window
+**Window material**:
+The backdrop behind a window: Mica (the Windows 11 blurred, tinted wallpaper) where supported, otherwise solid.
+_Avoid_: Glass, blur, transparency
+
+**Ignore rule**:
+A setting that stops copies from being stored: an ignored app (by executable name) or an ignored window word (matched in the window title). Password managers are always ignored.
+_Avoid_: Blocklist, filter
+
+**Paste keys**:
+The key chord Quick Clipboard sends to paste, chosen by destination (app or terminal) and clip (text, image, file), unless Settings names keys for that app.
+_Avoid_: Hotkey, shortcut
+
+**Secret detection**:
+The check that skips copied text that looks like a password, key or token, before anything is stored.
+_Avoid_: Secret scanning, redaction
+
+**Accent**:
+The single highlight colour for actions and selection. By default it is the Windows accent, adjusted for contrast; otherwise SnipyNest teal.
+_Avoid_: Brand colour, theme colour
+
+**Design tokens**:
+The named colour, shape, spacing, elevation and motion values in `src/styles/tokens.css` that every surface uses.
+_Avoid_: Variables, theme constants
 
 **Blob Store**:
 The content-addressable local filesystem storage holding binary image payloads indexed by their SHA-256 hash.
@@ -41,24 +61,43 @@ A high-definition capture of an entire webpage or scrolling document from top to
 _Avoid_: Full page screenshot, scrolling capture, web grab
 
 **Annotator**:
-The inline, windowed or fullscreen image workspace for cropping, highlighting, drawing, text, numbered steps, and opaque redaction; saving creates a new Clip while keeping the original.
+The inline, windowed or fullscreen image workspace for cropping, highlighting, drawing, text, numbered steps, opaque redaction and pixelation; saving creates a new Clip while keeping the original.
 _Avoid_: Editor, paint tool, markup screen
+
+**Select tool**:
+The Annotator tool that picks up an earlier annotation to move, restyle or delete it. Each change is an undoable edit record; annotations made before the last crop cannot be selected.
+_Avoid_: Move tool, pointer
+
+**Pixelate**:
+An Annotator tool that blurs an area into blocks. It hides detail but is not redaction: pixelated text can sometimes be recovered.
+_Avoid_: Blur, Mosaic
 
 **Companion**:
 The browser extension that captures supported page regions at native device resolution and writes PNG to the clipboard. Clip History ingestion requires the desktop listener; clipboard success alone does not acknowledge storage.
 _Avoid_: Plugin, browser add-on, web scraper
 
+**One-go render**:
+The Companion's full-page method that asks the browser, through its debugging protocol, to render the laid-out page in tiles. Needs the optional debugger permission; falls back to Scroll and stitch.
+_Avoid_: CDP mode, debugger capture
+
+**Scroll and stitch**:
+The Companion's permission-free full-page method: the page is scrolled and visible frames are joined into one image.
+_Avoid_: Engine B, stitching mode
+
 **Trash**:
 The soft-delete quarantine area retaining removed Clips for a configurable recovery window before permanent purging.
 _Avoid_: Recycle bin, deleted items, archive
 
-**Capture Pad**:
-The movable utility surface showing the latest capture and unread count. Click its image for Quick edit or its PDF for the default PDF app; the history control opens Sidebar. Drag the thumbnail to share, or the top edge to reposition. It follows the cursor monitor sampled when a capture reaches the clipboard, preserving manual placement on that monitor. It can dock beside the taskbar but is not an embedded taskbar widget.
+**Capture toast**:
+The card that appears in the corner of the display after a capture: the picture, whether it was copied or only saved, Edit (Open for a PDF), Save as…, Open Library and Dismiss. Drag the picture to share it, or the title to move the card. It hides after a pause unless the pointer or focus is on it, and moves to whichever display the pointer is on. It replaced the Capture Pad in 2.0; its window keeps the `capture-pad` label.
+_Avoid_: Pad, notification, popup
 
-In 1.6.0 it shows the latest image or PDF capture. Images have a Quick crop button; PDFs drag as files.
+**Snip freeze**:
+The native windows, one per display, that show the frozen desktop the moment a Screen snip is captured, until the snip overlay appears on top of them (ADR 0028).
+_Avoid_: Splash, placeholder
 
 **Quick crop**:
-The Capture Pad entry into a transient Annotator session, labelled Quick edit. It starts on Crop and includes all markup tools. Copy exports the pending selection with its annotations directly, Save creates a new image Clip, and Close discards only this transient session without affecting the original or regular-editor Draft.
+The Capture toast's Edit into a transient Annotator session, labelled Quick edit. It starts on Crop and includes all markup tools. Copy exports the pending selection with its annotations directly, Save creates a new image Clip, and Close discards only this transient session without affecting the original or regular-editor Draft.
 
 **Area capture**:
 A transient frozen view of the extended desktop, bounded to 32 megapixels. A selection can span displays; empty layout gaps appear black. Selecting an area and adding markup do not write the clipboard or create a Clip until Copy or Save. The Screen snip shortcut opens it; right-click Cancel, Escape, close and focus loss cancel it.
@@ -81,3 +120,9 @@ An opt-in Windows hotkey reservation for selected spare keys. Each assigned bare
 
 **Desktop browser control**:
 The optional Companion Native Messaging connection to a per-user local helper. It routes capture actions to the focused, ready browser session using bounded Windows control messages; captured content continues through the clipboard bridge.
+
+**Quick Clipboard**:
+The clipboard popup: a small window, opened by a shortcut at the text cursor, for finding a Clip and pasting it into the app where the user was working. It has its own window and stays loaded while hidden. The Library remains the full workspace.
+
+**Paste Session**:
+The temporary association between an open Quick Clipboard and its original destination, allowing one chosen Clip to be delivered once or left copied for manual paste.

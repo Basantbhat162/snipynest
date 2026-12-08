@@ -1,11 +1,14 @@
-/* The image is the workspace: quiet chrome, clear tools, and a slate canvas. */
+/* Quick edit: a title bar, one toolbar, the image, and a bar under it for hints, crop and zoom. */
 .annotator {
-  --edit-paper: var(--surface);
-  --edit-raised: var(--panel);
-  --edit-border: var(--border);
-  --edit-muted: var(--muted);
+  --edit-layer: var(--surface);
+  --edit-card: var(--panel);
+  --edit-ink2: var(--muted);
+  --edit-line: color-mix(in srgb, var(--text) 15%, transparent);
+  --edit-edge: color-mix(in srgb, #000 18%, transparent);
+  --edit-hover: var(--hover-fill);
   --edit-accent: var(--accent);
   --edit-selected: var(--accent-surface);
+  --edit-shadow: var(--shadow-3);
   position: fixed;
   inset: 0;
   z-index: 50;
@@ -13,9 +16,9 @@
   flex-direction: column;
   min-width: 0;
   overflow: hidden;
-  background: var(--edit-raised);
+  background: var(--edit-layer);
   color: var(--text);
-  font: 13px/1.45 "Segoe UI Variable", "Segoe UI", sans-serif;
+  font: 13px/1.45 "Segoe UI Variable Text", "Segoe UI", sans-serif;
   outline: none;
 }
 .annotator *, .annotator *::before, .annotator *::after { box-sizing: border-box; }
@@ -27,71 +30,82 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 34px;
-  padding: 6px 10px;
+  min-height: 32px;
+  padding: 4px 10px;
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: var(--radius-s);
   background: transparent;
   color: inherit;
   font: inherit;
   font-weight: 500;
-  cursor: pointer;
+  cursor: default;
   white-space: nowrap;
-  transition: background 120ms ease, border-color 120ms ease;
+  transition: background 83ms ease, border-color 83ms ease;
 }
-.annotator button:hover:not(:disabled) { background: var(--raised); }
-.annotator button:focus-visible, .annotator select:focus-visible, .annotator textarea:focus-visible {
-  outline: 2px solid var(--edit-accent);
-  outline-offset: 2px;
+@media (hover: hover) { .annotator button:hover:not(:disabled) { background: var(--edit-hover); } }
+.annotator button:active:not(:disabled) { background: color-mix(in srgb, var(--edit-hover) 60%, transparent); }
+.annotator button:focus-visible, .annotator select:focus-visible, .annotator textarea:focus-visible, .annotator input:focus-visible {
+  outline: 2px solid var(--focus, var(--edit-accent));
+  outline-offset: 1px;
 }
-.annotator button:disabled { opacity: .45; cursor: default; }
+.annotator button:disabled { opacity: .4; }
 .annotator button.is-primary { background: var(--edit-accent); color: var(--on-accent); }
-.annotator button.is-primary:hover:not(:disabled) { background: var(--accent-hover); }
-.annotator .annotator-tools button[aria-pressed="true"] {
-  background: var(--edit-selected);
-  border-color: var(--border);
-  color: var(--accent);
-}
-.annotator-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-shrink: 0;
-  gap: 12px;
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--edit-border);
-}
-.annotator-header h2 { margin: 0; font-size: 19px; line-height: 1.25; font-weight: 650; letter-spacing: -.35px; }
-.annotator-header span { display: block; margin-top: 3px; font-size: 11px; color: var(--edit-muted); font-variant-numeric: tabular-nums; }
-.annotator-header-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; }
-.annotator-header-actions button { width: 32px; min-height: 32px; padding: 0; }
-.annotator-header-actions button:last-child { margin-left: 4px; }
-.annotator-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 10px 12px; flex-shrink: 0; }
-.annotator-tools button { min-width: 66px; }
-.annotator-options {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 12px;
-  border-block: 1px solid var(--edit-border);
-  background: var(--edit-paper);
-  flex-shrink: 0;
-}
-.annotator-options label, .annotator-crop-actions label { display: flex; align-items: center; gap: 7px; color: var(--edit-muted); font-size: 12px; }
-.annotator select { min-height: 32px; max-width: 100%; border: 1px solid var(--border); border-radius: 6px; padding: 4px 7px; background: var(--panel); color: var(--text); font: inherit; }
-.annotator-palette { display: flex; gap: 2px; }
-.annotator-palette button { position: relative; min-height: 32px; min-width: 28px; padding: 5px; }
-.annotator-palette button > span { width: 18px; height: 18px; border-radius: 50%; border: 1px solid #7e929e; }
-.annotator-palette button[aria-pressed="true"] { border-color: var(--edit-accent); background: var(--panel); }
-.annotator-palette button svg { position: absolute; color: var(--text); background: var(--panel); border-radius: 50%; right: 1px; bottom: 2px; }
-.annotator-zoom { display: flex; align-items: center; gap: 1px; margin-left: auto; }
-.annotator-zoom button { min-height: 30px; padding: 5px; font-size: 12px; min-width: 28px; }
-.annotator-text { display: grid; gap: 5px; padding: 10px 12px 0; color: var(--edit-muted); font-size: 12px; flex-shrink: 0; }
-.annotator-text textarea { width: 100%; resize: vertical; max-height: 110px; min-height: 48px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); caret-color: var(--edit-accent); padding: 8px; font: inherit; }
-.annotator-text textarea::placeholder { color: var(--edit-muted); }
-.annotator-hint { margin: 0; padding: 8px 12px; color: var(--edit-muted); font-size: 11px; flex-shrink: 0; }
+@media (hover: hover) { .annotator button.is-primary:hover:not(:disabled) { background: var(--accent-hover); } }
+.annotator-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Title bar */
+.annotator-header { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 4px 0 12px; flex-shrink: 0; user-select: none; }
+.annotator-mark { display: grid; place-items: center; color: var(--edit-accent); }
+.annotator-header h2 { margin: 0; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.annotator-size { color: var(--edit-ink2); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.annotator-size:not(:empty)::before { content: "·"; margin-right: 8px; }
+.annotator-header-actions { display: flex; margin-left: auto; gap: 0; }
+.annotator .annotator-header-actions button { width: 40px; min-height: 32px; height: 32px; padding: 0; }
+@media (hover: hover) { .annotator .annotator-header-actions .annotator-close:hover:not(:disabled) { background: #c42b1c; color: #fff; } }
+
+/* The toolbar */
+.annotator-bar { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; row-gap: 4px; padding: 2px 8px 8px; flex-shrink: 0; }
+.annotator .annotator-bar > button { width: 36px; min-height: 36px; height: 36px; padding: 0; }
+.annotator .annotator-bar > .annotator-text-button { width: auto; min-height: 32px; height: 32px; padding: 0 12px; margin-left: 4px; border-color: var(--edit-line); background: var(--edit-card); }
+.annotator .annotator-bar > .annotator-text-button.is-primary { border-color: transparent; background: var(--edit-accent); }
+@media (hover: hover) { .annotator .annotator-bar > .annotator-text-button.is-primary:hover:not(:disabled) { background: var(--accent-hover); } }
+.annotator .annotator-tool[aria-pressed="true"] { background: var(--edit-selected); color: var(--edit-accent); }
+.annotator-sep { width: 1px; height: 20px; margin: 0 4px; background: var(--edit-line); flex: none; }
+.annotator-grow { flex: 1; min-width: 8px; }
+.annotator-swatch > span { width: 18px; height: 18px; border-radius: 50%; background: var(--swatch); box-shadow: inset 0 0 0 1px rgb(0 0 0 / .25), 0 0 0 2px var(--edit-layer), 0 0 0 3px var(--edit-line); }
+.annotator .annotator-swatch[aria-expanded="true"] { background: var(--edit-selected); }
+
+/* More menu and the colour and size popover */
+.annotator-menu, .annotator-pop { position: absolute; top: calc(100% - 4px); z-index: 20; background: var(--edit-layer); border-radius: var(--radius-m); box-shadow: 0 0 0 1px var(--edit-edge), var(--edit-shadow); }
+.annotator-menu { right: 8px; min-width: 230px; max-height: calc(100vh - 100px); overflow-y: auto; overscroll-behavior: contain; padding: 4px; }
+.annotator .annotator-menu button { width: 100%; justify-content: flex-start; gap: 10px; height: 32px; padding: 0 10px; font-weight: 400; }
+.annotator-menu button > span { flex: 1; text-align: left; }
+.annotator-menu-pad { flex: 0 0 16px !important; }
+.annotator-menu kbd { min-width: 0; height: auto; padding: 0; border: 0; background: none; color: var(--edit-ink2); font-weight: 400; }
+.annotator .annotator-menu button[aria-checked="true"] { background: var(--edit-selected); color: var(--edit-accent); }
+.annotator-menu hr { margin: 4px 0; border: 0; border-top: 1px solid var(--edit-line); }
+.annotator-pop { display: flex; flex-direction: column; gap: 10px; width: max-content; max-width: min(360px, calc(100vw - 24px)); padding: 12px; }
+.annotator-pop-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.annotator-pop-label { width: 52px; color: var(--edit-ink2); font-size: 12px; }
+.annotator-pop-note { margin: 0; max-width: 260px; color: var(--edit-ink2); font-size: 12px; }
+.annotator .annotator-dot { position: relative; width: 26px; min-height: 26px; height: 26px; padding: 0; border-radius: 50%; background: var(--swatch); box-shadow: inset 0 0 0 1px rgb(0 0 0 / .25); color: #fff; }
+@media (hover: hover) { .annotator .annotator-dot:hover:not(:disabled) { background: var(--swatch); box-shadow: inset 0 0 0 1px rgb(0 0 0 / .25), 0 0 0 2px var(--edit-line); } }
+.annotator .annotator-dot[aria-pressed="true"] { box-shadow: inset 0 0 0 1px rgb(0 0 0 / .25), 0 0 0 2px var(--edit-layer), 0 0 0 4px var(--edit-accent); }
+.annotator-dot svg { filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000); }
+/* The custom colour sits in a rainbow ring so it never reads as one more preset. */
+.annotator-custom-color { width: 28px; height: 28px; padding: 3px; border: 0; border-radius: 50%; background: conic-gradient(#e5352b, #f5b400, #16a34a, #1d9bf0, #7c3aed, #e5352b); overflow: hidden; }
+.annotator-custom-color::-webkit-color-swatch-wrapper { padding: 0; }
+.annotator-custom-color::-webkit-color-swatch { border: 2px solid var(--edit-layer); border-radius: 50%; }
+.annotator-seg { display: inline-flex; border: 1px solid var(--edit-line); border-radius: var(--radius-s); overflow: hidden; background: var(--edit-card); }
+.annotator .annotator-seg button { min-height: 28px; height: 28px; min-width: 36px; padding: 0 8px; border: 0; border-radius: 0; font-weight: 400; }
+.annotator .annotator-seg button + button { border-left: 1px solid var(--edit-line); }
+.annotator .annotator-seg button[aria-pressed="true"] { background: var(--edit-selected); color: var(--edit-accent); }
+.annotator-seg i { display: block; width: 18px; border-radius: 3px; background: currentColor; }
+.annotator-a { font-weight: 600; line-height: 1; }
+.annotator .annotator-toggle { min-height: 28px; height: 28px; padding: 0 10px; border-color: var(--edit-line); background: var(--edit-card); font-size: 12px; font-weight: 400; }
+.annotator .annotator-toggle[aria-pressed="true"] { border-color: var(--edit-accent); color: var(--edit-accent); }
+
+/* The image */
 .annotator-stage {
   position: relative;
   display: flex;
@@ -99,40 +113,51 @@
   flex: 1;
   min-height: 80px;
   min-width: 0;
+  margin: 0 8px;
   overflow: auto;
+  border-radius: var(--radius-s);
   background: var(--image-stage);
   padding: 16px;
   scrollbar-color: var(--muted) var(--image-stage);
   scrollbar-width: thin;
 }
 .annotator-canvas-container { position: relative; margin: auto; flex-shrink: 0; }
-.annotator-canvas-container canvas { position: sticky; top: 0; left: 0; display: block; touch-action: none; cursor: crosshair; background: #fff; box-shadow: 0 2px 12px #172b3a14; }
+.annotator-stage.is-select .annotator-canvas-container canvas { cursor: default; }
+.annotator-canvas-container canvas { position: sticky; top: 0; left: 0; display: block; touch-action: none; cursor: crosshair; background: #fff; box-shadow: var(--shadow-2); }
 .annotator-stage.is-pan canvas { cursor: grab; }
 .annotator-stage.is-pan canvas:active { cursor: grabbing; }
-.annotator-crop { position: absolute; border: 1px solid white; outline: 1px solid var(--edit-accent); box-shadow: 0 0 0 100000px #172b3a66; pointer-events: auto; cursor: move; touch-action: none; user-select: none; }
+.annotator-inline-text { position: absolute; z-index: 3; margin: 0; border: 0; outline: 1px dashed var(--edit-accent); outline-offset: 3px; resize: none; overflow: hidden; white-space: pre; box-shadow: none; }
+.annotator .annotator-inline-text:focus-visible { outline: 1px dashed var(--edit-accent); outline-offset: 3px; }
+.selection-dim { position: absolute; background: #0000006b; pointer-events: none; }
+.annotator-crop { position: absolute; border: 1px solid white; outline: 1px solid var(--edit-accent); pointer-events: auto; cursor: move; touch-action: none; user-select: none; }
 .annotator-crop:focus-visible { outline: 2px solid var(--edit-accent); outline-offset: 3px; }
-.annotator-crop > span { position: absolute; left: 0; top: 0; transform: translateY(-100%); background: #172b3a; color: #fff; padding: 2px 6px; border-radius: 3px 3px 0 0; font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
-.annotator-loading, .annotator-load-error { margin: auto; color: var(--edit-muted); padding: 25px 8px; text-align: center; }
+.annotator-crop > span { position: absolute; left: 0; top: 0; transform: translateY(calc(-100% - 4px)); background: #000000c7; color: #fff; padding: 2px 7px; border-radius: var(--radius-s); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+.annotator-loading, .annotator-load-error { margin: auto; color: var(--edit-ink2); padding: 25px 8px; text-align: center; }
 .annotator-load-error p { color: var(--text); }
-.annotator-load-error button { border-color: var(--edit-border); background: var(--panel); }
-.annotator-crop-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; padding: 9px 12px; background: var(--edit-paper); border-bottom: 1px solid var(--edit-border); flex-shrink: 0; }
-.annotator-crop-actions > span { margin-right: auto; font-variant-numeric: tabular-nums; color: var(--edit-muted); font-size: 11px; }
-.annotator-feedback { padding: 8px 12px; flex-shrink: 0; }
-.annotator-feedback p { margin: 0; font-size: 11px; color: var(--edit-muted); overflow-wrap: anywhere; }
-.annotator-feedback .annotator-error { color: var(--danger); }
-.annotator-footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; padding: 10px 12px 12px; border-top: 1px solid var(--edit-border); flex-shrink: 0; }
-.annotator-footer > button:first-child { margin-right: auto; }
-.annotator-footer > button:not(.is-primary) { border-color: var(--edit-border); background: var(--panel); }
-.annotator-footer > button:not(.is-primary):hover:not(:disabled) { background: var(--edit-paper); }
+.annotator-load-error button { border-color: var(--edit-line); background: var(--edit-card); }
+
+/* The bar under the image: the hint, the crop bar and zoom. Nothing covers the image. */
+.annotator-foot { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 8px 6px; flex-shrink: 0; }
+.annotator-feedback { flex: 1 1 0; min-width: 0; }
+.annotator-feedback p { margin: 0; padding: 0 4px; color: var(--edit-ink2); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.annotator-feedback .annotator-error { color: var(--danger); white-space: normal; }
+.annotator-zoom { display: flex; flex: none; border-radius: var(--radius-s); background: var(--edit-card); box-shadow: 0 0 0 1px var(--edit-line); }
+.annotator .annotator-zoom button { min-height: 28px; height: 28px; padding: 0 6px; font-size: 12px; font-weight: 400; }
+.annotator .annotator-zoom .annotator-zoom-value { min-width: 48px; font-variant-numeric: tabular-nums; }
+.annotator-crop-actions { display: flex; flex: 0 1 auto; align-items: center; gap: 6px; min-width: 0; max-width: 100%; padding: 2px; overflow-x: auto; scrollbar-width: none; }
+.annotator-crop-actions > * { flex: none; }
+.annotator-crop-actions > button:not(.is-primary) { border-color: var(--edit-line); background: var(--edit-card); }
+.annotator-crop-size { min-width: 84px; color: var(--edit-ink2); font-size: 12px; font-variant-numeric: tabular-nums; text-align: center; white-space: nowrap; }
+
 .annotator ::selection { background: var(--edit-selected); color: var(--text); }
-.annotator-close-prompt { position: absolute; inset: 0; z-index: 5; display: flex; flex-wrap: wrap; align-content: center; justify-content: center; gap: 8px; padding: 24px; background: var(--surface); text-align: center; }
+.annotator-close-prompt { position: absolute; inset: 0; z-index: 30; display: flex; flex-wrap: wrap; align-content: center; justify-content: center; gap: 8px; padding: 24px; background: var(--surface); text-align: center; }
 .annotator-close-prompt p { width: 100%; margin: 0 0 12px; font-size: 18px; font-weight: 600; }
-.annotator-close-prompt button { border-color: var(--border); background: var(--panel); }
+.annotator-close-prompt button { border-color: var(--edit-line); background: var(--edit-card); }
 /* Full-length edge targets remain independent from the smaller visual grips. */
 .annotator-crop button.crop-handle { position: absolute; z-index: 1; display: block; min-width: 24px; min-height: 24px; width: 24px; height: 24px; border: 0; border-radius: 0; padding: 0; background: transparent; transition: none; touch-action: none; }
 .annotator-crop button.crop-handle:hover:not(:disabled) { background: transparent; }
-.annotator-crop button.crop-handle::after { content: ""; position: absolute; inset: 8px; border: 1px solid #0d5753; background: white; }
-.annotator-crop button.crop-handle:hover::after, .annotator-crop button.crop-handle:focus-visible::after { background: #b5e1d5; }
+.annotator-crop button.crop-handle::after { content: ""; position: absolute; inset: 7px; border: 2px solid var(--edit-accent); border-radius: 50%; background: white; box-shadow: 0 0 0 1px #00000026; }
+.annotator-crop button.crop-handle:hover::after, .annotator-crop button.crop-handle:focus-visible::after { background: color-mix(in srgb, var(--edit-accent) 30%, white); }
 .annotator-crop .crop-handle.n, .annotator-crop .crop-handle.s { left: 12px; width: calc(100% - 24px); min-width: 0; cursor: ns-resize; }
 .annotator-crop .crop-handle.n { top: -12px; }
 .annotator-crop .crop-handle.s { bottom: -12px; }
@@ -145,41 +170,42 @@
 .annotator-crop .crop-handle.ne { right: -12px; top: -12px; cursor: nesw-resize; z-index: 2; }
 .annotator-crop .crop-handle.sw { left: -12px; bottom: -12px; cursor: nesw-resize; z-index: 2; }
 .annotator-crop .crop-handle.se { right: -12px; bottom: -12px; cursor: nwse-resize; z-index: 2; }
-.annotator-crop-modes { display: flex; flex-wrap: wrap; gap: 2px; padding: 2px; border: 1px solid var(--edit-border); border-radius: 7px; background: var(--panel); }
-.annotator-crop-modes button { min-height: 28px; padding: 4px 8px; font-size: 12px; }
-.annotator-crop-modes button[aria-pressed="true"] { background: var(--edit-selected); color: var(--accent); }
-@media (max-width: 380px) {
-  .annotator-header { padding: 11px 12px; gap: 8px; }
-  .annotator-header h2 { font-size: 17px; }
-  .annotator-header-actions { gap: 0; }
-  .annotator-header-actions button { width: 29px; min-height: 32px; }
-  .annotator-tools { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px; padding: 8px; }
-  .annotator-tools button { min-width: 0; flex-direction: column; gap: 3px; padding: 6px 2px; font-size: 10px; }
-  .annotator-footer button { padding-inline: 8px; font-size: 12px; }
+@media (max-width: 560px) {
+  .annotator-foot { flex-wrap: wrap; justify-content: flex-end; }
+  .annotator-foot .annotator-feedback { display: none; }
+  .annotator-crop-actions { flex: 1 1 100%; flex-wrap: wrap; justify-content: center; }
+  .annotator .annotator-bar > .annotator-text-button { padding: 0 10px; }
+}
+@media (max-width: 420px) {
+  .annotator-size { display: none; }
+  .annotator .annotator-bar > button { width: 34px; }
+  .annotator-stage { margin: 0 4px; padding: 8px; }
 }
 @media (max-height: 560px) {
-  .annotator { overflow-y: auto; }
-  .annotator-tools { max-height: 92px; overflow-y: auto; }
-  .annotator-header { padding-block: 7px; }
-  .annotator-hint { padding-block: 5px; }
-  .annotator-footer { padding-block: 6px; }
+  .annotator-header { height: 34px; }
+  .annotator .annotator-bar > button { min-height: 32px; height: 32px; }
+  .annotator-bar { padding-bottom: 4px; }
 }
 @media (prefers-reduced-motion: reduce) { .annotator button { transition: none; } }
 @media (forced-colors: active) {
-  .annotator .annotator-tools button[aria-pressed="true"], .annotator-crop-modes button[aria-pressed="true"] { outline: 2px solid Highlight; }
+  .annotator .annotator-tool[aria-pressed="true"], .annotator .annotator-seg button[aria-pressed="true"], .annotator .annotator-menu button[aria-checked="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .annotator-menu, .annotator-pop, .annotator-zoom { border: 1px solid CanvasText; }
+  .annotator .annotator-dot, .annotator-swatch > span { forced-color-adjust: none; border: 1px solid CanvasText; }
+  .annotator .annotator-dot[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: 2px; }
+  .annotator button.is-primary { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   .annotator-crop { border-color: Highlight; outline-color: CanvasText; }
   .annotator-crop button.crop-handle::after { background: Canvas; border-color: CanvasText; }
+  .annotator-inline-text { outline-color: Highlight; }
 }
 
 /* The frozen desktop stays in place while the existing editor owns the selection. */
 .annotator.is-region { background: #111; }
-.is-region .annotator-stage { position: absolute; inset: 0; padding: 0; background: #111; }
+.is-region .annotator-stage { position: absolute; inset: 0; margin: 0; padding: 0; border-radius: 0; background: #111; }
 .is-region .annotator-canvas-container { margin: auto; }
 .is-region .annotator-stage canvas { box-shadow: none; }
-.is-region:not(.has-selection) .annotator-stage canvas { filter: brightness(.65); }
 /* Area capture has only selection-attached icon strips. */
 .region-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.region-tool-strip, .region-action-strip, .region-tool-popover, .region-prompt { position: fixed; z-index: 3; padding: 2px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 4px; box-shadow: 0 2px 7px #0003; }
+.region-tool-strip, .region-action-strip, .region-tool-popover, .region-prompt { position: fixed; z-index: 3; padding: 2px; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-m); box-shadow: var(--shadow-2); }
 .region-tool-strip { display: flex; flex-direction: column; overflow-y: auto; scrollbar-width: none; }
 .region-action-strip { display: flex; flex-wrap: wrap; }
 .annotator .region-tool-strip > button, .annotator .region-action-strip > button, .annotator .region-prompt > button { flex: 0 0 28px; width: 28px; min-width: 28px; min-height: 28px; height: 28px; padding: 0; border-radius: 2px; }
@@ -192,14 +218,26 @@
 .region-color-options, .region-extra-zoom { display: flex; justify-content: space-between; gap: 2px; }
 .annotator .region-color-options button { width: 32px; min-height: 32px; padding: 6px; border-radius: 3px; }
 .region-color-options button[aria-pressed="true"] { outline: 1px solid var(--accent); outline-offset: -1px; }
+.region-custom-color { width: 32px; min-height: 32px; padding: 6px; border: 0; border-radius: var(--radius-s); background: transparent; cursor: pointer; }
+.region-custom-color:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.region-custom-color::-webkit-color-swatch-wrapper { padding: 0; }
+.region-custom-color::-webkit-color-swatch { border: 1px solid color-mix(in srgb, var(--text) 35%, transparent); border-radius: 50%; }
 .region-extra-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
 .annotator .region-extra-tools button { justify-content: flex-start; padding: 5px; font-size: 12px; }
 .region-extra-zoom { border-top: 1px solid var(--border); padding-top: 5px; margin-top: 5px; }
 .region-prompt { display: flex; align-items: center; gap: 12px; top: 14px; left: 50%; transform: translateX(-50%); padding-left: 10px; font-size: 12px; }
 .region-prompt kbd { margin-left: 9px; color: var(--muted); font: 10px/1.3 inherit; border: 1px solid var(--border); padding: 1px 3px; border-radius: 2px; }
 .is-region .annotator-feedback { position: fixed; z-index: 4; top: 12px; left: 12px; max-width: min(340px, calc(100% - 24px)); padding: 7px 10px; border-radius: 4px; background: var(--surface); pointer-events: none; }
-.region-context-menu { position: fixed; z-index: 20; width:200px; padding: 4px; border: 1px solid var(--border); background: var(--panel); border-radius: 5px; box-shadow: 0 4px 16px #0003; }
+.is-region .annotator-feedback p { padding: 0; background: none; box-shadow: none; white-space: normal; color: var(--text); }
+.region-context-menu { position: fixed; z-index: 20; width:200px; padding: 4px; border: 1px solid var(--border); background: var(--panel); border-radius: var(--radius-m); box-shadow: var(--shadow-3); }
 .region-context-menu button { display:flex; align-items:center; gap:8px; min-height:36px; padding:4px 8px; background:transparent; color:var(--text); border:0; border-radius:3px; }
 .region-context-menu button:hover { background:var(--accent-surface); }
 .region-context-menu button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
 .region-context-menu kbd { color:var(--muted); font-size:11px; }
+
+/* Screen snip loupe: follows the pointer through transform only, never animated. */
+.snip-loupe { position: fixed; left: 0; top: 0; z-index: var(--z-popover); display: grid; gap: 0; pointer-events: none; border: 1px solid var(--border); border-radius: var(--radius-m); overflow: hidden; background: var(--panel); box-shadow: var(--shadow-3); will-change: transform; }
+.snip-loupe canvas { display: block; image-rendering: pixelated; }
+.snip-loupe::after { content: ""; position: absolute; left: calc(50% - 4px); top: calc(60px - 4px); width: 8px; height: 8px; outline: 1px solid #fff; box-shadow: 0 0 0 2px #000; }
+.snip-loupe span { padding: 3px 8px; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--text); white-space: nowrap; }
+@media (forced-colors: active) { .snip-loupe { border-color: CanvasText; } }

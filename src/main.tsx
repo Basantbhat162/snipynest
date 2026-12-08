@@ -1,8 +1,9 @@
 import "../extension/theme.js";
+import { startAppearance } from "./lib/appearance";
 import React from "react";
 import ReactDOM from "react-dom/client";
-import App from "./App";
-import { CapturePad } from "./components/CapturePad";
+import {MainWorkspace} from "./components/MainWorkspace";
+import { CaptureToast } from "./components/CaptureToast";
 import { RegionCapture } from "./components/RegionCapture";
 import { AppErrorBoundary } from "./components/AppErrorBoundary";
 import { isTauri } from "@tauri-apps/api/core";
@@ -14,10 +15,12 @@ const isPad = isTauri()
   : new URLSearchParams(window.location.search).get("surface") === "pad";
 const isRegion = isTauri() && getCurrentWindow().label === "capture-overlay";
 
+startAppearance();
+
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     <AppErrorBoundary>
-      {isRegion ? <RegionCapture /> : isPad ? <CapturePad /> : <App />}
+      {isRegion ? <RegionCapture /> : isPad ? <CaptureToast /> : <MainWorkspace />}
     </AppErrorBoundary>
   </React.StrictMode>,
 );
