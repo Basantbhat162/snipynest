@@ -230,11 +230,12 @@ pub fn run() {
                         if let Some(text) = clip.text_content.as_mut() {
                             *text = text.chars().take(4096).collect();
                         }
-                        if matches!(clip.clip_type, ClipType::Image | ClipType::File)
+                        let toast = matches!(clip.clip_type, ClipType::Image | ClipType::File)
                             && arrivals
                                 .lock()
-                                .should_notify_preview(&clip.hash, clip.source_app.as_deref(), if clip.clip_type==ClipType::Image {clip.thumbnail.as_deref()} else {None})
-                        {
+                                .should_notify_preview(&clip.hash, clip.source_app.as_deref(), if clip.clip_type==ClipType::Image {clip.thumbnail.as_deref()} else {None});
+                        crate::perf::mark_with("arrival", if toast { "toast" } else { "saved_quietly" }, || format!("type={:?},app={}", clip.clip_type, clip.source_app.as_deref().unwrap_or("-")));
+                        if toast {
                             let app2 = app.clone();
                             let arrival = clip.clone();
                             let _ = app.run_on_main_thread(move || {
@@ -255,14 +256,33 @@ pub fn run() {
             let weight = item.pdf.as_ref().map_or(0, |pdf| pdf.len())
                 + item.text.as_ref().map_or(0, |text| text.len())
                 + item.image_png.as_ref().map_or(0, |image| image.len());
-            let reserved = pending_bytes
+            // Big captures in a row (full-page shots) wait up to 5 s for the ones before them
+            // to be saved, instead of being refused at once as in 2.0.0.
+            let reserve = || pending_bytes
                 .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
                     used.checked_add(weight)
                         .filter(|total| *total <= 64 * 1024 * 1024)
                 })
                 .is_ok();
+            let mut reserved = reserve();
+            for _ in 0..100 {
+                if reserved || weight > 64 * 1024 * 1024 { break; }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                reserved = reserve();
+            }
             let monitor = window::monitor_work_area_at(cursor);
-            let queued = reserved && capture_sender.try_send((item, monitor)).is_ok();
+            let queued = reserved && {
+                let mut job = Some((item, monitor));
+                let mut sent = false;
+                for _ in 0..100 {
+                    match capture_sender.try_send(job.take().unwrap()) {
+                        Ok(()) => { sent = true; break; }
+                        Err(std::sync::mpsc::TrySendError::Full(back)) => { job = Some(back); std::thread::sleep(std::time::Duration::from_millis(50)); }
+                        Err(std::sync::mpsc::TrySendError::Disconnected(_)) => break,
+                    }
+                }
+                sent
+            };
             if !queued {
                 if reserved {
                     pending_bytes.fetch_sub(weight, Ordering::Relaxed);

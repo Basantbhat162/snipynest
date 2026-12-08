@@ -135,6 +135,7 @@ pub fn read_clipboard_sequence(sequence:u32) -> Option<ClipboardItem> {
 
 fn read_snapshot(expected:Option<u32>) -> Option<ClipboardItem> {
     if !open_clipboard_with_retry(std::ptr::null_mut(), 5) {
+        crate::perf::mark("arrival", "clipboard_busy");
         return None;
     }
 
@@ -264,15 +265,24 @@ fn read_snapshot(expected:Option<u32>) -> Option<ClipboardItem> {
                 if ptr.is_null(){continue;}
                 let bytes=std::slice::from_raw_parts(ptr as *const u8,size).to_vec();
                 GlobalUnlock(handle);CloseClipboard();
-                return super::dib::png(&bytes).ok().map(|image_png| ClipboardItem{pdf:None,text:None,image_png:Some(image_png),source_app,source_title});
+                let image=super::dib::png(&bytes);
+                if image.is_err(){crate::perf::mark_with("arrival","dib_unreadable",||format!("bytes={size}"));}
+                return image.ok().map(|image_png| ClipboardItem{pdf:None,text:None,image_png:Some(image_png),source_app,source_title});
             }
         }
 
         // Priority 3: Unicode text.
         if item.is_none() {
             if let Some(text) = read_unicode_text() {
-                item = Some(ClipboardItem { pdf: None, text: Some(text), image_png: None, source_app, source_title });
+                item = Some(ClipboardItem { pdf: None, text: Some(text), image_png: None, source_app: source_app.clone(), source_title });
             }
+        }
+        if item.is_none() {
+            // Which kinds were offered, never their contents: to tell why an app's copy is missed.
+            crate::perf::mark_with("arrival", "nothing_readable", || {
+                let has = |name: &str| { let wide: Vec<u16> = name.encode_utf16().chain(Some(0)).collect(); IsClipboardFormatAvailable(RegisterClipboardFormatW(wide.as_ptr())) != 0 };
+                format!("png={},dib={},text={},html={},app={}", u8::from(has("PNG") || has("image/png")), u8::from(IsClipboardFormatAvailable(CF_DIB) != 0), u8::from(IsClipboardFormatAvailable(CF_UNICODETEXT) != 0), u8::from(has("HTML Format")), source_app.as_deref().unwrap_or("-"))
+            });
         }
 
         CloseClipboard();

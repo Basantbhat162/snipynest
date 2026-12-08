@@ -157,7 +157,19 @@ impl ClipboardListener {
         let initial_sequence = unsafe { GetClipboardSequenceNumber() };
         let reader = thread::spawn(move || {
             let mut gate = super::arrival::SequenceGate::new(initial_sequence);
-            while let Ok(cursor) = snapshot_requests.recv() {
+            let mut cursor = (0, 0);
+            loop {
+                // A failed read is tried again on the gate's schedule (50 ms rising to 400 ms),
+                // not only at the next clipboard message or 500 ms timer tick.
+                let request = match gate.retry_in(std::time::Instant::now()) {
+                    Some(wait) => match snapshot_requests.recv_timeout(wait) {
+                        Ok(next) => Some(next),
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
+                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                    },
+                    None => match snapshot_requests.recv() { Ok(next) => Some(next), Err(_) => break },
+                };
+                if let Some(next) = request { cursor = next; }
                 if !reader_running.load(Ordering::Relaxed) {
                     break;
                 }
