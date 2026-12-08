@@ -1,5 +1,8 @@
 // Browser-independent capture seam; the adapter owns Chrome and document APIs.
-export const CAPTURE_LIMITS = Object.freeze({ maxPixels: 32_000_000, maxDimension: 32_767, maxFrames: 50, intervalMs: 550 });
+export const CAPTURE_LIMITS = Object.freeze({ maxPixels: 32_000_000, maxDimension: 32_767, maxFrames: 120, intervalMs: 550 });
+
+/** The time a capture may take: at least 90 s, and about 1.5 s per screen for long pages. */
+export const captureDeadline = (totalHeight, viewportHeight) => Math.max(90_000, Math.ceil(totalHeight / viewportHeight) * 1500);
 
 /** Below this output scale, text stops being readable, so the capture is refused instead. */
 export const MIN_OUTPUT_SCALE = 0.5;
@@ -57,11 +60,14 @@ export function createCaptureController(adapter) {
         validateMetrics(metrics);
         const totalHeight = Math.max(metrics.totalHeight, metrics.viewportHeight);
         await adapter.start({ ...metrics, totalHeight });
+        // The one-shot renderer reads finished tiles: no scrolling to settle and no capture quota.
+        const rendered = metrics.engine === 'render';
+        const deadline = captureDeadline(totalHeight, metrics.viewportHeight);
         let covered = 0;
         let frameCount = 0;
         while (covered < totalHeight) {
           checkCancelled();
-          if(adapter.now()-startedAt>90_000) throw new Error("Capture timed out. Choose Visible area or a shorter section.");
+          if(adapter.now()-startedAt>deadline) throw new Error("Capture timed out. Choose Visible area or a shorter section.");
           if (frameCount >= CAPTURE_LIMITS.maxFrames) throw new Error('The page did not finish scrolling. Try a smaller page.');
           const readPosition = async () => {
             const reply = await adapter.scroll(tab, covered, frameCount > 0);
@@ -88,13 +94,15 @@ export function createCaptureController(adapter) {
             }
             throw new Error('The page stopped scrolling before its reported end. Try Visible area, Loaded feed, or Choose scrolling panel.');
           }
-          await adapter.sleep(Math.max(160, Math.min(1600, metrics.settleMs || 160)));
-          const waitMs = CAPTURE_LIMITS.intervalMs - (adapter.now() - lastCaptureAt);
-          if (waitMs > 0) await adapter.sleep(waitMs);
+          if (!rendered) {
+            await adapter.sleep(Math.max(160, Math.min(1600, metrics.settleMs || 160)));
+            const waitMs = CAPTURE_LIMITS.intervalMs - (adapter.now() - lastCaptureAt);
+            if (waitMs > 0) await adapter.sleep(waitMs);
+          }
           checkCancelled();
           await adapter.assertActive(tab);
           lastCaptureAt = adapter.now();
-          const dataUrl = await adapter.capture(tab);
+          const dataUrl = await adapter.capture(tab, position.y);
           await adapter.assertActive(tab);
           checkCancelled();
           await adapter.append(metrics, { y: position.y, dataUrl });
@@ -106,7 +114,7 @@ export function createCaptureController(adapter) {
         update({ phase: 'copying', progress: 1, message: 'Writing PNG to clipboard…' });
         if (!result) {
           const image = await adapter.finish();
-          result = { success: true, ...image, capturesCount: frameCount, scope:metrics.scope || 'Page' };
+          result = { success: true, ...image, capturesCount: frameCount, scope:metrics.scope || 'Page', ...(metrics.notice ? { notice: metrics.notice } : {}), ...(metrics.engine ? { engine: metrics.engine } : {}) };
         }
       } catch (error) {
         result = { success: false, error: error instanceof Error ? error.message : String(error) };

@@ -76,6 +76,14 @@ _Avoid_: Blur, Mosaic
 The browser extension that captures supported page regions at native device resolution and writes PNG to the clipboard. Clip History ingestion requires the desktop listener; clipboard success alone does not acknowledge storage.
 _Avoid_: Plugin, browser add-on, web scraper
 
+**One-go render**:
+The Companion's full-page method that asks the browser, through its debugging protocol, to render the laid-out page in tiles. Needs the optional debugger permission; falls back to Scroll and stitch.
+_Avoid_: CDP mode, debugger capture
+
+**Scroll and stitch**:
+The Companion's permission-free full-page method: the page is scrolled and visible frames are joined into one image.
+_Avoid_: Engine B, stitching mode
+
 **Trash**:
 The soft-delete quarantine area retaining removed Clips for a configurable recovery window before permanent purging.
 _Avoid_: Recycle bin, deleted items, archive

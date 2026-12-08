@@ -2,6 +2,15 @@
 
 ## 2.0.0 — unreleased
 
+- Companion is rebuilt for hard pages:
+  - **Render in one go:** with the optional debugger permission, Full page, Full page as PDF and Element are rendered by the browser in one pass. App shells with an inner scroller come out whole, 3D/WebGL scenes show, and the tab can go to the background. The popup explains it the first time; "Use the slower way" keeps scroll and stitch. A failed render retries with scroll and stitch.
+  - **Pause animations** (on by default) finishes transitions and reveal effects and holds endless animations still; lazy images load first, and Lenis and Locomotive-style scrolling are handled.
+  - No more "Keep the entire selected panel visible": a panel past the window edge is scrolled into view or trimmed, and with several panels the largest is captured.
+  - A client-side route change during capture stops with "The page changed while capturing" instead of joining two pages.
+  - New: **Area** (drag a box), **Element** (point and click) and **In 3 seconds**.
+  - The popup is redesigned: Visible area, Full page and Full page as PDF as big actions with V/F/P keys, More ways to capture, a protected-page view, and a quieter status line.
+  - Up to 120 frames, with a longer deadline for long pages.
+
 - The editor is redesigned as Quick edit: a title bar, one toolbar (the everyday tools, colour and size, Undo, Copy, Save and More), and the hint, zoom and crop bar floating over the image. Text is typed where you click, can be dragged, and opens again with a click (Text) or a double-click (Select). From the side panel the editor opens in its own large window and docks back when it closes.
 - The Library opens as a side panel on the right or left edge of the screen: compact rows, filter chips, click to copy, drag into any app, → to preview. It hides when you click elsewhere, or stays with Keep open, and can push other windows aside like the taskbar. Drag its edge to resize it. "Open as a window" (and Settings › General) still give the full Library window.
 - The Capture toast has Delete, with Undo, and no longer shows a Windows title bar around its card.

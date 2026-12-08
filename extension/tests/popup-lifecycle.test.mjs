@@ -14,11 +14,11 @@ async function popupFixture(initialStatus, options = {}) {
  return {node,flush,result,get writes(){return writes;},acknowledgements,publish(status){onStatus({target:'popup',action:'capture-status',status});}};
 }
 test('opening the popup never copies an older pending result over newer clipboard content',async()=>{const popup=await popupFixture({phase:'complete',resultAvailable:true,copied:false,tabId:7,sourceUrl:'https://example.test/'});assert.equal(popup.writes,0);assert.equal(popup.node('result').hidden,false);await popup.node('copyResult').click();assert.equal(popup.writes,1);assert.deepEqual(popup.acknowledgements,['image-1']);});
-test('a new popup-initiated capture still copies automatically when focused',async()=>{const popup=await popupFixture({phase:'idle'});await popup.node('captureBtn').click();popup.publish({phase:'complete',resultAvailable:true,copied:false,tabId:7,sourceUrl:'https://example.test/'});await popup.flush();assert.equal(popup.writes,1);popup.publish({phase:'complete',resultAvailable:true,copied:false,tabId:7,sourceUrl:'https://example.test/'});await popup.flush();assert.equal(popup.writes,1);});
+test('a new popup-initiated capture still copies automatically when focused',async()=>{const popup=await popupFixture({phase:'idle'});await popup.node('quickFull').click();popup.publish({phase:'complete',resultAvailable:true,copied:false,tabId:7,sourceUrl:'https://example.test/'});await popup.flush();assert.equal(popup.writes,1);popup.publish({phase:'complete',resultAvailable:true,copied:false,tabId:7,sourceUrl:'https://example.test/'});await popup.flush();assert.equal(popup.writes,1);});
 
 test('a delayed startup status cannot copy an old result after a new Capture click',async()=>{
  let resolveStatus;const status=new Promise(resolve=>{resolveStatus=resolve;});const popup=await popupFixture(status);
- await popup.node('captureBtn').click();resolveStatus({phase:'complete',resultAvailable:true,copied:false,tabId:7,sourceUrl:'https://example.test/'});
+ await popup.node('quickFull').click();resolveStatus({phase:'complete',resultAvailable:true,copied:false,tabId:7,sourceUrl:'https://example.test/'});
  await popup.flush();assert.equal(popup.writes,0);
  popup.publish({phase:'complete',resultAvailable:true,copied:false,tabId:7,sourceUrl:'https://example.test/'});await popup.flush();assert.equal(popup.writes,1);
 });

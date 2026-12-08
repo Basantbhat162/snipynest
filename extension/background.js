@@ -1,6 +1,7 @@
 import { createCaptureController } from './capture-core.mjs';
 import { copyInCapturedPage } from './clipboard-delivery.mjs';
 import { createDesktopControl } from './desktop-control.mjs';
+import { preparePage, scrollPage, checkPage, restorePage, cancelSelection } from './page-capture.mjs';
 
 let creatingOffscreen;
 let sessionId;
@@ -9,6 +10,18 @@ let captureMode = "full";
 let outputFormat = 'png';
 let keepResult = false;
 let settleMs = 250;
+let freezeAnimations = true;
+// Engine A renders the page through the browser's debugging protocol (optional permission);
+// Engine B scrolls and stitches visible frames. A failed render falls back to B once.
+let engine = 'scroll';
+let forceScroll = false;
+let renderMetrics = null;
+let attachedTab = null;
+let renderLost = false;
+let heldError = null;
+let countdown = null;
+// The browser keeps its debugging bar open for a few seconds after a render and then the page grows.
+let barClosing = null;
 let starting = false;
 let lastStatus = {phase:'idle',message:'Ready to capture.'};
 let deliveryCopied = false;
@@ -57,6 +70,43 @@ async function offscreen(action, data) {
   return response;
 }
 
+
+const RENDER_MODES = new Set(['full', 'element']);
+const pageAddress = url => String(url || '').replace(/#.*$/, '');
+
+async function renderAllowed() {
+  if (forceScroll || !RENDER_MODES.has(captureMode)) return false;
+  try {
+    if ((await chrome.storage?.local?.get('captureEngine'))?.captureEngine === 'scroll') return false;
+    return Boolean(chrome.debugger && await chrome.permissions?.contains?.({ permissions: ['debugger'] }));
+  } catch { return false; }
+}
+async function detach() {
+  const target = attachedTab;
+  attachedTab = null;
+  if (target !== null) {
+    await chrome.debugger.detach({ tabId: target }).catch(() => {});
+    if (barClosing?.tabId === target) barClosing.at = Date.now();
+  }
+}
+const viewportHeight = tab => inject(tab, () => window.innerHeight).catch(() => null);
+/** A frame-by-frame capture fails if the page resizes under it, so wait for the bar to close. */
+async function waitForDebuggingBar(tab) {
+  const closing = barClosing;
+  if (!closing || closing.tabId !== tab.id || !closing.at) return;
+  barClosing = null;
+  const until = closing.at + 7000;
+  while (Date.now() < until) {
+    const height = await viewportHeight(tab);
+    if (height === null || Math.abs(height - closing.height) <= 1) return;
+    await new Promise(resolve => setTimeout(resolve, 200));
+  }
+}
+chrome.debugger?.onDetach?.addListener?.((source) => {
+  // The person pressed Cancel on the browser's debugging bar, or DevTools took over the tab.
+  if (source.tabId === attachedTab) { attachedTab = null; renderLost = true; }
+});
+
 const controller = createCaptureController({
   now: () => Date.now(),
   sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
@@ -64,222 +114,65 @@ const controller = createCaptureController({
     const tab = requestTab || (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0];
     if (!tab || !/^(https?:|file:)/i.test(tab.url || '')) throw new Error('Open a normal webpage. Browser settings, the extension store, and PDF viewers cannot be captured.');
     if (STORE_PAGE.test(tab.url)) throw new Error(PROTECTED_MESSAGE);
-    keepResult = false;
+    keepResult = false; engine = 'scroll';
     sessionId = crypto.randomUUID();
     requestTab = tab;
-    trace({stage:'start',session:sessionId});
+    trace({stage:'start',session:sessionId,mode:captureMode});
     return tab;
   },
-  prepare: async tab => inject(tab, async (token, mode, settleMs) => {
-    // Return failures as data: Chrome does not reliably propagate injected exceptions.
-    try {
-    // The worker serializes captures; an old page token can survive its restart.
-    window.__omnicopyCapture?.restore?.();
-    if (window.__omnicopyCapture) throw new Error('A previous capture is still restoring this page. Reload it and try again.');
-    const style = document.createElement('style');
-    style.textContent = 'html,body,* {scroll-behavior:auto!important;scroll-snap-type:none!important;overflow-anchor:none!important} *,*::before,*::after{caret-color:transparent!important}';
-    const state = { token, mode, region: null, regionY: 0, x: window.scrollX, y: window.scrollY, style, hidden: new Map() };
-    window.__omnicopyCapture = state;
-    state.restore = () => {
-      if (window.__omnicopyCapture !== state) return;
-      clearTimeout(state.watchdog);
-      for (const [node, original] of state.hidden) {
-        if (original.value) node.style.setProperty('visibility',original.value,original.priority);
-        else node.style.removeProperty('visibility');
+  prepare: async tab => {
+    engine = 'scroll'; renderMetrics = null; renderLost = false;
+    if (await renderAllowed()) {
+      const before = await viewportHeight(tab);
+      try {
+        if (before !== null && barClosing?.tabId !== tab.id) barClosing = { tabId: tab.id, height: before, at: 0 };
+        await chrome.debugger.attach({ tabId: tab.id }, '1.3'); attachedTab = tab.id; engine = 'render';
+        // The browser's debugging bar can shrink the page as it appears: measure after it settles.
+        await new Promise(resolve => setTimeout(resolve, 150));
       }
-      state.cancelSelection?.();
-      state.observer?.disconnect();
-      state.scrollbars?.remove();
-      if (state.region) state.region.scrollTop=state.regionY;
-      window.scrollTo({left:state.x,top:state.y,behavior:'instant'});
-      state.style.remove();delete window.__omnicopyCapture;
-    };
-    state.watchdog=setTimeout(state.restore,180000);
-    state.watchdog.unref?.();
-    (document.head || document.documentElement).append(style);
-    if (mode === 'region') {
-      const hint=document.createElement('div');
-      hint.textContent='Click inside the scrolling panel to capture. Escape cancels.';
-      hint.style.cssText='position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#182333;color:white;padding:12px;border-radius:8px;font:14px sans-serif;pointer-events:none';
-      document.documentElement.append(hint);
-      state.region=await new Promise((resolve,reject)=>{
-        const finish=(node,error)=>{clearTimeout(timer);hint.remove();document.removeEventListener('click',choose,true);document.removeEventListener('keydown',key,true);state.cancelSelection=null;error?reject(new Error(error)):resolve(node);};
-        const choose=e=>{let node=e.target;while(node && node!==document.body){const css=getComputedStyle(node);if(node.scrollHeight>node.clientHeight+4 && /auto|scroll/.test(css.overflowY))break;node=node.parentElement;} e.preventDefault();e.stopPropagation(); if(!node || node===document.body){hint.textContent='Choose a panel with its own vertical scrollbar, or Escape to cancel.';return;}finish(node);};
-        const key=e=>{if(e.key==='Escape')finish(null,'Panel selection cancelled.');};
-        const timer=setTimeout(()=>finish(null,'Panel selection timed out.'),30000);
-        state.cancelSelection=()=>finish(null,'Panel selection cancelled.');
-        document.addEventListener('click',choose,true);document.addEventListener('keydown',key,true);
-      });
-      state.regionY=state.region.scrollTop;
+      catch (error) { trace({stage:'render-unavailable',message:String(error?.message || error)}); }
     }
-    // Scrollbars would repeat down the right edge of every frame. They stay visible while a
-    // panel is being chosen, and in Visible area, which shows the page as it is.
-    if (mode !== 'visible') {
-      state.scrollbars = document.createElement('style');
-      state.scrollbars.textContent = 'html,body,*{scrollbar-width:none!important}*::-webkit-scrollbar{display:none!important}';
-      (document.head || document.documentElement).append(state.scrollbars);
+    if (engine === 'scroll') await waitForDebuggingBar(tab);
+    trace({stage:'engine',engine});
+    const metrics = await inject(tab, preparePage, [sessionId, captureMode, settleMs, { freeze: freezeAnimations, engine }]);
+    if (metrics?.engine === 'render') renderMetrics = metrics;
+    else if (engine === 'render') { engine = 'scroll'; await detach(); }
+    return metrics;
+  },
+  scroll: async (tab, y, hidePinned) => {
+    if (renderMetrics) {
+      // Tiles come from one laid-out page: nothing scrolls, the last tile overlaps the one before.
+      const m = renderMetrics;
+      return { y: Math.max(0, Math.min(y, m.totalHeight - m.viewportHeight)), viewportWidth: m.viewportWidth, viewportHeight: m.viewportHeight };
     }
-    const root = document.documentElement;
-    const body = document.body;
-    if (!state.region && (mode === 'full' || mode === 'feed')) {
-      const rootExtent = document.scrollingElement?.scrollHeight ?? Math.max(root.scrollHeight, body?.scrollHeight || 0);
-      const candidates = [];
-      for (const node of document.querySelectorAll('body *')) {
-        if (!(node.scrollHeight > node.clientHeight + 4)) continue;
-        const css = getComputedStyle(node);
-        if (!/auto|scroll/.test(css.overflowY) || css.visibility === 'hidden' || css.display === 'none') continue;
-        const bounds = node.getBoundingClientRect();
-        const x = bounds.left + node.clientLeft, y = bounds.top + node.clientTop;
-        const area = node.clientWidth * node.clientHeight;
-        if (x < 0 || y < 0 || x + node.clientWidth > window.innerWidth + 1 || y + node.clientHeight > window.innerHeight + 1) continue;
-        if (area < window.innerWidth * window.innerHeight * 0.3) continue;
-        candidates.push({node, area});
-      }
-      candidates.sort((a,b) => b.area-a.area);
-      if (candidates.length && (rootExtent <= window.innerHeight + 4 || candidates[0].area > window.innerWidth * window.innerHeight * 0.65)) {
-        if (candidates[1] && candidates[1].area > candidates[0].area * 0.85) throw new Error('This page has several scrolling panels. Choose scrolling panel to select the content.');
-        state.region = candidates[0].node;
-        state.regionY = state.region.scrollTop;
-      }
-    }
-    if(state.region){const bounds=state.region.getBoundingClientRect();
-      const x=bounds.left+state.region.clientLeft,y=bounds.top+state.region.clientTop;
-      const width=state.region.clientWidth,height=state.region.clientHeight;
-      if(x<0 || y<0 || x+width>window.innerWidth || y+height>window.innerHeight) throw new Error('Keep the entire selected panel visible before capturing.');
-      state.regionBounds={x,y,width,height};
-      return {settleMs,scope:'Scrolling panel',viewportWidth:width,viewportHeight:height,totalHeight:mode === 'feed' ? Math.min(state.region.scrollHeight,height*5) : state.region.scrollHeight,devicePixelRatio:window.devicePixelRatio||1,region:{x,y,width,height,windowWidth:window.innerWidth,windowHeight:window.innerHeight}};
-    }
-    const scrollHeight = document.scrollingElement?.scrollHeight ?? Math.max(root.scrollHeight, body?.scrollHeight || 0);
-    return { settleMs, viewportWidth: window.innerWidth, viewportHeight: window.innerHeight, totalHeight: mode === 'visible' ? window.innerHeight : mode === 'feed' ? Math.min(window.innerHeight*5,Math.max(scrollHeight,window.innerHeight)) : Math.max(window.innerHeight,scrollHeight), devicePixelRatio: window.devicePixelRatio || 1 };
-    } catch (error) {
-      return {__captureError: error instanceof Error ? error.message : 'The page could not complete this capture step.'};
-    }
-  }, [sessionId, captureMode, settleMs]),
-  scroll: async (tab, y, hidePinned) => inject(tab, async (token, targetY, hide) => {
-    // Return failures as data: Chrome does not reliably propagate injected exceptions.
-    try {
-    const state = window.__omnicopyCapture;
-    if (state?.token !== token) throw new Error('The page navigated during capture. Try again on the loaded page.');
-    const settle = async () => {
-      let previous = NaN, stable = 0;
-      for (let sample = 0; sample < 12; sample++) {
-        await new Promise(resolve => setTimeout(resolve, 40));
-        const actual = state.region ? state.region.scrollTop : window.scrollY;
-        stable = Math.abs(actual - previous) < 0.1 ? stable + 1 : 0;
-        previous = actual;
-        if (stable >= 2) return;
-      }
-      throw new Error('The page keeps moving. Stop scrolling and try again.');
-    };
-    // Wait briefly for images now in view to finish loading, instead of a long fixed delay.
-    const imagesReady = async () => {
-      const view = state.regionBounds || {x:0,y:0,width:window.innerWidth,height:window.innerHeight};
-      const pending = [];
-      for (const img of document.images || []) {
-        if (img.complete || typeof img.decode !== 'function') continue;
-        const box = img.getBoundingClientRect();
-        if (box.bottom > view.y && box.top < view.y + view.height && box.right > view.x && box.left < view.x + view.width) pending.push(img.decode().catch(() => {}));
-        if (pending.length >= 40) break;
-      }
-      if (pending.length) await Promise.race([Promise.all(pending), new Promise(resolve => setTimeout(resolve, 1200))]);
-    };
-    state.expectedWindow={width:window.innerWidth,height:window.innerHeight,x:window.scrollX,y:window.scrollY};
-    if (state.region) {
-      state.region.scrollTop=targetY;
-      await settle();
-      await imagesReady();
-      state.expectedRegionY=state.region.scrollTop;
-      const bounds=state.region.getBoundingClientRect();
-      if(Math.abs(bounds.left+state.region.clientLeft-state.regionBounds.x)>1 || Math.abs(bounds.top+state.region.clientTop-state.regionBounds.y)>1 || state.region.clientWidth!==state.regionBounds.width || state.region.clientHeight!==state.regionBounds.height) throw new Error('The selected panel moved or resized. Try again.');
-    } else {
-      if (state.mode !== 'visible') window.scrollTo({ left: 0, top: targetY, behavior: 'instant' });
-      await settle();
-      if (state.mode !== 'visible') await imagesReady();
-      state.expectedWindow={width:window.innerWidth,height:window.innerHeight,x:window.scrollX,y:window.scrollY};
-    }
-    const captureBounds=state.regionBounds || {x:0,y:0,width:window.innerWidth,height:window.innerHeight};
-    // Keep pinned content once in the first viewport, then prevent repeated headers.
-    // The page is scanned once (including open shadow roots); afterwards only elements that
-    // were added, or whose class or style changed, are examined again.
-    const candidates = () => {
-      const consider = node => {
-        if (node?.nodeType !== undefined && node.nodeType !== 1) return;
-        const position = getComputedStyle(node).position;
-        if (position === 'fixed' || position === 'sticky') state.pinned.add(node);
-      };
-      const scan = root => {
-        for (const node of root.querySelectorAll(root === document ? 'body *' : '*')) { consider(node); if (node.shadowRoot) scan(node.shadowRoot); }
-      };
-      if (!state.pinned) {
-        state.pinned = new Set();
-        scan(document);
-        if (typeof MutationObserver === 'function') {
-          state.changed = new Set();
-          state.observer = new MutationObserver(records => {
-            for (const record of records) {
-              if (record.type === 'attributes') state.changed.add(record.target);
-              else for (const node of record.addedNodes) if (node.nodeType === 1) state.changed.add(node);
-            }
-          });
-          state.observer.observe(document.documentElement, {subtree:true, childList:true, attributes:true, attributeFilter:['class','style']});
-        }
-      } else if (state.changed?.size) {
-        const changed = [...state.changed];
-        state.changed.clear();
-        if (changed.some(node => node === document.body || node === document.documentElement)) scan(document);
-        else for (const node of changed) { if (!node.isConnected) continue; consider(node); scan(node); }
-      }
-      return state.pinned;
-    };
-    if (hide && state.mode !== 'visible') for (const node of candidates()) {
-      if (state.hidden.has(node) || (state.region && !state.region.contains?.(node))) continue;
-      const computed = getComputedStyle(node);
-      const position = computed.position;
-      if (position !== 'fixed' && position !== 'sticky') continue;
-      // Large pinned scenes/canvases are page content, not repeated navigation.
-      const scene = node.getBoundingClientRect();
-      if (scene.width * scene.height > captureBounds.width * captureBounds.height * 0.35 || node.tagName === 'CANVAS' || node.tagName === 'VIDEO') continue;
-      if (position === 'sticky') {
-        const bounds = node.getBoundingClientRect();
-        const insetTop = Number.parseFloat(computed.top);
-        const insetBottom = Number.parseFloat(computed.bottom);
-        const pinnedTop = Number.isFinite(insetTop) && Math.abs(bounds.top - (captureBounds.y + insetTop)) < 2;
-        const pinnedBottom = Number.isFinite(insetBottom) && Math.abs(bounds.bottom - (captureBounds.y + captureBounds.height - insetBottom)) < 2;
-        if (!pinnedTop && !pinnedBottom) continue;
-      }
-      state.hidden.set(node, { value: node.style.getPropertyValue('visibility'), priority: node.style.getPropertyPriority('visibility') });
-      node.style.setProperty('visibility', 'hidden', 'important');
-    }
-    if (state.region) return {y:state.region.scrollTop,viewportWidth:state.region.clientWidth,viewportHeight:state.region.clientHeight};
-    return { y: state.mode === 'visible' ? 0 : window.scrollY, viewportWidth: window.innerWidth, viewportHeight: window.innerHeight };
-    } catch (error) {
-      return {__captureError: error instanceof Error ? error.message : 'The page could not complete this capture step.'};
-    }
-  }, [sessionId, y, hidePinned]),
+    return inject(tab, scrollPage, [sessionId, y, hidePinned]);
+  },
   assertActive: async tab => {
-    const [active] = await chrome.tabs.query({ active: true, windowId: tab.windowId });
-    const windowState = await chrome.windows.get(tab.windowId);
-    if (active?.id !== tab.id) throw new Error('The active tab changed. Return to the original tab and try again.');
-    if (windowState.state === 'minimized') throw new Error('Restore the browser window before capturing.');
-    const sameDocument = await inject(tab, token => {
-    // Return failures as data: Chrome does not reliably propagate injected exceptions.
-    try {
-      const state=window.__omnicopyCapture;
-      if(state?.token!==token)return false;
-      const expected=state.expectedWindow;
-      if(expected && (window.innerWidth!==expected.width || window.innerHeight!==expected.height || Math.abs(window.scrollX-expected.x)>1 || Math.abs(window.scrollY-expected.y)>1))throw new Error('The page scrolled or resized during capture. Keep the page still and try again.');
-      if(state.region && expected){
-        const bounds=state.region.getBoundingClientRect(),r=state.regionBounds;
-        if(Math.abs(state.region.scrollTop-state.expectedRegionY)>1 || Math.abs(bounds.left+state.region.clientLeft-r.x)>1 || Math.abs(bounds.top+state.region.clientTop-r.y)>1 || state.region.clientWidth!==r.width || state.region.clientHeight!==r.height)throw new Error('The selected panel moved or scrolled during capture. Try again.');
-      }
-      return true;
-    } catch (error) {
-      return {__captureError: error instanceof Error ? error.message : 'The page could not complete this capture step.'};
+    if (!renderMetrics) {
+      // A visible-frame capture needs the tab in front; the render engine works in the background.
+      const [active] = await chrome.tabs.query({ active: true, windowId: tab.windowId });
+      const windowState = await chrome.windows.get(tab.windowId);
+      if (active?.id !== tab.id) throw new Error('The active tab changed. Return to the original tab and try again.');
+      if (windowState.state === 'minimized') throw new Error('Restore the browser window before capturing.');
+      if (active?.url && pageAddress(active.url) !== pageAddress(tab.url)) throw new Error('The page changed while capturing (it moved to another address). Try again.');
+    } else {
+      if (renderLost) throw new Error('The browser stopped the one-go render.');
+      const current = await chrome.tabs.get?.(tab.id).catch(() => null);
+      if (current?.url && pageAddress(current.url) !== pageAddress(tab.url)) throw new Error('The page changed while capturing (it moved to another address). Try again.');
     }
-    }, [sessionId]);
+    const sameDocument = await inject(tab, checkPage, [sessionId]);
     if (!sameDocument) throw new Error('The page navigated or reloaded during capture. Try again on the loaded page.');
   },
-  capture: tab => chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' }),
+  capture: async (tab, y) => {
+    if (!renderMetrics) return chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
+    const m = renderMetrics;
+    const shot = await chrome.debugger.sendCommand({ tabId: tab.id }, 'Page.captureScreenshot', {
+      format: 'png', captureBeyondViewport: true, fromSurface: true,
+      clip: { x: m.origin.x, y: m.origin.y + y, width: m.viewportWidth, height: m.viewportHeight, scale: 1 },
+    });
+    if (!shot?.data) throw new Error('The browser did not return the rendered page.');
+    return `data:image/png;base64,${shot.data}`;
+  },
   start: async metrics => { await ensureOffscreen(); await offscreen('start', {...metrics,outputFormat}); },
   append: (_, frame) => { trace({stage:'frame',y:frame.y}); return offscreen('append', frame); },
   finish: async () => {
@@ -298,11 +191,10 @@ const controller = createCaptureController({
     return result;
   },
   finishPartial: async () => { const result = await offscreen('finish',{partial:true}); keepResult = Boolean(result.resultAvailable); resultIdentity=result.resultId; return result; },
-  cleanup: async tab => inject(tab, token => {
-    const state = window.__omnicopyCapture;
-    if (state?.token !== token) return;
-    state.restore();
-  }, [sessionId]),
+  cleanup: async tab => {
+    try { await inject(tab, restorePage, [sessionId]); }
+    finally { renderMetrics = null; await detach(); }
+  },
   release: async () => {
     const contexts = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'], documentUrls: [chrome.runtime.getURL('offscreen.html')] });
     if (contexts.length) {
@@ -311,26 +203,63 @@ const controller = createCaptureController({
     }
   },
   publish: status => {
-    status = {...status,tabId:requestTab?.id,sourceUrl:requestTab?.url,sessionId,copied:deliveryCopied || status.copied};
-    lastStatus = status;
-    trace({stage:status.phase,message:status.phase === 'error' ? status.message : undefined});
-    chrome.runtime.sendMessage({ target: 'popup', action: 'capture-status', status }).catch(() => {});
-    const label = status.busy ? `${Math.round((status.progress || 0) * 100)}` : status.phase === 'error' ? '!' : status.resultAvailable && status.copied === false ? 'PNG' : '';
-    chrome.action.setBadgeText({ text: label }).catch(() => {});
-    chrome.action.setBadgeBackgroundColor({ color: status.phase === 'error' ? '#b84040' : '#3d6edb' }).catch(() => {});
-    chrome.action.setTitle({ title: status.message }).catch(() => {});
+    status = {...status,tabId:requestTab?.id,sourceUrl:requestTab?.url,sessionId,copied:deliveryCopied || status.copied,engine};
+    // A failed render is retried with scroll and stitch; its error is not the final word.
+    if (status.phase === 'error' && engine === 'render' && !forceScroll) { heldError = status; return; }
+    publishStatus(status);
   },
 });
 
-async function beginCapture(tab, mode = 'full', slow = false, format = 'png', saveSettings = true) {
+function publishStatus(status) {
+  lastStatus = status;
+  trace({stage:status.phase,message:status.phase === 'error' ? status.message : undefined});
+  chrome.runtime.sendMessage({ target: 'popup', action: 'capture-status', status }).catch(() => {});
+  const label = status.phase === 'waiting' ? String(status.seconds) : status.busy ? `${Math.round((status.progress || 0) * 100)}` : status.phase === 'error' ? '!' : status.resultAvailable && status.copied === false ? 'PNG' : '';
+  chrome.action.setBadgeText({ text: label }).catch(() => {});
+  chrome.action.setBadgeBackgroundColor({ color: status.phase === 'error' ? '#b84040' : '#116b66' }).catch(() => {});
+  chrome.action.setTitle({ title: status.message }).catch(() => {});
+}
+
+const MODES = ['visible','full','feed','region','area','element'];
+async function runCapture() {
+  heldError = null; forceScroll = false;
+  let result = await controller.capture();
+  if (!result.success && heldError && !/cancel/i.test(result.error || '')) {
+    trace({stage:'render-fallback',message:result.error});
+    forceScroll = true;
+    try { result = await controller.capture(); } finally { forceScroll = false; }
+  } else if (heldError) publishStatus(heldError);
+  heldError = null;
+  return result;
+}
+
+async function beginCapture(tab, mode = 'full', slow = false, format = 'png', saveSettings = true, options = {}) {
   if (starting || controller.getStatus().busy) return Promise.resolve({ success: false, error: 'A capture is already running.' });
   starting = true;
   const revision = ++captureRevision;
   pendingDelivery = null;
-  requestTab = tab; captureMode = mode; outputFormat = format; settleMs = slow ? 1400 : mode === 'visible' ? 0 : 250; deliveryCopied=false;
-  if (saveSettings) try { await chrome.storage?.local?.set({captureSettings:{mode,slow,format}}); } catch {}
+  requestTab = tab; captureMode = MODES.includes(mode) ? mode : 'full'; outputFormat = format; settleMs = slow ? 1400 : mode === 'visible' ? 0 : 250; deliveryCopied=false;
+  freezeAnimations = options.freeze !== false;
+  if (saveSettings) try { await chrome.storage?.local?.set({captureSettings:{mode:captureMode,slow,format,freeze:freezeAnimations}}); } catch {}
   let result;
-  try { result = await controller.capture(); } finally { starting = false; }
+  try {
+    if (options.delay > 0) {
+      // In 3 seconds: time to open a menu or hover a control on the page first.
+      const waited = await new Promise(resolve => {
+        let seconds = Math.min(10, Math.round(options.delay));
+        const tick = () => {
+          if (seconds <= 0) { countdown = null; resolve(true); return; }
+          publishStatus({ phase: 'waiting', busy: true, seconds, tabId: tab?.id, sourceUrl: tab?.url, message: `Capturing in ${seconds}…` });
+          seconds -= 1;
+          countdown.timer = setTimeout(tick, 1000);
+        };
+        countdown = { cancel: () => { clearTimeout(countdown?.timer); countdown = null; resolve(false); } };
+        tick();
+      });
+      if (!waited) { result = { success: false, error: 'Capture cancelled.' }; publishStatus({ phase: 'cancelled', message: 'Capture cancelled.' }); return result; }
+    }
+    result = await runCapture();
+  } finally { starting = false; }
   const completedId = resultIdentity, sourceTab = requestTab;
   if (result?.success && result.copied === false && result.resultAvailable && !result.partial && resultIdentity) {
     try {
@@ -349,6 +278,7 @@ async function beginCapture(tab, mode = 'full', slow = false, format = 'png', sa
   }
   return result;
 }
+const captureOptions = request => ({ freeze: request.freeze !== false, delay: request.delay === 3 ? 3 : 0 });
 chrome.commands.onCommand.addListener((command, tab) => {
   // Preserve the old command ID so an installed Alt+Shift+S binding becomes a
   // visible snapshot on update; scrolling capture has its own new command.
@@ -356,7 +286,7 @@ chrome.commands.onCommand.addListener((command, tab) => {
   void (async()=>{
     let settings;
     try { settings = (await chrome.storage?.local?.get('captureSettings'))?.captureSettings; } catch {}
-    await beginCapture(tab, command === 'capture-full-page' ? 'visible' : 'full', command !== 'capture-full-page' && settings?.slow === true, command === 'capture-full-page-pdf' ? 'pdf' : 'png', false);
+    await beginCapture(tab, command === 'capture-full-page' ? 'visible' : 'full', command !== 'capture-full-page' && settings?.slow === true, command === 'capture-full-page-pdf' ? 'pdf' : 'png', false, { freeze: settings?.freeze !== false });
   })();
 });
 chrome.runtime.onMessage.addListener((request, sender, respond) => {
@@ -381,11 +311,11 @@ chrome.runtime.onMessage.addListener((request, sender, respond) => {
     if (allowed) pendingDelivery=null;
     respond({success:Boolean(allowed)});return;
   }
-  if (request.action === 'cancel-capture') { controller.cancel(); if(requestTab)void inject(requestTab,()=>window.__omnicopyCapture?.cancelSelection?.()).catch(()=>{}); respond({ success: true }); return; }
-  if (request.action === 'capture-full-page') { beginCapture(request.tab, ['visible','feed','region'].includes(request.mode) ? request.mode : 'full', request.slow === true, request.format === 'pdf' ? 'pdf' : 'png').then(respond); return true; }
+  if (request.action === 'cancel-capture') { countdown?.cancel(); controller.cancel(); if(requestTab)void inject(requestTab,cancelSelection).catch(()=>{}); respond({ success: true }); return; }
+  if (request.action === 'capture-full-page') { beginCapture(request.tab, MODES.includes(request.mode) ? request.mode : 'full', request.slow === true, request.format === 'pdf' ? 'pdf' : 'png', true, captureOptions(request)).then(respond); return true; }
   if (request.action === 'start-capture') {
     if (starting || controller.getStatus().busy) { respond({ success: false, error: 'A capture is already running.' }); return; }
-    void beginCapture(request.tab, ['visible','feed','region'].includes(request.mode) ? request.mode : 'full', request.slow === true, request.format === 'pdf' ? 'pdf' : 'png');
+    void beginCapture(request.tab, MODES.includes(request.mode) ? request.mode : 'full', request.slow === true, request.format === 'pdf' ? 'pdf' : 'png', true, captureOptions(request));
     respond({ success: true }); return;
   }
   if (request.action === 'result-preview' || request.action === 'retry-copy') {

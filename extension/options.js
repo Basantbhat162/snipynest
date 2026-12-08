@@ -22,3 +22,28 @@ document.getElementById('disconnectDesktop').addEventListener('click',async()=>{
 });
 window.addEventListener('focus',()=>{void shortcuts();void connection();});
 void shortcuts();void connection();const timer=setInterval(()=>void connection(),2000);window.addEventListener('pagehide',()=>clearInterval(timer));
+
+// Full-page method: the one-go render needs the optional debugger permission; scroll and stitch does not.
+const engineStatus=document.getElementById('engineStatus');
+async function engineChoice(){
+  try{
+    const saved=(await chrome.storage.local.get('captureEngine')).captureEngine;
+    const granted=await chrome.permissions.contains({permissions:['debugger']});
+    const value=saved==='scroll'||!granted?'scroll':'render';
+    for(const input of document.querySelectorAll('input[name=engine]'))input.checked=input.value===value;
+    engineStatus.textContent=value==='render'?'Full pages are rendered in one go.':'Full pages are scrolled and stitched.';
+  }catch{engineStatus.textContent='Reload Companion, then try again.';}
+}
+for(const input of document.querySelectorAll('input[name=engine]'))input.addEventListener('change',async()=>{
+  try{
+    if(input.value==='render'){
+      const granted=await chrome.permissions.request({permissions:['debugger']});
+      await chrome.storage.local.set({captureEngine:granted?'render':'scroll'});
+    }else{
+      await chrome.storage.local.set({captureEngine:'scroll'});
+      await chrome.permissions.remove({permissions:['debugger']}).catch(()=>{});
+    }
+  }catch(error){engineStatus.textContent=error.message||String(error);}
+  await engineChoice();
+});
+void engineChoice();

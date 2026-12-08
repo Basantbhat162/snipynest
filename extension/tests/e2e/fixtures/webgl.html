@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>WebGL fixture</title>
+<style>
+  html,body{margin:0}
+  canvas{display:block;width:100%;height:400px}
+  .band{height:700px}
+  footer{height:200px;background:#00aa00}
+</style></head>
+<body>
+<canvas id="gl" width="800" height="400"></canvas>
+<div class="band" style="background:#ffaa00"></div>
+<div class="band" style="background:#00cccc"></div>
+<footer></footer>
+<script>
+  // A 3D-style canvas redrawn every frame without preserveDrawingBuffer: reading it back gives
+  // nothing, so only a capture of the composited surface shows it.
+  const gl = document.getElementById('gl').getContext('webgl', {preserveDrawingBuffer: false});
+  const draw = () => { gl.clearColor(0.4, 0.2, 0.6, 1); gl.clear(gl.COLOR_BUFFER_BIT); requestAnimationFrame(draw); };
+  if (gl) draw();
+</script>
+</body></html>

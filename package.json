@@ -8,6 +8,7 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "test": "node --test tests/*.test.mjs extension/tests/*.test.mjs",
+    "test:companion": "node extension/tests/e2e/run.mjs",
     "check": "tsc --noEmit",
     "tauri": "tauri"
   },

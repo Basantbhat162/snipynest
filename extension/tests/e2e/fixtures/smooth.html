@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Smooth scroll fixture</title>
+<style>
+  /* A Locomotive-style page: the root never scrolls; a wrapper is moved with a transform. */
+  html,body{margin:0;height:100%;overflow:hidden}
+  [data-scroll-container]{will-change:transform}
+  .band{height:800px}
+  footer{height:200px;background:#00aa00}
+</style></head>
+<body>
+<div data-scroll-container>
+  <div class="band" style="background:#0040ff"></div>
+  <div class="band" style="background:#ffaa00"></div>
+  <div class="band" style="background:#00cccc"></div>
+  <footer></footer>
+</div>
+<script>
+  let y = 0;
+  const box = document.querySelector('[data-scroll-container]');
+  addEventListener('wheel', e => { y = Math.max(0, Math.min(box.scrollHeight - innerHeight, y + e.deltaY)); box.style.transform = `translate3d(0,${-y}px,0)`; }, {passive: true});
+</script>
+</body></html>

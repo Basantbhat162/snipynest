@@ -37,7 +37,7 @@ The extension is currently distributed unpacked, not through a browser store.
 1. [Download the extension ZIP](https://github.com/Basantbhat162/snipynest/releases/download/v1.5.1-preview/SnipyNest-Companion-1.5.1.zip), right-click it in Windows Explorer, choose **Extract All**, and keep the extracted folder in a permanent location.
 2. Open `brave://extensions`, `chrome://extensions`, or `edge://extensions` in your browser.
 3. Enable **Developer mode**, choose **Load unpacked**, and select the extracted folder containing `manifest.json`.
-4. Pin SnipyNest Companion to the toolbar. Open a normal webpage, choose a capture mode and click **Capture**. Keep that tab active while it runs.
+4. Pin SnipyNest Companion to the toolbar. Open a normal webpage and choose **Visible area**, **Full page** or **Full page as PDF** (or press V, F or P). **More ways to capture** has Area, Element, In 3 seconds, Scrolling panel and Loaded feed. The first Full page asks whether the browser may render the page in one go (it shows a "started debugging" bar while it works) or use the slower scroll-and-stitch way.
 5. Use **Copy image** or **Save PNG**. Keep the desktop app running with monitoring enabled if you want copied captures saved in the Library.
 
 For updates, extract the new ZIP into the existing extension folder (or remove the old unpacked entry and load the new folder). Click **Reload** in browser extension management, confirm version **1.5.1**, and refresh the page before capturing. Desktop installation does not update the extension. See the [Companion guide](extension/README.md) for modes, errors and limits.
@@ -138,7 +138,7 @@ For browser actions, choose Brave, Chrome or Edge in **Browser keys** and click 
 
 ## When capture fails
 
-Try **Visible area** for one screen, **Feed** for bounded loaded content, or **Scrolling panel** for a page with an inner scrollbar. An explicitly partial result is not a complete page. If offscreen and focused-page clipboard writes fail, a small extension window opens while the captured tab is still focused, copies the current PNG/PDF once, then closes. A failed write leaves Copy and Save available there. Opening an old retained capture never copies it automatically. Protected browser pages require Windows snipping. No extension can guarantee every animation or custom scrolling site.
+Try **Visible area** for one screen, **Area** or **Element** for one part, **Loaded feed** for bounded loaded content, or **Scrolling panel** for a page with an inner scrollbar. If a site still comes out wrong with scroll and stitch, allow the one-go render in Companion **Settings › Full-page method**. An explicitly partial result is not a complete page. If offscreen and focused-page clipboard writes fail, a small extension window opens while the captured tab is still focused, copies the current PNG/PDF once, then closes. A failed write leaves Copy and Save available there. Opening an old retained capture never copies it automatically. Protected browser pages require Windows snipping. No extension can guarantee every animation or custom scrolling site.
 
 ## Privacy, help and contributing
 

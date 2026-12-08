@@ -1,3 +1,32 @@
+# Verification: redesign Phase 8: the Companion, December 8, 2026
+
+- **What changed** (ADR 0030):
+  - **Full-page method:** the one-go render (`chrome.debugger`, optional permission, tiles from `Page.captureScreenshot`) or scroll and stitch, with a fallback from the first to the second.
+  - **Page preparation** (`extension/page-capture.mjs`): Pause animations, lazy content, Lenis and transform-scroller handling, inner-scroller unrolling for the render.
+  - **No dead ends:** panels past the window edge are scrolled into view or trimmed, the largest of several panels is used, and a route change stops the capture.
+  - **New modes:** Area, Element and In 3 seconds.
+  - **Popup:** redesigned to the prototype, with a first-time render explanation and a protected-page view.
+  - **Settings:** a Full-page method choice.
+  - **Limits:** 120 frames and a scaled deadline.
+- **Automated checks:** `pnpm check`, `pnpm test` (233, of which 75 are Companion tests) and `pnpm build` passed. `cargo test --locked` passed (140 passed, 7 ignored); there were no Rust changes.
+  - **New simulated tests:** both engines, the fallback without showing the render error, "Use the slower way", several panels, a trimmed 100vh panel, route change, the countdown and its cancel, Area, Pause animations on and off, and the popup's first-time, More, and protected-page views.
+  - **Changed tests:** the old "several scrolling panels" error test now checks that a chosen off-screen panel gives "Scroll the panel into view". The animation test checks that Pause animations is its own removable style.
+- **Real browser:** `pnpm test:companion` loaded an unpacked copy into headless Microsoft Edge 158 and passed 26 of 26 captures at 100% and 150% scale.
+  - **Pages:** a long page (fixed header, 100vh hero, reveal-on-scroll bands, JavaScript lazy image), an app shell with an inner scroller, WebGL, a Locomotive-style scroller, and a client-side route change.
+  - **Engines:** each page with both engines.
+  - **Modes:** Element with both engines, Area, and In 3 seconds.
+  - **What each check looked at:** the PNG's colour columns, row by row. Reveal bands are complete, the lazy image is present, the header appears once, the hero isn't stretched, the app shell's footer is reached, WebGL shows, and the route change is refused.
+  - **Found and fixed by this suite:** the debugging bar shrinks the viewport while it shows and stays about 5 seconds after the render. A scroll capture started in that time failed with "The browser size changed". It now waits for the bar to close.
+- **Popup look:** 344 px at 100% and 150%, light and dark; ready, More, first-time, busy, error and protected-page views in headless Edge. Forced colours were emulated once (dark). The popup has a fixed width, so the 390–1920 px layout widths don't apply.
+- **Not checked:**
+  - Brave, Chrome or Edge with a person at the keyboard: the real permission prompt, the debugging bar, the clipboard and desktop ingestion.
+  - Real sites against GoFullPage.
+  - The Lenis `stop()` path (no fixture).
+  - Element and Area by keyboard only (Enter falls back to Full page or Visible area).
+  - CPU slowed 4×.
+- **Not done:** chunked delivery over native messaging, overlap matching between frames, and growing pages.
+- **Delivered:** `artifacts/phase-8/SnipyNest-Companion-2.0.0-phase8.zip`, git-ignored. The desktop installer is unchanged since Phase 7b, because the installer does not bundle the extension.
+
 # Verification: redesign Phase 7b: the Quick edit editor, December 8, 2026
 
 - **What changed:** the editor's chrome follows the approved round 3 prototype.
