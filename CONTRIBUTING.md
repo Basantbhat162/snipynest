@@ -31,6 +31,8 @@ Three backend tests deliberately modify the live clipboard and are ignored by de
 
 To try a debug build beside an installed SnipyNest, set `OMNICOPY_DATA_DIR` to an empty scratch folder: the debug build then keeps its data there and uses its own single-instance lock. In a debug build, `SNIPYNEST_DEV_CAPTURABLE=1` also lets the Capture toast appear in screenshots (release builds always hide it from capture). Both are ignored by release builds.
 
+The README images in `docs/images/` come from the real UI with the synthetic data in `tests/showcase-data.ts`. To retake them, start `pnpm dev --port 1420`, then run `node scripts/readme-screenshots.mjs <raw-folder>` (headless Edge) and `python scripts/readme-images.py <raw-folder>` (Pillow), which places each screen on a drawn backdrop and saves WebP.
+
 ## Send a pull request
 
 1. Fork the repository to your account and clone your fork.

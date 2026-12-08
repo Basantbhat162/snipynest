@@ -86,6 +86,12 @@ mockWindows(isPad ? "capture-pad" : "main");
 // URL's query (`?s=…&v=…`) out of the data URL's payload.
 (window as any).__TAURI_INTERNALS__ ??= {};
 (window as any).__TAURI_INTERNALS__.convertFileSrc = () => `${image}#`;
+// ?demo=1: the synthetic showcase data used for the README screenshots (scripts/readme-screenshots.mjs).
+if (new URLSearchParams(location.search).get("demo") === "1") {
+  const { showcaseClips, showcaseImage } = await import("./showcase-data");
+  clips = showcaseClips;
+  (window as any).__TAURI_INTERNALS__.convertFileSrc = (path: string) => `${showcaseImage(path)}#`;
+}
 mockIPC(
   async (command, payload: any) => {
     switch (command) {

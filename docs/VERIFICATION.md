@@ -6,6 +6,7 @@
   - `SnipyNest_2.0.0_x64-setup.exe`: 3,052,337 bytes, SHA-256 ec23c8f57eecd24924f60d3c80698c424342d3870592eb0158273a0cf49fbf0c.
   - `SnipyNest-Companion-2.0.0.zip`: 50,488 bytes, 19 source files plus LICENSE and THIRD_PARTY_NOTICES.md, SHA-256 f6ada6d2d00c748a76edf80f3d2b90033b18833eb3cde45f3eea6f860f007eaf.
   - The checksum file has Windows line endings, so `sha256sum -c` on Linux needs them removed first. `package-release.py` now writes Unix line endings for future releases.
+- **README images:** six WebP images in `docs/images/` (25–186 KiB each, 650 KiB total), taken in headless Edge at 2x from the real UI with synthetic data (`tests/showcase-data.ts`, canvas-drawn pictures, made-up clips). The Companion popup ran with a stubbed browser API. Each was viewed before committing; none shows personal data.
 - **Not checked:** installing the published installer on a clean machine, upgrading from 1.5.1, and loading the published Companion ZIP in Brave, Chrome or Edge.
 
 # Verification: owner's report and a 30-person user panel, December 8, 2026

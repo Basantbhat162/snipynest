@@ -4,6 +4,10 @@ A Windows clipboard workspace with searchable history, screenshot editing, a Cap
 
 **SnipyNest 2.0** is a ground-up redesign for Windows 11: a clipboard popup that opens at the text cursor and pastes into any app (terminals included), a Library side panel, a screen snip that freezes every display at once, a Capture toast with Edit and Save as, a faster editor with text typed in place, and a rebuilt browser Companion that renders full pages in one go. See [CHANGELOG.md](CHANGELOG.md).
 
+<p align="center">
+  <img src="docs/images/hero.webp" width="900" alt="SnipyNest on Windows 11: the editor with arrows and boxes on a screenshot, the clipboard popup, the Library side panel and the Capture toast">
+</p>
+
 ## Download for Windows
 
 **[Download Windows installer (.exe)](https://github.com/Basantbhat162/snipynest/releases/download/v2.0.0/SnipyNest_2.0.0_x64-setup.exe)**
@@ -19,6 +23,24 @@ Windows 10/11 **64-bit (x64)** desktop only. No macOS, Linux, mobile or native A
 [Release notes and all files](https://github.com/Basantbhat162/snipynest/releases/tag/v2.0.0). You do not need Git, a GitHub account or the source-code ZIP to install the app.
 
 **Release 2.0.0.** Automated checks pass (frontend, Rust and simulated browser tests). The installer is not code-signed, so Windows SmartScreen may warn before it runs. Some hands-on checks are still open, such as every browser on real pages, three-display setups and terminal paste; read the [known limits](docs/VERIFICATION.md). Pages with unusual custom scrolling may need a smaller capture mode.
+
+## A quick look
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/clipboard.webp" alt="The clipboard popup in dark and light themes: search, filters and numbered recent clips"><br><b>Clipboard popup.</b> Opens at your text cursor. Type to search, press a number or Enter to paste into any app.</td>
+    <td width="50%"><img src="docs/images/library.webp" alt="The Library side panel in dark and light themes with pinned clips, screenshots, links and code"><br><b>Library.</b> A panel on the edge of your screen with everything you copied. Click to copy, drag into any app.</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/editor.webp" alt="The screenshot editor with a box, an arrow, a text label and numbered steps on a dashboard"><br><b>Editor.</b> Boxes, arrows, text, numbered steps, redact and crop, then Copy or Save.</td>
+    <td width="50%"><img src="docs/images/toast.webp" alt="The Capture toast after a screen snip with the picture, Edit, Save as and Delete"><br><b>Capture toast.</b> After a snip: the picture, Edit, Save as and Delete. Drag the picture into any app.</td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/images/companion.webp" alt="The browser Companion popup in dark and light themes with Visible area, Full page and Full page as PDF"><br><b>Browser Companion.</b> Capture the visible area, a full page in one image, or a full page as PDF in Brave, Chrome and Edge.</td>
+  </tr>
+</table>
+
+Screenshots come from the real app with made-up sample data (`scripts/readme-screenshots.mjs`).
 
 ## Download and install
 
