@@ -44,27 +44,54 @@ type ShortcutRequest = (
     std::sync::mpsc::Sender<Result<(), String>>,
     Arc<parking_lot::Mutex<bool>>,
 );
+/// Keys that may be a shortcut on their own: they don't type a character. Letters and numbers
+/// still need Ctrl or Alt. Spaces and case don't matter ("Page Up", "pageup", "PgUp").
+fn named_key(name: &str) -> Option<u32> {
+    let name: String = name.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_ascii_lowercase();
+    Some(match name.as_str() {
+        "home" => 0x24,
+        "end" => 0x23,
+        "pageup" | "pgup" => 0x21,
+        "pagedown" | "pgdn" => 0x22,
+        "insert" | "ins" => 0x2D,
+        "printscreen" | "prtsc" | "prtscn" => 0x2C,
+        "pause" => 0x13,
+        "scrolllock" => 0x91,
+        f if f.len() >= 2 && f.starts_with('f') => match f[1..].parse::<u32>() {
+            Ok(n @ 1..=24) => 0x6F + n,
+            _ => return None,
+        },
+        _ => return None,
+    })
+}
+
 pub fn parse_shortcut(value: &str) -> Result<(u32, u32), String> {
     let mut modifiers = MOD_NOREPEAT;
     let mut key = None;
+    let mut named = false;
     for part in value.split('+') {
-        match part.trim().to_ascii_lowercase().as_str() {
-            "ctrl" => modifiers |= MOD_CONTROL,
-            "shift" => modifiers |= MOD_SHIFT,
-            "alt" => modifiers |= MOD_ALT,
-            k if k.len() == 1 && k.as_bytes()[0].is_ascii_alphanumeric() => {
-                if key.is_some() {
-                    return Err("Use one letter or number in a shortcut".into());
-                }
-                key = Some(k.as_bytes()[0].to_ascii_uppercase() as u32);
-            }
-            _ => return Err("Use Ctrl, Shift or Alt plus a letter or number".into()),
+        let part = part.trim().to_ascii_lowercase();
+        let found = match part.as_str() {
+            "ctrl" => { modifiers |= MOD_CONTROL; continue; }
+            "shift" => { modifiers |= MOD_SHIFT; continue; }
+            "alt" => { modifiers |= MOD_ALT; continue; }
+            k if k.len() == 1 && k.as_bytes()[0].is_ascii_alphanumeric() => (k.as_bytes()[0].to_ascii_uppercase() as u32, false),
+            k => match named_key(k) {
+                Some(code) => (code, true),
+                None => return Err("Use a letter or number with Ctrl or Alt, or a key such as Home, Page Up, F8 or Print Screen".into()),
+            },
+        };
+        if key.is_some() {
+            return Err("Use one key in a shortcut, plus Ctrl, Shift or Alt".into());
         }
+        key = Some(found.0);
+        named = found.1;
     }
-    if modifiers & (MOD_CONTROL | MOD_ALT) == 0 {
-        return Err("A shortcut must include Ctrl or Alt".into());
+    let key = key.ok_or("A shortcut needs a key, not only Ctrl, Shift or Alt")?;
+    if !named && modifiers & (MOD_CONTROL | MOD_ALT) == 0 {
+        return Err("A letter or number needs Ctrl or Alt".into());
     }
-    Ok((modifiers, key.ok_or("A shortcut needs a letter or number")?))
+    Ok((modifiers, key))
 }
 
 /// What each registered global shortcut does, in hotkey-id order 1, 2 and 4.
@@ -464,7 +491,19 @@ mod shortcut_tests {
     fn validates_bindings() {
         assert_eq!(parse_shortcut("Ctrl+Shift+S").unwrap().1, 0x53);
         assert!(parse_shortcut("S").is_err());
+        assert!(parse_shortcut("Shift+S").is_err());
         assert!(parse_shortcut("Ctrl+S+V").is_err());
+        assert!(parse_shortcut("Ctrl+Shift").is_err());
+        // Keys that don't type may stand alone (the owner uses Home and Page Up).
+        assert_eq!(parse_shortcut("Home").unwrap(), (MOD_NOREPEAT, 0x24));
+        assert_eq!(parse_shortcut("Page Up").unwrap(), (MOD_NOREPEAT, 0x21));
+        assert_eq!(parse_shortcut("pgup").unwrap(), parse_shortcut("PageUp").unwrap());
+        assert_eq!(parse_shortcut("Print Screen").unwrap().1, 0x2C);
+        assert_eq!(parse_shortcut("F8").unwrap().1, 0x77);
+        assert_eq!(parse_shortcut("Ctrl+Shift+F24").unwrap(), (MOD_NOREPEAT | MOD_CONTROL | MOD_SHIFT, 0x87));
+        assert!(parse_shortcut("F25").is_err());
+        assert!(parse_shortcut("Home+End").is_err());
+        assert!(parse_shortcut("Space").is_err());
     }
 }
 

@@ -7,6 +7,7 @@
   - **Capture toast:** follows the pointer to the display it is on, keeping its corner; no longer repeats “Moved to Trash” when shown again (it says “Latest capture”); and can no longer show a light Windows title strip behind its card.
   - **Paste:** pasting text into Windows Terminal or VS Code's terminal no longer opens History. SnipyNest never pastes with one of its own shortcuts; terminals get Shift+Insert instead of Ctrl+Shift+V when History uses Ctrl+Shift+V.
   - The empty Library names the snip shortcut.
+  - **Shortcuts:** click a shortcut field in Settings and press the keys. Shortcuts can now be keys that don't type, alone or with modifiers: Home, End, Page Up, Page Down, Insert, Print Screen, Pause, Scroll Lock and F1–F24. Settings warns when a key alone takes over what it does in other apps.
 
 - Companion is rebuilt for hard pages:
   - **Render in one go:** with the optional debugger permission, Full page, Full page as PDF and Element are rendered by the browser in one pass. App shells with an inner scroller come out whole, 3D/WebGL scenes show, and the tab can go to the background. The popup explains it the first time; "Use the slower way" keeps scroll and stitch. A failed render retries with scroll and stitch.

@@ -5,6 +5,7 @@
   - **Capture toast:** follows the pointer to the display it is on, keeping its corner. A toast shown again (closing the Library, the tray) clears Delete's Undo and says "Latest capture". The window is subclassed so it can never paint a Windows caption, and it is erased to transparent on every show.
   - **Paste:** never with one of SnipyNest's own shortcuts. With History on Ctrl+Shift+V (the default), text to Windows Terminal and VS Code's terminal is pasted with Shift+Insert.
   - **Library:** the empty Recent view names the snip shortcut.
+  - **Shortcuts:** Settings records the keys pressed in a shortcut field. Shortcuts may be Home, End, Page Up, Page Down, Insert, Print Screen, Pause, Scroll Lock or F1–F24, alone or with modifiers (`parse_shortcut`, mirrored in `src/lib/shortcuts.ts`). A key alone gets a warning naming what it does in other apps. The owner chose Home for the Library, Page Up for the snip and Win+V for the clipboard; the defaults are unchanged. Tests cover parsing on both sides, the recorder and the warnings. On the owner's machine, another running program already held Home, Page Up and Page Down (Windows refused them with error 1409 before SnipyNest started); End, Print Screen, Scroll Lock and F24 were free. Which program holds them was not found. SnipyNest names a refused shortcut in its existing conflict message.
   - **Debug builds only:** with `OMNICOPY_DATA_DIR` set, a debug build uses its own instance lock, so it can run beside the installed app. `SNIPYNEST_DEV_CAPTURABLE=1` lets the toast be screenshotted.
 - **User panel:** 30 simulated people, ages 10 to 35, kept locally in `reviews/2026-12-08-user-panel/` (git-ignored). 15 findings (13 verified in code or screenshots, 2 likely), 3 dropped; 24 of 30 still using it on day 7. All four owner issues confirmed.
   - **Not fixed, needs the owner:** the default shortcuts take Save As (Ctrl+Shift+S), paste as plain text (Ctrl+Shift+V) and Paste Special (Ctrl+Alt+V) from Office, Adobe apps, browsers and Slack. This caused four of the six drop-offs.
@@ -17,7 +18,7 @@
   - Screenshots stay in the session scratch folder because they show the desktop.
 - **Following the pointer:** in the same runs the toast moved by itself to the display the pointer was on, keeping its bottom-right corner. Nobody moved it by hand or watched it on three displays.
 - **Not checked:** the terminal paste with Shift+Insert in Windows Terminal, PowerShell and Claude Code; the editor in the installed app; the toast following the pointer while being dragged or hovered. The owner checks these by hand.
-- **Installer:** `python scripts/build-public.py` built `SnipyNest_2.0.0_x64-setup.exe` with these fixes (2.91 MiB, SHA-256 0bb520f9fd71bbebe182e2da6efa975e027bb408d64a72a4fbb616f277d46799) and passed its local-path check. It is kept in the git-ignored `artifacts/phase-8b/`. It was not installed or run here.
+- **Installer:** `python scripts/build-public.py` built `SnipyNest_2.0.0_x64-setup.exe` with these fixes and the shortcut recorder (2.91 MiB, SHA-256 83903306414e4667b1d1c3c12b121132f7dc90ad94dc5b9f289419ee4067fd8a) and passed its local-path check. It is kept in the git-ignored `artifacts/phase-8b/`. It was not installed or run here.
 
 # Verification: redesign Phase 8: the Companion, December 8, 2026
 

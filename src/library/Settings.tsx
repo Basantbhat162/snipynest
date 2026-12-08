@@ -6,7 +6,7 @@ import { ThemeChoice } from "../components/ThemeChoice";
 import { KeyboardSettings } from "../components/KeyboardSettings";
 import { PrivacySettings } from "../components/PrivacySettings";
 import { PasteSettings } from "../components/PasteSettings";
-import { checkShortcuts } from "../lib/shortcuts";
+import { checkShortcuts, shortcutFromKey } from "../lib/shortcuts";
 import { version } from "../../package.json";
 
 export type Page = "general" | "clipboard" | "privacy" | "capture" | "shortcuts" | "storage" | "about";
@@ -71,6 +71,19 @@ export function Settings({
     "aria-describedby": checks[index]?.error || checks[index]?.warning ? `shortcut-note-${index}` : undefined,
   });
   const edit = (value: Preferences) => { setDraft(value); setSaved(false); };
+  // Shortcut fields record what you press (Ctrl+Shift+S, Home, Page Up, F8); plain typing
+  // still works. Tab keeps moving focus. Chromium reports Print Screen only on key up.
+  const recordKeys = (set: (value: string) => void) => ({
+    placeholder: "Press the keys",
+    onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => {
+      if (event.key === "Tab" || event.key === "Escape") return;
+      const keys = shortcutFromKey(event);
+      if (keys) { event.preventDefault(); set(keys); }
+    },
+    onKeyUp: (event: KeyboardEvent<HTMLInputElement>) => {
+      if (event.key === "PrintScreen") { event.preventDefault(); set(shortcutFromKey(event) ?? "Print Screen"); }
+    },
+  });
   async function empty() {
     setBusy(true);
     setError("");
@@ -192,7 +205,7 @@ export function Settings({
               <div data-page="clipboard" hidden={page !== "clipboard"}>
                 <fieldset className="settings-section" disabled={busy}>
                   <legend>Opening the clipboard</legend>
-                  <label className="preference-toggle"><span>Clipboard shortcut<small>Opens the clipboard at the text cursor, ready to paste.</small>{note(3)}</span><input aria-label="Clipboard shortcut" {...noteProps(3)} value={draft.quickClipboardShortcut ?? "Ctrl+Alt+V"} onChange={e => edit({ ...draft, quickClipboardShortcut: e.target.value })} /></label>
+                  <label className="preference-toggle"><span>Clipboard shortcut<small>Opens the clipboard at the text cursor, ready to paste.</small>{note(3)}</span><input aria-label="Clipboard shortcut" {...noteProps(3)} value={draft.quickClipboardShortcut ?? "Ctrl+Alt+V"} onChange={e => edit({ ...draft, quickClipboardShortcut: e.target.value })} {...recordKeys(value => edit({ ...draft, quickClipboardShortcut: value }))} /></label>
                   <label className="preference-toggle"><span>Use SnipyNest for Win+V<small>While SnipyNest runs. Turn it off to get the Windows clipboard back.</small></span><input type="checkbox" role="switch" checked={draft.replaceWinV ?? false} onChange={e => edit({ ...draft, replaceWinV: e.target.checked })} /></label>
                 </fieldset>
                 <PasteSettings draft={draft} onChange={edit} />
@@ -203,8 +216,8 @@ export function Settings({
               <div data-page="capture" hidden={page !== "capture"}>
                 <fieldset className="settings-section" disabled={busy}>
                   <legend>Screen snip</legend>
-                  <label className="preference-toggle"><span>Screen snip shortcut{note(0)}</span><input aria-label="Screen snip shortcut" {...noteProps(0)} value={draft.snipShortcut ?? "Ctrl+Shift+S"} onChange={e => edit({ ...draft, snipShortcut: e.target.value })} /></label>
-                  <label className="preference-toggle"><span>Quick monitor capture<small>Copies the monitor under your pointer.</small>{note(2)}</span><input aria-label="Quick monitor capture shortcut" {...noteProps(2)} value={draft.quickCaptureShortcut ?? "Ctrl+Alt+S"} onChange={e => edit({ ...draft, quickCaptureShortcut: e.target.value })} /></label>
+                  <label className="preference-toggle"><span>Screen snip shortcut{note(0)}</span><input aria-label="Screen snip shortcut" {...noteProps(0)} value={draft.snipShortcut ?? "Ctrl+Shift+S"} onChange={e => edit({ ...draft, snipShortcut: e.target.value })} {...recordKeys(value => edit({ ...draft, snipShortcut: value }))} /></label>
+                  <label className="preference-toggle"><span>Quick monitor capture<small>Copies the monitor under your pointer.</small>{note(2)}</span><input aria-label="Quick monitor capture shortcut" {...noteProps(2)} value={draft.quickCaptureShortcut ?? "Ctrl+Alt+S"} onChange={e => edit({ ...draft, quickCaptureShortcut: e.target.value })} {...recordKeys(value => edit({ ...draft, quickCaptureShortcut: value }))} /></label>
                   <label className="preference-toggle"><span>Exclude taskbar<small>Quick monitor captures use the monitor’s usable work area.</small></span><input type="checkbox" role="switch" checked={draft.excludeTaskbar ?? true} onChange={e => edit({ ...draft, excludeTaskbar: e.target.checked })} /></label>
                 </fieldset>
                 <fieldset className="settings-section" disabled={busy}>
@@ -228,7 +241,7 @@ export function Settings({
                 <fieldset className="settings-section" disabled={busy}>
                   <legend>Global shortcuts</legend>
                   <p className="settings-description">These shortcuts work in any app while SnipyNest runs in the tray. The snip and clipboard shortcuts are on the Capture and Clipboard pages.</p>
-                  <label className="preference-toggle"><span>Library shortcut<small>Opens the Library, or hides it when it is in front.</small>{note(1)}</span><input aria-label="Library shortcut" {...noteProps(1)} value={draft.historyShortcut ?? "Ctrl+Shift+V"} onChange={e => edit({ ...draft, historyShortcut: e.target.value })} /></label>
+                  <label className="preference-toggle"><span>Library shortcut<small>Opens the Library, or hides it when it is in front.</small>{note(1)}</span><input aria-label="Library shortcut" {...noteProps(1)} value={draft.historyShortcut ?? "Ctrl+Shift+V"} onChange={e => edit({ ...draft, historyShortcut: e.target.value })} {...recordKeys(value => edit({ ...draft, historyShortcut: value }))} /></label>
                   <button type="button" className="text-button" onClick={() => edit({ ...draft, snipShortcut: "Ctrl+Shift+S", historyShortcut: "Ctrl+Shift+V", quickCaptureShortcut: "Ctrl+Alt+S", quickClipboardShortcut: "Ctrl+Alt+V", replaceWinV: false })}>Reset shortcuts</button>
                 </fieldset>
                 <KeyboardSettings draft={draft} onChange={edit} busy={busy} onBusyChange={setKeyboardBusy} />

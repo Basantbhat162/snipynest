@@ -250,6 +250,6 @@ mod tests {
         preferences.quick_clipboard_shortcut = "shift + ctrl + s".into();
         assert!(preferences.validate().unwrap_err().starts_with("Screen snip and Quick Clipboard both use"));
         preferences.quick_clipboard_shortcut = "Shift+Q".into();
-        assert_eq!(preferences.validate().unwrap_err(), "Quick Clipboard shortcut: A shortcut must include Ctrl or Alt");
+        assert_eq!(preferences.validate().unwrap_err(), "Quick Clipboard shortcut: A letter or number needs Ctrl or Alt");
     }
 }
