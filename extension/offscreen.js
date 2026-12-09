@@ -1,7 +1,8 @@
 import { imageGeometry, frameRegion, scaledBand } from './stitch-plan.mjs';
-import { screenshotPdf, PDF_CLIPBOARD_TYPE } from './screenshot-pdf.mjs';
+import { screenshotPdf } from './screenshot-pdf.mjs';
+import { clipboardData as representations, CHUNK } from './clipboard-delivery.mjs';
 
-const clipboardData = result => ({'image/png':result.blob, ...(result.pdf ? {[PDF_CLIPBOARD_TYPE]:new Blob([result.pdf], {type:PDF_CLIPBOARD_TYPE.slice(4)})} : {})});
+const clipboardData = result => representations(result.id, result.blob, result.pdf);
 const revokeResult = result => { URL.revokeObjectURL(result.url); if (result.pdfUrl) URL.revokeObjectURL(result.pdfUrl); };
 async function base64Blob(blob) {
   const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -22,11 +23,16 @@ async function process(action, data) {
       if (!completed) throw new Error('The image expired. Capture it again.');
       return { url: completed.url, pdfUrl:completed.pdfUrl, width: completed.width, height: completed.height, resultId:completed.id,partial:completed.partial };
     }
-    if (action === 'clipboard-payload') {
+    if (action === 'clipboard-chunk') {
+      // One base64 chunk of the PNG or PDF, so the page copy can take captures up to 64 MB.
       if (!completed || completed.id !== data?.resultId || completed.partial) throw new Error('No complete capture available.');
-      // Bound JSON/base64 transfer independently of the retained result budget.
-      if (completed.blob.size + (completed.pdf?.size || 0) > 16 * 1024 * 1024) throw new Error('Use Copy in the popup for this large capture.');
-      return {base64:await base64Blob(completed.blob), ...(completed.pdf ? {pdfBase64:await base64Blob(completed.pdf)} : {})};
+      const source = data.kind === 'pdf' ? completed.pdf : completed.blob;
+      if (!source) throw new Error('No such part.');
+      const bytes = CHUNK / 4 * 3;
+      const count = Math.max(1, Math.ceil(source.size / bytes));
+      const index = Number(data.index) || 0;
+      if (index < 0 || index >= count) throw new Error('No such part.');
+      return { count, part: await base64Blob(source.slice(index * bytes, (index + 1) * bytes)) };
     }
     if (action === 'retry-copy') {
       if (!completed) throw new Error('The image expired. Capture it again.');
@@ -82,11 +88,20 @@ async function process(action, data) {
         if (!output.height) throw new Error('No image was captured.');
         output.getContext('2d').drawImage(canvas,0,0);
       }
-      const blob = !partial && session.direct ? session.direct : await new Promise((resolve, reject) => output.toBlob(value => value ? resolve(value) : reject(new Error('The browser could not encode this PNG. Zoom out and try again.')), 'image/png'));
+      // The PNG and the PDF are encoded at the same time; the browser encodes off this thread.
+      const encoding = !partial && session.direct ? Promise.resolve(session.direct) : new Promise((resolve, reject) => output.toBlob(value => value ? resolve(value) : reject(new Error('The browser could not encode this PNG. Zoom out and try again.')), 'image/png'));
+      const making = metrics.outputFormat === 'pdf' && !partial ? screenshotPdf(output).then(made => ({ made }), error => ({ error })) : null;
+      const blob = await encoding;
       // Some Chromium browsers require focus despite clipboardWrite permission.
       // Preserve the PNG so the popup or focused result tab can finish delivery.
       if (blob.size > 64 * 1024 * 1024) throw new Error('The completed PNG exceeds 64 MB. Capture a smaller area.');
-      const pdf = metrics.outputFormat === 'pdf' && !partial ? await screenshotPdf(output) : null;
+      // A PDF that can't be made (very long pages) never costs the PNG.
+      let pdf = null, pdfProblem;
+      if (making) {
+        const { made, error } = await making;
+        if (made) pdf = made;
+        else pdfProblem = `PNG copied without a PDF: ${error?.message || 'the PDF could not be made'}`;
+      }
       if (blob.size + (pdf?.size || 0) > 64 * 1024 * 1024) throw new Error('The PNG and PDF together exceed 64 MB. Capture a shorter page.');
       const url = URL.createObjectURL(blob);
       clearTimeout(expiry);
@@ -97,8 +112,8 @@ async function process(action, data) {
       canvas.width = canvas.height = 0; output.width=output.height=0; session = null;
       let copied = false, warning;
       try { if (!partial) { await navigator.clipboard.write([new ClipboardItem(clipboardData(completed))]); copied = true; } }
-      catch { warning = 'Capture ready, but clipboard access failed. Open the extension to retry Copy or save the file.'; }
-      return { resultId:completed.id, partial, width: completed.width, height: completed.height, byteSize: blob.size, copied, warning, resultAvailable: true };
+      catch { warning = 'Capture ready. Click the SnipyNest button to copy it.'; }
+      return { resultId:completed.id, partial, width: completed.width, height: completed.height, byteSize: blob.size, copied, warning, ...(pdfProblem ? { notice: pdfProblem } : {}), resultAvailable: true };
     }
     throw new Error('Unknown image processing request.');
   } finally { processing = false; }

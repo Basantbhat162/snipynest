@@ -20,6 +20,8 @@ use super::win32::{read_clipboard_sequence, ClipboardItem};
 
 const WM_UPDATE_SHORTCUTS: u32 = WM_USER + 102;
 const WM_RECOVER_LISTENER: u32 = WM_USER + 103;
+/// Sent by a second launch of SnipyNest: open the Library in the running one.
+pub const WM_SHOW_LIBRARY: u32 = WM_USER + 104;
 // Power/display broadcasts are sent directly to WndProc, not returned by GetMessage.
 // Forward them to the ordinary message loop so recovery cannot re-enter clipboard work.
 unsafe extern "system" fn listener_proc(
@@ -155,7 +157,19 @@ impl ClipboardListener {
         let initial_sequence = unsafe { GetClipboardSequenceNumber() };
         let reader = thread::spawn(move || {
             let mut gate = super::arrival::SequenceGate::new(initial_sequence);
-            while let Ok(cursor) = snapshot_requests.recv() {
+            let mut cursor = (0, 0);
+            loop {
+                // A failed read is tried again on the gate's schedule (50 ms rising to 400 ms),
+                // not only at the next clipboard message or 500 ms timer tick.
+                let request = match gate.retry_in(std::time::Instant::now()) {
+                    Some(wait) => match snapshot_requests.recv_timeout(wait) {
+                        Ok(next) => Some(next),
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
+                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                    },
+                    None => match snapshot_requests.recv() { Ok(next) => Some(next), Err(_) => break },
+                };
+                if let Some(next) = request { cursor = next; }
                 if !reader_running.load(Ordering::Relaxed) {
                     break;
                 }
@@ -325,6 +339,9 @@ impl ClipboardListener {
                         }
                         if msg.message == WM_HOTKEY {
                             on_hotkey(msg.wParam);
+                        }
+                        if msg.message == WM_SHOW_LIBRARY {
+                            on_hotkey(5);
                         }
 
                         if msg.message == WM_CLIPBOARDUPDATE

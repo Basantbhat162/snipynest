@@ -8,7 +8,7 @@ function fixture(){
   const slots=[],effects=[],cleanups=[],calls=[];let busy;
   const hooks={useRef(initial){const i=cursor++;if(!(i in slots))slots[i]={current:initial};return slots[i];},useState(initial){const i=cursor++;if(!(i in slots))slots[i]=initial;return[slots[i],value=>{slots[i]=typeof value==='function'?value(slots[i]):value;}];},useEffect(fn,deps){const i=cursor++;if(!deps||!slots[i]||deps.some((v,j)=>v!==slots[i][j]))effects.push(()=>{cleanups[i]?.();cleanups[i]=fn();});slots[i]=deps;}};
   const jsx=(type,props)=>({type,props}),exports={};
-  const modules={react:hooks,'react/jsx-runtime':{jsx,jsxs:jsx},'@tauri-apps/api/core':{invoke:async name=>{calls.push(name);return name==='begin_key_recording'?'recording-token':name==='install_browser_control'?'Helper registered':{connected:false,ready:false,active:false};}}};
+  const modules={react:hooks,'react/jsx-runtime':{jsx,jsxs:jsx},'@tauri-apps/api/event':{listen:async()=>()=>{}},'@tauri-apps/api/core':{invoke:async name=>{calls.push(name);return name==='begin_key_recording'?'recording-token':name==='install_browser_control'?'Helper registered':{connected:false,ready:false,active:false};}}};
   const win={addEventListener(type,fn){if(type==='keydown')keydown=fn;},removeEventListener(type,fn){if(type==='keydown'&&keydown===fn)keydown=undefined;}};
   new Function('require','exports','window','setInterval','clearInterval',compiled)(name=>modules[name],exports,win,()=>0,()=>{});
   const onBusyChange=value=>busy=value;
@@ -30,11 +30,12 @@ test('duplicate mappings are rejected and Escape ends recording without assignin
   await f.nodes().find(n=>n.props?.['aria-label']==='Record key for Quick snapshot').props.onClick();await f.flush();
   f.press('F12');f.render();assert.equal(f.busy,true);f.press('Escape');await f.flush();assert.equal(f.busy,false);assert.equal(f.draft.singleKeyBindings.length,1);assert.equal(f.draft.singleKeyEnabled,true);
 });
-test('browser setup reports completion beside its own control',async()=>{
-  const f=fixture();f.nodes().find(n=>n.type==='button'&&n.props.children==='Set up browser connection').props.onClick();await f.flush();
-  assert.ok(f.calls.includes('install_browser_control'));
-  const browserGroup=f.nodes().find(n=>n.type==='fieldset'&&n.props.children[0].props.children==='Browser keys');
-  assert.ok(browserGroup.props.children.some(n=>n?.props?.role==='status'&&n.props.children==='Helper registered'));
+test('browser captures point to the browser, and no browser connection is offered',async()=>{
+  const f=fixture();await f.flush();
+  assert.ok(!f.nodes().some(n=>n.type==='button'&&n.props.children==='Set up browser connection'));
+  assert.ok(!f.nodes().some(n=>n.type==='option'&&/Browser/.test(String(n.props.children))),'no browser actions for single keys');
+  assert.ok(f.nodes().some(n=>n.type==='p'&&/set in your browser/.test(String(n.props.children))));
+  assert.ok(!f.calls.includes('browser_control_status'));
 });
 test('closing Settings during recording restores the previous registrations',async()=>{
   const f=fixture();await f.nodes().find(n=>n.props?.['aria-label']==='Record key for Screen snip').props.onClick();await f.flush();

@@ -4,7 +4,7 @@
 //! hides on its own when it loses focus.
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 use super::position::{active_monitor_work_area, monitor_work_area_at, MonitorBounds};
 
@@ -97,9 +97,17 @@ fn bounds_of(window: &WebviewWindow) -> Option<Bounds> {
     Some(Bounds { x: position.x, y: position.y, width: size.width as i32, height: size.height as i32 })
 }
 
+/// Places the window's outer rectangle (frame and title bar included), the same rectangle
+/// `bounds_of` reads. Setting the inner size instead grew the window by its frame each time,
+/// so its bottom slid under the taskbar.
 fn apply(window: &WebviewWindow, b: Bounds) {
-    let _ = window.set_size(tauri::PhysicalSize::new(b.width as u32, b.height as u32));
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SetWindowPos, SWP_NOACTIVATE, SWP_NOZORDER};
+    let Ok(hwnd) = window.hwnd() else { return };
+    // Moving first lets Windows rescale the window for the target display's DPI.
     let _ = window.set_position(tauri::PhysicalPosition::new(b.x, b.y));
+    unsafe {
+        SetWindowPos(hwnd.0 as _, std::ptr::null_mut(), b.x, b.y, b.width, b.height, SWP_NOZORDER | SWP_NOACTIVATE);
+    }
 }
 
 fn editor_expanded(app: &AppHandle) -> bool {
@@ -189,7 +197,14 @@ pub fn show(app: &AppHandle) -> Result<(), String> {
         place(&window);
     }
     window.show().map_err(|e| e.to_string())?;
-    window.set_focus().map_err(|e| e.to_string())
+    window.set_focus().map_err(|e| e.to_string())?;
+    // Messages from startup (settings repaired, a key refused) are shown the first time the
+    // Library is on screen, so they are never shown to a hidden window and lost.
+    let notices: Vec<String> = std::mem::take(&mut *app.state::<crate::AppState>().startup_notices.lock());
+    if !notices.is_empty() {
+        let _ = app.emit_to(LABEL, "capture-error", serde_json::json!({ "message": notices.join(" ") }));
+    }
+    Ok(())
 }
 
 /// Hides the Library. It keeps running in the tray, and the next opening restores it.
@@ -201,15 +216,24 @@ pub fn hide(app: &AppHandle) -> Result<(), String> {
     crate::commands::hide_history_window(&window)?;
     super::panel::hidden();
     super::history_closed(app);
+    crate::keyboard::end_recording(app, None);
     Ok(())
 }
 
 /// The Library shortcut and the tray icon: hide it when it is in front, otherwise bring it there.
 pub fn toggle(app: &AppHandle) {
+    // The Library shortcut does nothing during a snip: the Library would cover the snip, and
+    // the snip hides it again when it ends anyway.
+    if crate::region_capture::active(app) {
+        return;
+    }
     let Some(window) = app.get_webview_window(LABEL) else { return };
     let visible = window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false);
-    // A docked panel toggles on visibility: a kept-open panel beside your work is "open".
-    let front = visible && (super::panel::dressed() || window.is_focused().unwrap_or(false));
+    // "In front" is the window you are using, or a kept-open panel beside your work. A panel
+    // left showing behind other windows (it did not get to hide) is brought forward, so the
+    // shortcut never seems to do nothing.
+    let kept_open = super::panel::dressed() && super::panel::kept_open(app);
+    let front = visible && (window.is_focused().unwrap_or(false) || kept_open);
     if front && !editor_expanded(app) {
         let _ = hide(app);
     } else {
@@ -232,8 +256,12 @@ static HIDDEN_FOR_CAPTURE: AtomicBool = AtomicBool::new(false);
 /// Hides a showing Library so a capture does not include it. Call on the UI thread.
 pub fn hide_for_capture(app: &AppHandle) -> Result<(), String> {
     let Some(window) = app.get_webview_window(LABEL) else { return Ok(()) };
+    crate::keyboard::end_recording(app, None);
     if window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false) {
         HIDDEN_FOR_CAPTURE.store(true, Ordering::SeqCst);
+        // Without this Windows fades the Library out over about 200 ms, and the frozen screen,
+        // taken two compositions later, still showed it under the snip.
+        let _ = super::motion::set_transitions(&window, false);
         crate::commands::hide_history_window(&window)?;
     }
     Ok(())
@@ -244,6 +272,7 @@ pub fn restore_after_capture(app: &AppHandle) {
     if HIDDEN_FOR_CAPTURE.swap(false, Ordering::SeqCst) {
         if let Some(window) = app.get_webview_window(LABEL) {
             let _ = window.show();
+            let _ = super::motion::set_transitions(&window, true);
         }
     }
 }

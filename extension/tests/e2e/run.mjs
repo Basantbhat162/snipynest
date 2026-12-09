@@ -2,10 +2,10 @@
 // Microsoft Edge, opens synthetic fixture pages from a local server, runs real captures through
 // the extension's own message API and checks the resulting PNG row by row.
 //
-// Usage: node extension/tests/e2e/run.mjs [--browser <msedge.exe>] [--scale 1,1.5] [--only name,name]
+// Usage: node extension/tests/e2e/run.mjs [--browser <msedge.exe>] [--scale 1,1.5] [--only name,name] [--format png|pdf]
 //
 // Branded Chrome ignores --load-extension, so Edge is the default. Passing here does not certify
-// Brave, Chrome or Edge with a person at the keyboard: focus, the debugging bar and the clipboard
+// Brave, Chrome or Edge with a person at the keyboard: focus and the clipboard
 // behave differently in a visible window.
 import { createServer } from 'node:http';
 import { cpSync, readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
@@ -20,7 +20,7 @@ const args = Object.fromEntries(process.argv.slice(2).reduce((pairs, value, inde
 const browser = args.browser || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const scales = (args.scale || '1,1.5').split(',').map(Number);
 const only = args.only ? new Set(args.only.split(',')) : null;
-const ID = readFileSync(join(extensionRoot, '..', 'src-tauri', 'src', 'companion_id.txt'), 'utf8').trim();
+const ID = readFileSync(join(extensionRoot, 'tests', 'companion_id.txt'), 'utf8').trim();
 
 // Flat colours used by the fixtures, one letter each.
 const PALETTE = { R: [0xcc, 0, 0], B: [0, 0x40, 0xff], O: [0xff, 0xaa, 0], C: [0, 0xcc, 0xcc], W: [255, 255, 255], G: [0x88, 0x88, 0x88], P: [0x66, 0x33, 0x99], M: [0xff, 0, 0xff], N: [0, 0xaa, 0], D: [0x33, 0x33, 0x33], K: [0, 0, 0] };
@@ -62,28 +62,24 @@ const server = createServer((request, response) => {
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const origin = `http://127.0.0.1:${server.address().port}`;
 
-// An unpacked copy with the optional permissions made required: a headless run cannot answer prompts.
+// An unpacked copy of the real manifest. Only site access is added: activeTab is granted by a click
+// on the toolbar button, which a headless run cannot make. Nothing else is added (2.0 added
+// "debugger" here, which hid that real browsers refuse it as an optional permission).
 const copy = mkdtempSync(join(tmpdir(), 'snipynest-proto-ext-copy-'));
 cpSync(extensionRoot, copy, { recursive: true, filter: source => !source.includes(`${join(extensionRoot, 'tests')}`) });
 const manifest = JSON.parse(readFileSync(join(copy, 'manifest.json'), 'utf8'));
-manifest.permissions = [...manifest.permissions, 'debugger'];
 manifest.host_permissions = ['<all_urls>'];
 writeFileSync(join(copy, 'manifest.json'), JSON.stringify(manifest, null, 2));
 
 const cases = [
-  { name: 'long-render', page: 'long.html', engine: 'render', check: 'long' },
-  { name: 'long-scroll', page: 'long.html', engine: 'scroll', check: 'long' },
-  { name: 'shell-render', page: 'shell.html', engine: 'render', check: 'shell-render' },
-  { name: 'shell-scroll', page: 'shell.html', engine: 'scroll', check: 'shell-scroll' },
-  { name: 'webgl-render', page: 'webgl.html', engine: 'render', check: 'webgl' },
-  { name: 'webgl-scroll', page: 'webgl.html', engine: 'scroll', check: 'webgl' },
-  { name: 'smooth-render', page: 'smooth.html', engine: 'render', check: 'smooth' },
-  { name: 'smooth-scroll', page: 'smooth.html', engine: 'scroll', check: 'smooth' },
-  { name: 'spa-scroll', page: 'spa.html', engine: 'scroll', check: 'route' },
-  { name: 'element-render', page: 'long.html', engine: 'render', mode: 'element', check: 'element' },
-  { name: 'element-scroll', page: 'long.html', engine: 'scroll', mode: 'element', check: 'element' },
-  { name: 'area', page: 'long.html', engine: 'scroll', mode: 'area', check: 'area' },
-  { name: 'delay', page: 'long.html', engine: 'scroll', mode: 'visible', delay: 3, check: 'delay' },
+  { name: 'long', page: 'long.html', check: 'long' },
+  { name: 'shell', page: 'shell.html', check: 'shell-scroll' },
+  { name: 'webgl', page: 'webgl.html', check: 'webgl' },
+  { name: 'smooth', page: 'smooth.html', check: 'smooth' },
+  { name: 'spa', page: 'spa.html', check: 'route' },
+  { name: 'element', page: 'long.html', mode: 'element', check: 'element' },
+  { name: 'area', page: 'long.html', mode: 'area', check: 'area' },
+  { name: 'delay', page: 'long.html', mode: 'visible', delay: 3, check: 'delay' },
 ].filter(item => !only || only.has(item.name));
 
 const results = [];
@@ -118,18 +114,17 @@ for (const scale of scales) {
         await page('Page.navigate', { url: `${origin}/${item.page}` });
         await loaded;
         await page('Page.bringToFront');
-        // Wait until the viewport stops changing: the previous render's debugging bar may still be closing.
+        // Wait until the viewport stops changing.
         for (let last = -1, stable = 0, attempt = 0; attempt < 40 && stable < 3; attempt++) {
           await new Promise(resolve => setTimeout(resolve, 200));
           const height = await evaluate('innerHeight');
           stable = height === last ? stable + 1 : 0; last = height;
         }
         const pageInfo = await evaluate('({w: innerWidth, h: innerHeight, doc: document.scrollingElement.scrollHeight, dpr: devicePixelRatio})');
-        await run(`chrome.storage.local.set({captureEngine: ${JSON.stringify(item.engine)}})`);
         const started = Date.now();
         const capture = run(`(async () => {
           const tab = (await chrome.tabs.query({})).find(t => (t.url || '').startsWith(${JSON.stringify(origin)}));
-          const reply = await chrome.runtime.sendMessage({action: 'capture-full-page', tab, mode: ${JSON.stringify(item.mode || 'full')}, format: 'png', freeze: true, delay: ${item.delay || 0}});
+          const reply = await chrome.runtime.sendMessage({action: 'capture-full-page', tab, mode: ${JSON.stringify(item.mode || 'full')}, format: ${JSON.stringify(args.format || 'png')}, freeze: true, delay: ${item.delay || 0}});
           if (!reply?.success) return {error: reply?.error || 'no reply'};
           const preview = await chrome.runtime.sendMessage({action: 'result-preview'});
           const bitmap = await createImageBitmap(await (await fetch(preview.url)).blob());
@@ -140,7 +135,7 @@ for (const scale of scales) {
             for (let i = 0; i < d.length; i += 4) { let best = '?', distance = 60 * 60 * 3;
               for (const [letter, [r, gg, b]] of Object.entries(palette)) { const e = (d[i] - r) ** 2 + (d[i + 1] - gg) ** 2 + (d[i + 2] - b) ** 2; if (e < distance) { distance = e; best = letter; } }
               s += best; } return s; };
-          return {width: bitmap.width, height: bitmap.height, engine: reply.engine || 'scroll', notice: reply.notice, mid: column(bitmap.width / 2), quarter: column(bitmap.width / 4)};
+          return {width: bitmap.width, height: bitmap.height, notice: reply.notice, timings: reply.timings, mid: column(bitmap.width / 2), quarter: column(bitmap.width / 4)};
         })()`);
         // Pointer input goes to the page once the extension's selection layer is showing.
         if (item.mode === 'element' || item.mode === 'area') for (let attempt = 0; attempt < 60 && !(await evaluate('Boolean(document.querySelector("[data-snipynest-picker]"))')); attempt++) await new Promise(resolve => setTimeout(resolve, 200));
@@ -157,11 +152,10 @@ for (const scale of scales) {
         const dpr = pageInfo.dpr;
         const heights = (await evaluate('window.__vh || [innerHeight]')).concat(pageInfo.h);
         const isViewport = value => heights.some(height => Math.abs(height - value) <= 2);
-        info = { elapsedMs: Date.now() - started, engine: result.engine, width: result.width, height: result.height, notice: result.notice, error: result.error };
+        info = { elapsedMs: Date.now() - started, width: result.width, height: result.height, notice: result.notice, error: result.error, timings: result.timings };
         if (item.check === 'route') { if (!/page changed/i.test(result.error || '')) problems.push(`expected a "page changed" error, got ${result.error || 'a capture'}`); }
         else if (result.error) problems.push(result.error);
         else {
-          if (item.engine === 'render' && result.engine !== 'render') problems.push(`expected the one-go render, got ${result.engine}`);
           const mid = segments(result.mid, dpr), quarter = segments(result.quarter, dpr);
           info.mid = show(mid); info.quarter = show(quarter);
           // The 100vh hero is as tall as the viewport was during the capture.
@@ -171,8 +165,6 @@ for (const scale of scales) {
             if (Math.abs(result.height / dpr - (pageInfo.doc - pageInfo.h + hero)) > 2) problems.push(`height ${result.height / dpr} is not the whole page (${pageInfo.doc - pageInfo.h + hero})`);
             problems.push(...expectRuns(quarter, [{ c: 'R', n: 60 }, { c: 'B', n: hero - 60 }, { c: 'O', n: 500 }, { c: 'C', n: 500 }, { c: 'W', n: 500 }, { c: 'G', n: 500 }, { c: 'O', n: 500 }, { c: 'C', n: 500 }, { c: 'N', n: 200 }]));
             problems.push(...expectRuns(mid, [{ c: 'R', n: 60 }, { c: 'B', n: hero - 60 }, { c: 'O', n: 500 }, { c: 'C', n: 500 }, { c: 'P', n: 200 }, { c: 'W', n: 300 }, { c: 'G', n: 500 }, { c: 'O', n: 500 }, { c: 'C', n: 500 }, { c: 'N', n: 200 }]));
-          } else if (item.check === 'shell-render') {
-            problems.push(...expectRuns(mid, [{ c: 'R', n: 64 }, { c: 'B', n: 600 }, { c: 'O', n: 600 }, { c: 'C', n: 600 }, { c: 'G', n: 600 }, { c: 'O', n: 600 }, { c: 'N', n: 150 }]));
           } else if (item.check === 'shell-scroll') {
             problems.push(...expectRuns(mid, [{ c: 'B', n: 600 }, { c: 'O', n: 600 }, { c: 'C', n: 600 }, { c: 'G', n: 600 }, { c: 'O', n: 600 }, { c: 'N', n: 150 }]));
           } else if (item.check === 'webgl') {
@@ -191,7 +183,7 @@ for (const scale of scales) {
         }
       } catch (error) { problems.push(String(error?.message || error)); }
       results.push({ name, pass: problems.length === 0, problems, ...info, mid: undefined, quarter: undefined });
-      console.log(`${problems.length ? 'FAIL' : 'ok  '} ${name}  ${info.engine || ''} ${info.width || ''}×${info.height || ''} ${info.elapsedMs ? `${info.elapsedMs} ms` : ''}${problems.length ? `\n     ${problems.join('\n     ')}` : ''}`);
+      console.log(`${problems.length ? 'FAIL' : 'ok  '} ${name}  ${info.width || ''}×${info.height || ''} ${info.elapsedMs ? `${info.elapsedMs} ms` : ''}${info.timings ? ` ${JSON.stringify(info.timings)}` : ''}${problems.length ? `\n     ${problems.join('\n     ')}` : ''}`);
     }
   } finally { await session.close(); }
 }

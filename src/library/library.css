@@ -21,6 +21,8 @@ html, body, #root { height: 100%; }
   --press: light-dark(rgb(0 0 0 / .025), rgb(255 255 255 / .04));
   --sel: light-dark(rgb(0 0 0 / .06), rgb(255 255 255 / .09));
   --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+  --checked: color-mix(in srgb, var(--accent) 18%, transparent);
+  --checked-active: color-mix(in srgb, var(--accent) 26%, transparent);
   --field: light-dark(#ffffff, rgb(255 255 255 / .05));
   --field-edge: light-dark(rgb(0 0 0 / .12), rgb(255 255 255 / .10));
   --field-line: light-dark(rgb(0 0 0 / .5), rgb(255 255 255 / .55));
@@ -109,11 +111,16 @@ html, body, #root { height: 100%; }
 
 .lrow { position: relative; display: flex; align-items: center; gap: 12px; height: 52px; padding: 0 10px 0 8px; border-radius: var(--r1); color: var(--ink); }
 @media (hover: hover) { .lrow:hover { background: var(--hover); } }
-.lrow[aria-selected=true] { background: var(--accent-soft); }
+/* Checked rows carry a clear accent tint; the current row a neutral one and the pill. */
+.lrow[aria-selected=true] { background: var(--checked); }
 .lrow[data-active] { background: var(--sel); }
+.lrow[aria-selected=true][data-active] { background: var(--checked-active); }
 .lrow[data-active]::before { content: ""; position: absolute; left: 0; top: 50%; width: 3px; height: 16px; margin-top: -8px; border-radius: 2px; background: var(--accent); }
-.lscroll:focus-visible .lrow[data-active], .lscroll:focus-visible .tile[data-active] { outline: 2px solid var(--focus-o); outline-offset: -2px; box-shadow: inset 0 0 0 3px var(--focus-i); }
-.cb { width: 18px; height: 18px; flex: none; display: grid; place-items: center; border-radius: 3px; border: 1px solid var(--field-line); background: var(--field); color: transparent; opacity: 0; }
+/* One ring, and only while the list is driven from the keyboard (not after a click). */
+:root[data-input=keyboard] .lscroll:focus .lrow[data-active], :root[data-input=keyboard] .lscroll:focus .tile[data-active] { outline: 2px solid var(--focus-o); outline-offset: -2px; }
+.cb { position: relative; width: 18px; height: 18px; flex: none; display: grid; place-items: center; border-radius: 4px; border: 1px solid var(--field-line); background: var(--field); color: transparent; opacity: 0; cursor: default; }
+/* A larger target than the box itself. */
+.cb::after { content: ""; position: absolute; inset: -10px -8px; }
 .cb .ic { font-size: 11px; }
 .lrow:hover .cb, .lsel .lrow .cb, .lrow[aria-selected=true] .cb { opacity: 1; }
 .lrow[aria-selected=true] .cb { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
@@ -131,7 +138,7 @@ html, body, #root { height: 100%; }
 .vitem.lgrid { display: grid; gap: 8px; align-items: start; padding: 0; }
 .tile { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 6px; border-radius: var(--r2); border: 1px solid transparent; color: var(--ink); }
 @media (hover: hover) { .tile:hover { background: var(--hover); } }
-.tile[aria-selected=true] { background: var(--accent-soft); }
+.tile[aria-selected=true] { background: var(--checked); }
 .tile[data-active] { background: var(--sel); border-color: var(--line2); }
 .tile .tim { aspect-ratio: 16 / 10; border-radius: var(--r1); background: var(--kbd); overflow: hidden; box-shadow: inset 0 0 0 1px var(--line); display: grid; place-items: center; color: var(--ink2); }
 .tile .tim img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -183,14 +190,17 @@ html, body, #root { height: 100%; }
 
 /* ---------- settings ---------- */
 .lsettings { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.pivot { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: thin; padding: 0 16px; border-bottom: 1px solid var(--line); flex: none; }
+.pivot { display: flex; flex-wrap: wrap; gap: 0 2px; overflow-x: auto; scrollbar-width: none; padding: 0 12px; border-bottom: 1px solid var(--line); flex: none; }
 .pivot button { position: relative; flex: none; height: 40px; padding: 0 12px; border: 0; background: transparent; color: var(--ink2); font-size: 14px; white-space: nowrap; border-radius: var(--r1) var(--r1) 0 0; }
 @media (hover: hover) { .pivot button:hover { color: var(--ink); background: var(--hover); } }
 .pivot button[aria-selected=true] { color: var(--ink); font-weight: 600; }
 .pivot button[aria-selected=true]::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; height: 3px; border-radius: 2px; background: var(--accent); }
 .settings-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 16px 0; scrollbar-gutter: stable; user-select: text; }
 .settings-column { max-width: 880px; margin: 0 auto; }
-.settings-column .preferences-save { position: sticky; bottom: 0; z-index: 1; padding: 12px 0; background: var(--content); }
+.settings-top { display: flex; align-items: flex-end; border-bottom: 1px solid var(--line); flex: none; }
+.settings-top .pivot { flex: 1; min-width: 0; border-bottom: 0; }
+.saved-note { flex: none; align-self: center; padding: 0 16px; font-size: 12px; color: var(--ink2); white-space: nowrap; }
+.settings-column > .error-text { margin: 0 0 12px; }
 .settings-column > :last-child { margin-bottom: 24px; }
 
 /* ---------- side panel (ADR 0029) ----------
@@ -225,7 +235,9 @@ html, body, #root { height: 100%; }
 .pfoot .lnk { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border: 0; border-radius: var(--r1); background: transparent; color: var(--accent); font-size: 12px; white-space: nowrap; }
 .pfoot .lnk .ic { font-size: 12px; }
 @media (hover: hover) { .pfoot .lnk:hover { background: var(--hover); } }
-.library.panel .selbar { margin: 0 6px 6px; }
+.library.panel .selbar { margin: 0 6px 6px; flex-wrap: nowrap; gap: 2px; padding-left: 10px; }
+.library.panel .selbar .btn { width: 32px; padding: 0; justify-content: center; flex: none; }
+.library.panel .selbar .btn .bl { display: none; }
 .library.panel .lprev { left: 6px; right: 6px; top: 6px; bottom: 6px; width: auto; }
 .library.panel .lmenu { right: 0; }
 .lmenu.rmenu { position: fixed; right: auto; top: auto; z-index: 40; overscroll-behavior: contain; }
@@ -239,7 +251,7 @@ html, body, #root { height: 100%; }
 .lrow .racts .ib { width: 28px; height: 28px; }
 @media (hover: hover) { .lrow:hover .racts { display: flex; } }
 .lrow.mopen .racts, .lrow[data-active]:focus-within .racts { display: flex; }
-.lscroll:focus-visible .lrow[data-active] .racts { display: flex; }
+.lrow[data-active]:focus-within .racts, :root[data-input=keyboard] .lscroll:focus .lrow[data-active] .racts { display: flex; }
 @media (hover: none) { .library.panel .lrow .racts { display: flex; position: static; transform: none; box-shadow: none; background: transparent; } .library.panel .lrow .when { display: none; } }
 .lmenu hr { margin: 4px 0; border: 0; border-top: 1px solid var(--line); }
 .lmenu button.checkable { padding-left: 8px; gap: 8px; }
@@ -253,7 +265,8 @@ html, body, #root { height: 100%; }
 }
 @media (max-width: 640px) {
   .library, .library.nopreview { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  .lnav { flex-direction: row; align-items: center; overflow-x: auto; overflow-y: hidden; padding: 6px 8px; }
+  /* Sections wrap onto a second row instead of scrolling sideways out of sight. */
+  .lnav { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 2px 2px; overflow: visible; padding: 6px 8px; }
   .lnav .sp { display: none; }
   .lnav .snipbtn { margin: 0 4px 0 0; flex: none; }
   .lnav .snipbtn span { display: none; }
@@ -264,7 +277,6 @@ html, body, #root { height: 100%; }
   .lhead h1 { font-size: 18px; }
   .lhead .search { flex-basis: 100%; max-width: none; order: 5; }
   .lrow .when { display: none; }
-  .lscroll:not(.lsel) .lrow .cb { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

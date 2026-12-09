@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
   "name": "SnipyNest Companion — HD Full-Page Web Snip",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "minimum_chrome_version": "116",
-  "description": "Copy a visible snapshot or scrolling PNG, or capture a full page as PDF. Optional desktop keys for faster capture.",
-  "optional_permissions": ["nativeMessaging", "debugger"],
-  "optional_host_permissions": ["<all_urls>"],
-  "options_ui": {"page": "options.html", "open_in_tab": true},
+  "description": "Copy a visible snapshot or a full scrolling page as PNG, or as PNG and PDF, straight to SnipyNest.",
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
   "permissions": [
     "activeTab",
     "scripting",
@@ -43,7 +44,7 @@
         "default": "Alt+Shift+P",
         "windows": "Alt+Shift+P"
       },
-      "description": "Capture full scrolling page as PDF and copy PNG"
+      "description": "Capture the full page, copy PNG and PDF"
     }
   },
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1Rxb0s+RSUVTzQPbIu3iIMFOMW6cqjyciSjnnh2O3m2gH/pZ85RzxYGakeDEKzLQcOFBNidxGNiU+isVdlgIAaxP+HmoEUKR8ysGdwIdRr6oMD2vhT/hhcCiFTG1jzgJRANiYaI55XUENMAC9RkoXbhSDST9b4GkEJp1Oh2efNjQ0abBaC6CwDrn4IJ1z6WUtqeLz2Gxwft0Bd96jHayvnRLxb+gYMlPcwInbBUsz3KXpByYV/17kZyFsg97hShgzIPtp6H8vNRoL8MGCxPbYC5JYRwWjT2ftxmcspNAq5u91z+yoVCzatAQ2SchdWfiLfQaCIlzVgBvvkrrybqVNwIDAQAB"

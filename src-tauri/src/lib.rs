@@ -1,4 +1,4 @@
-pub mod browser_bridge;
+pub mod legacy_cleanup;
 pub mod clipboard;
 pub mod commands;
 pub mod drag_drop;
@@ -52,14 +52,12 @@ pub struct AppState {
     pub _listener: Arc<RwLock<Option<ClipboardListener>>>,
     pub single_keys: keyboard::Service,
     pub quick_keys: quick_keys::Service,
+    /// Messages from startup (repaired settings, refused keys) shown once in the Library.
+    pub startup_notices: parking_lot::Mutex<Vec<String>>,
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    if browser_bridge::is_host() {
-        let _ = browser_bridge::run_host();
-        return;
-    }
     let _instance =
         match lifecycle::acquire_instance(std::env::args().any(|arg| arg == "--background")) {
             Ok(Some(guard)) => guard,
@@ -92,26 +90,49 @@ pub fn run() {
 {error}"
         )),
     };
-    let mut preferences = match db.load_preferences() {
-        Ok(preferences) => {
-            let _ = db.prune_old_trash(i64::from(preferences.trash_retention_days));
-            preferences
+    let mut startup_notices = Vec::new();
+    let mut settings_read = true;
+    let mut preferences = match db.load_preferences_checked() {
+        Ok(loaded) => {
+            if !loaded.repaired.is_empty() {
+                // Save the repaired copy now; the stored original is kept as a backup.
+                let _ = db.save_preferences(&loaded.preferences);
+                startup_notices.push(format!(
+                    "Some settings couldn’t be read and were reset: {}. Check them in Settings.",
+                    loaded.repaired.join(", ")
+                ));
+            }
+            loaded.preferences
         }
         Err(error) => {
-            eprintln!(
-                "Preferences could not be read; preserving Trash and using defaults: {error}"
-            );
+            // The settings table itself is unreadable: run with defaults but never save over it.
+            eprintln!("Preferences could not be read; using defaults: {error}");
+            startup_notices.push("Settings couldn’t be read, so SnipyNest is using its defaults for now.".into());
+            settings_read = false;
             Default::default()
         }
     };
-    if !preferences.single_key_resume {
-        preferences.single_key_enabled = false;
-    }
     let capture_paused = Arc::new(AtomicBool::new(preferences.capture_paused));
     let shared_preferences = Arc::new(RwLock::new(preferences.clone()));
     let preferences_for_worker = shared_preferences.clone();
-    if let Err(error) = db.set_save_window_titles(preferences.save_window_titles) {
-        eprintln!("Stored window titles could not be removed: {error}");
+    // Housekeeping waits until the app is up: on a busy PC it must not delay the first
+    // window or the shortcuts. Titles are off by default, so new clips never get one meanwhile.
+    {
+        let db = db.clone();
+        let cleanup_dir = data_dir.clone();
+        let (titles, retention) = (preferences.save_window_titles, i64::from(preferences.trash_retention_days));
+        if titles { let _ = db.set_save_window_titles(true); }
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(8));
+            // Never empty Trash by a default the person may not have chosen.
+            if settings_read { let _ = db.prune_old_trash(retention); }
+            legacy_cleanup::remove_browser_connection(&cleanup_dir);
+            if !titles {
+                if let Err(error) = db.set_save_window_titles(false) {
+                    eprintln!("Stored window titles could not be removed: {error}");
+                }
+            }
+        });
     }
     let stager = Arc::new(DragDropStager::new(data_dir.join("drops")));
     stager.cleanup_old_sessions(std::time::Duration::ZERO);
@@ -138,7 +159,7 @@ pub fn run() {
     std::thread::spawn(move || {
         let arrivals = arrivals_for_worker;
         // Seed fingerprints only: restoring recent history after restart stays quiet.
-        if let Ok(clips) = db_for_listener.query_clips(&storage::ClipFilter {
+        if let Ok(clips) = db_for_listener.query_clips_with_previews(&storage::ClipFilter {
             clip_type: Some("image".into()),
             limit: Some(64),
             ..Default::default()
@@ -148,6 +169,7 @@ pub fn run() {
             }
         }
         while let Ok((item, monitor)) = capture_receiver.recv() {
+            let marked = item.marked;
             let weight = item.pdf.as_ref().map_or(0, |pdf| pdf.len())
                 + item.text.as_ref().map_or(0, |text| text.len())
                 + item.image_png.as_ref().map_or(0, |image| image.len());
@@ -174,13 +196,18 @@ pub fn run() {
                 }
                 continue;
             }
+            let mut pdf_picture = None;
             let inserted = if let Some(pdf) = item.pdf {
-                db_for_listener.insert_pdf(
+                let saved = db_for_listener.insert_pdf(
                     &pdf,
                     item.image_png.as_deref(),
                     item.source_app.as_deref(),
                     item.source_title.as_deref(),
-                )
+                );
+                if let (Ok(clip), Some(png)) = (&saved, item.image_png) {
+                    pdf_picture = Some((clip.hash.clone(), png));
+                }
+                saved
             } else if let Some(text) = item.text {
                 let clip_type = crate::clipboard::classify::classify_text(&text);
 
@@ -207,11 +234,12 @@ pub fn run() {
                         if let Some(text) = clip.text_content.as_mut() {
                             *text = text.chars().take(4096).collect();
                         }
-                        if matches!(clip.clip_type, ClipType::Image | ClipType::File)
+                        let toast = matches!(clip.clip_type, ClipType::Image | ClipType::File)
                             && arrivals
                                 .lock()
-                                .should_notify_preview(&clip.hash, clip.source_app.as_deref(), if clip.clip_type==ClipType::Image {clip.thumbnail.as_deref()} else {None})
-                        {
+                                .should_notify_marked(&clip.hash, clip.source_app.as_deref(), if clip.clip_type==ClipType::Image {clip.thumbnail.as_deref()} else {None}, marked);
+                        crate::perf::mark_with("arrival", if toast { "toast" } else { "saved_quietly" }, || format!("type={:?},app={}", clip.clip_type, clip.source_app.as_deref().unwrap_or("-")));
+                        if toast {
                             let app2 = app.clone();
                             let arrival = clip.clone();
                             let _ = app.run_on_main_thread(move || {
@@ -225,6 +253,11 @@ pub fn run() {
                     }
                 }
             }
+            // After the toast: encoding a long page's picture takes a moment. The next copy
+            // waits in the queue, so a re-copy of this picture is always checked against it.
+            if let Some((hash, png)) = pdf_picture {
+                let _ = db_for_listener.remember_pdf_picture(&hash, &png);
+            }
         }
     });
     let listener = ClipboardListener::start(
@@ -232,14 +265,33 @@ pub fn run() {
             let weight = item.pdf.as_ref().map_or(0, |pdf| pdf.len())
                 + item.text.as_ref().map_or(0, |text| text.len())
                 + item.image_png.as_ref().map_or(0, |image| image.len());
-            let reserved = pending_bytes
+            // Big captures in a row (full-page shots) wait up to 5 s for the ones before them
+            // to be saved, instead of being refused at once as in 2.0.0.
+            let reserve = || pending_bytes
                 .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
                     used.checked_add(weight)
                         .filter(|total| *total <= 64 * 1024 * 1024)
                 })
                 .is_ok();
+            let mut reserved = reserve();
+            for _ in 0..100 {
+                if reserved || weight > 64 * 1024 * 1024 { break; }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                reserved = reserve();
+            }
             let monitor = window::monitor_work_area_at(cursor);
-            let queued = reserved && capture_sender.try_send((item, monitor)).is_ok();
+            let queued = reserved && {
+                let mut job = Some((item, monitor));
+                let mut sent = false;
+                for _ in 0..100 {
+                    match capture_sender.try_send(job.take().unwrap()) {
+                        Ok(()) => { sent = true; break; }
+                        Err(std::sync::mpsc::TrySendError::Full(back)) => { job = Some(back); std::thread::sleep(std::time::Duration::from_millis(50)); }
+                        Err(std::sync::mpsc::TrySendError::Disconnected(_)) => break,
+                    }
+                }
+                sent
+            };
             if !queued {
                 if reserved {
                     pending_bytes.fetch_sub(weight, Ordering::Relaxed);
@@ -256,6 +308,8 @@ pub fn run() {
                 let _ = app.run_on_main_thread(move || {
                     if action == 0 {
                         window::recover_after_resume(&app2);
+                    } else if action == 5 {
+                        let _ = window::library::show(&app2);
                     } else if action == 4 {
                         tauri::async_runtime::spawn(async move {
                             if let Err(error) = screen_capture::capture_monitor(app2.clone()).await
@@ -304,7 +358,6 @@ pub fn run() {
                         })
                         .map_err(|e| e.to_string())
                     }
-                    action => browser_bridge::request(action),
                 };
                 if let Err(message) = result {
                     let _ = app.emit("capture-error", serde_json::json!({"message":message}));
@@ -313,12 +366,14 @@ pub fn run() {
         }
     })
     .expect("Keyboard service unavailable");
+    // Single keys stay as the person left them. If Windows refuses one now (another app holds
+    // it), the setting is kept and the person is told, instead of it being switched off.
     if let Err(error) = single_keys.apply(
         preferences.single_key_enabled,
         &preferences.single_key_bindings,
     ) {
-        preferences.single_key_enabled = false;
-        eprintln!("Single-key mode is disarmed: {error}");
+        eprintln!("Single keys: {error}");
+        startup_notices.push(format!("Single keys aren’t active: {error}"));
     }
 
     let app_for_quick = app_handle_holder.clone();
@@ -339,6 +394,7 @@ pub fn run() {
     }
     let media_db = db.clone();
     let state = AppState {
+        startup_notices: parking_lot::Mutex::new(startup_notices),
         quick_keys,
         single_keys,
         data_dir,
@@ -366,15 +422,15 @@ pub fn run() {
         .manage(quick_clipboard::State::default())
         .setup(move |app| {
             let app_handle = app.handle().clone();
-            if let Err(message) = browser_bridge::start() {
-                let _ = app_handle.emit("capture-error", serde_json::json!({"message":message}));
-            }
             window::pad_timer::initialize(app_handle.clone());
             window::follow_pointer(app_handle.clone());
             if app.state::<AppState>().preferences.read().start_at_login {
                 let _ = preferences::set_start_at_login(true);
             }
             *app_handle_holder.write() = Some(app_handle.clone());
+            if app.state::<AppState>().preferences.read().replace_win_v {
+                quick_keys::hand_over_win_v(app_handle.clone(), true, false);
+            }
 
             // Create System Tray Menu
             let toggle_item = MenuItem::with_id(app, "toggle", "Open Library", true, None::<&str>)?;
@@ -445,7 +501,7 @@ pub fn run() {
                     "disarm-keys" => {
                         let app = app.clone();
                         tauri::async_runtime::spawn_blocking(move || {
-                            let _ = keyboard::disarm(app);
+                            let _ = keyboard::disarm_now(app);
                         });
                     }
                     _ => {}
@@ -519,6 +575,8 @@ pub fn run() {
                 match event {
                     tauri::WindowEvent::CloseRequested { api, .. } => { api.prevent_close(); let _ = quick_clipboard::dismiss(window.app_handle(), None); }
                     // Clicking anywhere else closes the popup, like the Windows clipboard.
+                    // Focus taken back while the shortcut is still held is not a click elsewhere.
+                    tauri::WindowEvent::Focused(false) if quick_clipboard::just_opened(window.app_handle()) => { let _ = window.set_focus(); }
                     tauri::WindowEvent::Focused(false) if quick_clipboard::active(window.app_handle()) && !window::has_native_focus(window) => { let _ = quick_clipboard::dismiss(window.app_handle(), None); }
                     _ => {}
                 }
@@ -560,8 +618,6 @@ pub fn run() {
             region_capture::cancel_region_capture,
             region_capture::copy_region_capture,
             region_capture::finish_region_capture,
-            browser_bridge::browser_control_status,
-            browser_bridge::install_browser_control,
             keyboard::disarm,
             keyboard::single_key_status,
             keyboard::begin_key_recording,

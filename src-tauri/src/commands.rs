@@ -85,9 +85,16 @@ pub async fn locate_clip_in_history(state: State<'_, AppState>, id: String, tras
     tauri::async_runtime::spawn_blocking(move || db.locate_clip(&id, trash).map_err(|e|e.to_string())).await.map_err(|e|e.to_string())?
 }
 
+/// Runs database work on a worker thread. A synchronous command runs on the UI thread, so a
+/// slow disk or a long Empty Trash would freeze every SnipyNest window ("Not responding").
+async fn off_ui<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(work).await.map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
-pub fn get_clip_by_id(state: State<'_, AppState>, id: String) -> Result<Option<Clip>, String> {
-    state.db.get_clip(&id).map_err(|e| e.to_string())
+pub async fn get_clip_by_id(state: State<'_, AppState>, id: String) -> Result<Option<Clip>, String> {
+    let db = state.db.clone();
+    off_ui(move || db.get_clip(&id).map_err(|e| e.to_string())).await
 }
 
 #[tauri::command]
@@ -120,20 +127,23 @@ pub async fn open_clip_file(
 }
 
 #[tauri::command]
-pub fn toggle_clip_pin(state: State<'_, AppState>, id: String) -> Result<bool, String> {
-    state.db.toggle_pin(&id).map_err(|e| e.to_string())
+pub async fn toggle_clip_pin(state: State<'_, AppState>, id: String) -> Result<bool, String> {
+    let db = state.db.clone();
+    off_ui(move || db.toggle_pin(&id).map_err(|e| e.to_string())).await
 }
 
 #[tauri::command]
-pub fn trash_clip(app: AppHandle, window: tauri::WebviewWindow, state: State<'_, AppState>, id: String) -> Result<(), String> {
-    state.db.move_to_trash(&id).map_err(|e| e.to_string())?;
+pub async fn trash_clip(app: AppHandle, window: tauri::WebviewWindow, state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let db = state.db.clone();
+    off_ui(move || db.move_to_trash(&id).map_err(|e| e.to_string())).await?;
     clips_changed_elsewhere(&app, &window);
     Ok(())
 }
 
 #[tauri::command]
-pub fn restore_clip(app: AppHandle, window: tauri::WebviewWindow, state: State<'_, AppState>, id: String) -> Result<(), String> {
-    state.db.restore_from_trash(&id).map_err(|e| e.to_string())?;
+pub async fn restore_clip(app: AppHandle, window: tauri::WebviewWindow, state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let db = state.db.clone();
+    off_ui(move || db.restore_from_trash(&id).map_err(|e| e.to_string())).await?;
     clips_changed_elsewhere(&app, &window);
     Ok(())
 }
@@ -149,13 +159,15 @@ fn clips_changed_elsewhere(app: &AppHandle, window: &tauri::WebviewWindow) {
 }
 
 #[tauri::command]
-pub fn delete_clip_permanently(state: State<'_, AppState>, id: String) -> Result<(), String> {
-    state.db.delete_permanently(&id).map_err(|e| e.to_string())
+pub async fn delete_clip_permanently(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let db = state.db.clone();
+    off_ui(move || db.delete_permanently(&id).map_err(|e| e.to_string())).await
 }
 
 #[tauri::command]
-pub fn empty_trash(state: State<'_, AppState>) -> Result<usize, String> {
-    state.db.empty_trash().map_err(|e| e.to_string())
+pub async fn empty_trash(state: State<'_, AppState>) -> Result<usize, String> {
+    let db = state.db.clone();
+    off_ui(move || db.empty_trash().map_err(|e| e.to_string())).await
 }
 
 #[tauri::command]
@@ -498,11 +510,10 @@ fn restore_single_keys(
         .apply(current.single_key_enabled, &current.single_key_bindings)
         .is_err()
     {
-        // A failed rollback must not leave newly assigned keys silently reserved.
+        // A failed rollback must not leave newly assigned keys silently reserved. The saved
+        // setting stays as the person chose it; the next start or Save tries again.
         let _ = state.single_keys.apply(false, &[]);
-        current.single_key_enabled = false;
-        let _ = state.db.save_preferences(current);
-        let _ = app.emit("preferences-changed", &*current);
+        let _ = (app, current);
     }
 }
 fn update_preferences_inner(
@@ -514,12 +525,14 @@ fn update_preferences_inner(
     let changed = previous.quick_clipboard_shortcut != preferences.quick_clipboard_shortcut || previous.replace_win_v != preferences.replace_win_v
         || app.state::<AppState>().quick_keys.error.lock().is_some();
     if changed { app.state::<AppState>().quick_keys.apply(&preferences.quick_clipboard_shortcut, preferences.replace_win_v)?; }
+    let turned = previous.replace_win_v != preferences.replace_win_v;
     let result = update_preferences_core(app.clone(), preferences);
     if result.is_err() && changed {
         if let Err(error) = app.state::<AppState>().quick_keys.apply(&previous.quick_clipboard_shortcut, previous.replace_win_v) {
             return Err(format!("Settings were not saved. Quick Clipboard shortcut could not be restored: {error}"));
         }
     }
+    if let (Ok(saved), true) = (&result, turned) { crate::quick_keys::hand_over_win_v(app.clone(), saved.replace_win_v, true); }
     result
 }
 
@@ -551,11 +564,6 @@ fn update_preferences_core(
             preferences.single_key_enabled,
             &preferences.single_key_bindings,
         ) {
-            if !state.single_keys.is_armed() && current.single_key_enabled {
-                current.single_key_enabled = false;
-                let _ = state.db.save_preferences(&current);
-                let _ = app.emit("preferences-changed", &*current);
-            }
             if bindings_changed {
                 if let Some(listener) = state._listener.read().as_ref() {
                     let _ = listener.update_shortcuts(
@@ -692,17 +700,20 @@ pub fn ignoring_next_copy() -> bool {
 
 /// Pauses or resumes saving copies, from the clipboard popup. Same effect as the setting.
 #[tauri::command]
-pub fn set_capture_paused(app: AppHandle, state: State<'_, AppState>, paused: bool) -> Result<bool, String> {
-    let mut current = state.preferences.write();
-    if current.capture_paused != paused {
-        let mut next = current.clone();
-        next.capture_paused = paused;
-        state.db.save_preferences(&next).map_err(|e| e.to_string())?;
-        state.capture_paused.store(paused, Ordering::Relaxed);
-        *current = next;
-        let _ = app.emit("preferences-changed", &*current);
-    }
-    Ok(paused)
+pub async fn set_capture_paused(app: AppHandle, paused: bool) -> Result<bool, String> {
+    off_ui(move || {
+        let state = app.state::<AppState>();
+        let mut current = state.preferences.write();
+        if current.capture_paused != paused {
+            let mut next = current.clone();
+            next.capture_paused = paused;
+            state.db.save_preferences(&next).map_err(|e| e.to_string())?;
+            state.capture_paused.store(paused, Ordering::Relaxed);
+            *current = next;
+            let _ = app.emit("preferences-changed", &*current);
+        }
+        Ok(paused)
+    }).await
 }
 
 /// The web address a link Clip holds, when it is one a browser should open.

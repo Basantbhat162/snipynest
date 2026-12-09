@@ -109,13 +109,22 @@ pub fn inside(strip: RECT, side: Side, panel_width_px: i32, gap_px: i32) -> Boun
     Bounds { x, y: strip.top + gap_px, width: panel_width_px, height: (strip.bottom - strip.top - 2 * gap_px).max(1) }
 }
 
-fn monitor_rect(point: (i32, i32)) -> Option<RECT> {
+/// The display under a point and its work area (the display less the taskbar).
+fn monitor_rect(point: (i32, i32)) -> Option<(RECT, RECT)> {
     unsafe {
         let monitor = MonitorFromPoint(POINT { x: point.0, y: point.1 }, MONITOR_DEFAULTTONEAREST);
         let mut info: MONITORINFO = std::mem::zeroed();
         info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
-        (!monitor.is_null() && GetMonitorInfoW(monitor, &mut info) != 0).then_some(info.rcMonitor)
+        (!monitor.is_null() && GetMonitorInfoW(monitor, &mut info) != 0).then_some((info.rcMonitor, info.rcWork))
     }
+}
+
+/// Keeps a reserved strip off a taskbar along the top or bottom: Windows 11 trims a side
+/// strip only against side bars, so a bottom taskbar would cover the panel's end.
+pub fn within_work_area(mut strip: RECT, work: RECT) -> RECT {
+    strip.top = strip.top.max(work.top);
+    strip.bottom = strip.bottom.min(work.bottom);
+    strip
 }
 
 fn hwnd_of(window: &WebviewWindow) -> Option<isize> {
@@ -132,7 +141,7 @@ fn appbar_data(hwnd: isize) -> APPBARDATA {
 
 /// Reserves the strip and returns the panel's place inside what Windows granted.
 fn reserve(hwnd: isize, point: (i32, i32), side: Side, panel_width_px: i32, gap_px: i32) -> Option<Bounds> {
-    let monitor = monitor_rect(point)?;
+    let (monitor, work) = monitor_rect(point)?;
     let mut data = appbar_data(hwnd);
     unsafe {
         if APPBAR.load(Ordering::Relaxed) != hwnd {
@@ -147,6 +156,7 @@ fn reserve(hwnd: isize, point: (i32, i32), side: Side, panel_width_px: i32, gap_
         // Windows may move the strip off the taskbar or another bar; keep the asked width.
         let width = panel_width_px + 2 * gap_px;
         if side == Side::Right { data.rc.left = data.rc.right - width } else { data.rc.right = data.rc.left + width }
+        data.rc = within_work_area(data.rc, work);
         SHAppBarMessage(ABM_SETPOS, &mut data);
         Some(inside(data.rc, side, panel_width_px, gap_px))
     }
@@ -189,7 +199,7 @@ fn dress(window: &WebviewWindow, panel: bool, keep_open: bool) {
         let _ = window.set_skip_taskbar(false);
         let _ = window.set_resizable(true);
         let _ = window.set_decorations(true);
-        let _ = window.set_min_size(Some(tauri::LogicalSize::new(380., 420.)));
+        let _ = window.set_min_size(Some(tauri::LogicalSize::new(660., 440.)));
     }
     round_corners(window, panel);
     DRESSED.store(panel, Ordering::Relaxed);
@@ -298,6 +308,15 @@ pub fn relayout(app: &AppHandle) {
 #[tauri::command]
 pub fn set_library_as_window(app: AppHandle, as_window: bool) -> Result<(), String> {
     AS_WINDOW.store(as_window, Ordering::Relaxed);
+    // Change the frame while the window is hidden. Changed on screen, Windows repainted the
+    // old frame around the new panel ("Back to the panel" showed a white edge and a shifted
+    // panel) and the switch was visibly slow.
+    if let Some(window) = app.get_webview_window(super::library::LABEL) {
+        if window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false) {
+            crate::commands::hide_history_window(&window)?;
+            return super::library::show(&app);
+        }
+    }
     relayout(&app);
     if let Some(window) = app.get_webview_window(super::library::LABEL) {
         let _ = window.set_focus();
@@ -312,7 +331,15 @@ pub fn get_library_layout(app: AppHandle) -> Layout {
 
 /// Saves panel settings chosen in the panel itself and applies them at once.
 #[tauri::command]
-pub fn set_panel_options(app: AppHandle, side: Option<String>, keep_open: Option<bool>, push_aside: Option<bool>, width: Option<u16>) -> Result<Layout, String> {
+pub async fn set_panel_options(app: AppHandle, side: Option<String>, keep_open: Option<bool>, push_aside: Option<bool>, width: Option<u16>) -> Result<Layout, String> {
+    let worker = app.clone();
+    tauri::async_runtime::spawn_blocking(move || save_panel_options(worker, side, keep_open, push_aside, width))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Saving runs on a worker thread; only the move itself runs on the UI thread.
+fn save_panel_options(app: AppHandle, side: Option<String>, keep_open: Option<bool>, push_aside: Option<bool>, width: Option<u16>) -> Result<Layout, String> {
     let state = app.state::<crate::AppState>();
     let saved = {
         let mut preferences = state.preferences.write();
@@ -345,6 +372,8 @@ pub fn set_panel_options(app: AppHandle, side: Option<String>, keep_open: Option
 }
 
 /// Live width while the panel's inner edge is dragged; `set_panel_options` saves the end.
+/// The panel only moves here: asking Explorer for a new strip makes it move every maximized
+/// window, which on each mouse move froze both apps. The strip is reserved once, at the end.
 #[tauri::command]
 pub fn resize_panel(app: AppHandle, width: u16) -> Result<(), String> {
     let window = app.get_webview_window(super::library::LABEL).ok_or("The Library window is unavailable")?;
@@ -353,7 +382,17 @@ pub fn resize_panel(app: AppHandle, width: u16) -> Result<(), String> {
     }
     let mut layout = layout(&app);
     layout.width = width.clamp(MIN_WIDTH, MAX_WIDTH);
-    place(&window, layout);
+    let area = monitor_work_area_at(anchor_point(&window));
+    let b = bounds(area, layout.side, layout.width);
+    // A pushed-aside panel sits in its own strip, outside the work area: keep its outer edge.
+    if layout.push_aside {
+        if let (Ok(p), Ok(s)) = (window.outer_position(), window.outer_size()) {
+            let x = if layout.side == Side::Right { p.x + s.width as i32 - b.width } else { p.x };
+            apply(&window, Bounds { x, y: p.y, width: b.width, height: s.height as i32 });
+            return Ok(());
+        }
+    }
+    apply(&window, b);
     Ok(())
 }
 
@@ -373,6 +412,11 @@ pub fn editor_mode(app: &AppHandle, window: &WebviewWindow, expanded: bool) {
         let _ = window.set_always_on_top(layout.keep_open);
         place(window, layout);
     }
+}
+
+/// Whether the panel stays open beside other apps ("Keep open").
+pub fn kept_open(app: &AppHandle) -> bool {
+    layout(app).keep_open
 }
 
 /// Whether the window that now has focus belongs to SnipyNest (its popup, a Save dialog).
@@ -429,6 +473,16 @@ pub fn focus_lost(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_pushed_aside_strip_stops_at_a_bottom_taskbar() {
+        let strip = RECT { left: 1520, top: 0, right: 1920, bottom: 1080 };
+        let work = RECT { left: 0, top: 0, right: 1920, bottom: 1032 };
+        let kept = within_work_area(strip, work);
+        assert_eq!((kept.left, kept.top, kept.right, kept.bottom), (1520, 0, 1920, 1032));
+        // A taskbar at the top.
+        let work = RECT { left: 0, top: 48, right: 1920, bottom: 1080 };
+        assert_eq!(within_work_area(strip, work).top, 48);
+    }
 
     fn area(x: i32, width: i32, height: i32, scale: f64) -> MonitorBounds {
         MonitorBounds { x, y: 0, width, height, scale_factor: scale }

@@ -46,7 +46,7 @@ export interface Preferences {
   excludeTaskbar?: boolean;
   singleKeyEnabled?: boolean;
   singleKeyResume?: boolean;
-  singleKeyBindings?: {key:string; action:"snip"|"snapshot"|"history"|"browserVisible"|"browserFull"|"browserPdf"}[];
+  singleKeyBindings?: {key:string; action:"snip"|"snapshot"|"history"}[];
   capturePaused: boolean;
   trashRetentionDays: number;
   startAtLogin: boolean;

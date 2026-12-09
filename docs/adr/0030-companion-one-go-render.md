@@ -1,6 +1,6 @@
 # ADR 0030: Companion renders full pages in one go, with scroll and stitch as the fallback
 
-Date: 2026-12-08. Status: implemented on the redesign Phase 8 branch. Checked in headless Microsoft Edge with synthetic fixture pages; Brave, Chrome and Edge with a person at the keyboard are not yet checked (see ../VERIFICATION.md).
+Date: 2026-12-08. Status: superseded by ADR 0032 (2.1 removes the one-go render: Chromium refuses "debugger" as an optional permission, so it never ran in a real install). Implemented on the redesign Phase 8 branch. Checked in headless Microsoft Edge with synthetic fixture pages; Brave, Chrome and Edge with a person at the keyboard are not yet checked (see ../VERIFICATION.md).
 
 ## Context
 

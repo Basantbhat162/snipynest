@@ -25,6 +25,15 @@ pub struct QuickSession { pub id:String, pub can_paste:bool, pub message:Option<
 struct Session {
     public:QuickSession, destination:Option<Destination>, claimed:bool,
     active:std::sync::Arc<std::sync::atomic::AtomicBool>,
+    opened:std::time::Instant,
+}
+/// A second press this soon after opening is the same press (a bounce, or presses queued
+/// while the PC was busy); it never closes the popup it just opened.
+const SAME_PRESS:std::time::Duration=std::time::Duration::from_millis(400);
+/// Whether the popup opened this recently; Windows may move focus once more while the
+/// shortcut's keys are still held, which must not close it.
+pub fn just_opened(app:&tauri::AppHandle)->bool {
+    app.state::<State>().0.lock().as_ref().is_some_and(|s|s.opened.elapsed()<SAME_PRESS)
 }
 #[derive(Default)]
 pub struct State(Mutex<Option<Session>>);
@@ -38,6 +47,7 @@ fn require_popup(window:&tauri::WebviewWindow)->Result<(),String> {
 }
 pub fn active(app:&tauri::AppHandle)->bool { app.state::<State>().0.lock().is_some() }
 pub fn toggle(app:&tauri::AppHandle)->Result<(),String> {
+    if just_opened(app) { return Ok(()); }
     if active(app) { return dismiss(app,None); }
     open(app,None)
 }
@@ -92,7 +102,7 @@ fn open(app:&tauri::AppHandle,message:Option<String>)->Result<(),String> {
         window.set_size(tauri::PhysicalSize::new(width,height)).map_err(|e|e.to_string())?;
     }
     let public=QuickSession{id:uuid::Uuid::new_v4().to_string(),can_paste:destination.is_some(),message,paused:state.capture_paused.load(Ordering::Relaxed)};
-    *app.state::<State>().0.lock()=Some(Session{public:public.clone(),destination,claimed:false,active:std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true))});
+    *app.state::<State>().0.lock()=Some(Session{public:public.clone(),destination,claimed:false,active:std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),opened:std::time::Instant::now()});
     crate::window::strip_frame(&window);
     crate::perf::mark("quick","positioned");
     // The list is already loaded in the hidden window: show first, then tell it a session began.

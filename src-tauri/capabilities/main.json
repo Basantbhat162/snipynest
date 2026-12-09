@@ -8,7 +8,6 @@
   "permissions": [
     "core:default",
     "allow-begin-key-recording",
-    "allow-browser-control-status",
     "allow-cancel-region-capture",
     "allow-capture-screen",
     "allow-copy-clip-to-clipboard",
@@ -32,7 +31,6 @@
     "allow-hide-library",
     "allow-ignore-next-copy",
     "allow-ignoring-next-copy",
-    "allow-install-browser-control",
     "allow-locate-clip-in-history",
     "allow-move-utility-window",
     "allow-open-clip-file",

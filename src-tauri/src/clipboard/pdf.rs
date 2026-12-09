@@ -2,6 +2,18 @@
 pub const MIME: &str = "application/x-snipynest-capture-pdf";
 pub const MAX_PDF_BYTES: usize = 32 * 1024 * 1024;
 
+/// The browser extension's marker on every copy it makes (`web application/x-snipynest-capture`).
+pub const MARKER: &str = "application/x-snipynest-capture";
+
+/// Whether Chromium's "Web Custom Format Map" lists the extension's capture marker.
+pub fn capture_marker(metadata: &[u8]) -> bool {
+    if metadata.len() > 64 * 1024 {
+        return false;
+    }
+    let end = metadata.iter().position(|byte| *byte == 0).unwrap_or(metadata.len());
+    serde_json::from_slice::<serde_json::Value>(&metadata[..end]).is_ok_and(|map| map.get(MARKER).is_some())
+}
+
 pub fn format_name(metadata: &[u8]) -> Option<String> {
     if metadata.len() > 64 * 1024 {
         return None;
@@ -34,6 +46,12 @@ pub fn valid_pdf(bytes: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_capture_marker_is_found_only_under_its_own_name() {
+        assert!(capture_marker(br#"{"application/x-snipynest-capture":"Web Custom Format1","application/x-snipynest-capture-pdf":"Web Custom Format0"}"#));
+        assert!(!capture_marker(br#"{"application/x-snipynest-capture-pdf":"Web Custom Format0"}"#), "the PDF alone is not the marker");
+        assert!(!capture_marker(b"not json"));
+    }
     #[test]
     fn bridge_rejects_unrelated_or_unbounded_formats_and_invalid_documents() {
         assert_eq!(

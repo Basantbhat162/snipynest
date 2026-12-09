@@ -71,6 +71,9 @@ pub(crate) fn remove_upgrade_backups(dir: &Path) {
 
 pub struct Database {
     pub(super) conn: Arc<Mutex<Connection>>,
+    /// A second, read-only connection for the list, counts and image lookups. With WAL it
+    /// never waits for a save, a delete or Empty Trash on `conn`.
+    reader: Arc<Mutex<Connection>>,
     blob_store: BlobStore,
     /// Off by default: window titles can name private documents and chats.
     save_titles: std::sync::atomic::AtomicBool,
@@ -103,8 +106,14 @@ impl Database {
             }
         }
 
+        let reader = Connection::open_with_flags(
+            db_path.as_ref(),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        reader.execute_batch("PRAGMA temp_store = MEMORY; PRAGMA cache_size = -4096;")?;
         let db = Self {
             conn: Arc::new(Mutex::new(conn)),
+            reader: Arc::new(Mutex::new(reader)),
             blob_store,
             save_titles: std::sync::atomic::AtomicBool::new(false),
         };
@@ -133,6 +142,8 @@ impl Database {
     pub fn erase_all(&self) -> Result<(usize, usize)> {
         let conn = self.conn.lock();
         let clips = conn.execute("DELETE FROM clips", [])?;
+        // Picture hashes too: they would still tell which pictures were once saved.
+        conn.execute_batch("DELETE FROM image_aliases; DELETE FROM pdf_pictures;")?;
         conn.execute("INSERT INTO clips_search(clips_search) VALUES('optimize')", [])?;
         conn.execute_batch("VACUUM;")?;
         release_deleted(&conn);
@@ -293,7 +304,24 @@ impl Database {
         if let Some(id)=existing.as_ref() {
             if !conn.query_row("SELECT EXISTS(SELECT 1 FROM clips WHERE id=?1 AND is_deleted=0)",params![id],|row|row.get::<_,bool>(0))? {existing=None;}
         }
+        // The picture of a saved Companion PDF, copied again by another app: the PDF comes
+        // to the top; the picture is not saved a second time.
+        if existing.is_none() {
+            let pdf: Option<String> = conn.query_row(
+                "SELECT c.id FROM pdf_pictures p JOIN clips c ON c.hash=p.pdf_hash AND c.clip_type='file' AND c.is_deleted=0 WHERE p.image_hash=?1 ORDER BY c.created_at DESC LIMIT 1",
+                params![hash], |row| row.get(0)).optional()?;
+            if let Some(id) = pdf {
+                let unused = !conn.query_row("SELECT EXISTS(SELECT 1 FROM clips WHERE hash=?1)", params![hash], |row| row.get::<_, bool>(0))?;
+                conn.execute("UPDATE clips SET created_at=?1 WHERE id=?2", params![Utc::now().to_rfc3339(), id])?;
+                drop(conn);
+                if unused { let _ = self.blob_store.delete_blob(&hash); }
+                return self.get_clip(&id)?.ok_or(rusqlite::Error::QueryReturnedNoRows);
+            }
+        }
         if input_hash!=hash {conn.execute("INSERT OR REPLACE INTO image_aliases VALUES (?1,?2)",params![input_hash,hash])?;}
+        // Its stored PNG is already normalized: say so, or the next image of the same size
+        // decodes and re-encodes it to find out.
+        conn.execute("INSERT OR IGNORE INTO image_aliases VALUES (?1,?1)",params![hash])?;
         // An editor can save concurrently with clipboard ingestion.
         if existing.is_none() {existing=conn.query_row("SELECT id FROM clips WHERE clip_type='image' AND is_deleted=0 AND hash=?1 ORDER BY created_at DESC LIMIT 1",params![hash],|row|row.get(0)).optional()?;}
         let now = Utc::now().to_rfc3339();
@@ -360,6 +388,14 @@ impl Database {
         })
     }
 
+    /// Remembers the picture that came with a saved PDF, so a later copy of that picture by
+    /// another app brings the PDF back instead of saving the picture as a new clip.
+    pub fn remember_pdf_picture(&self, pdf_hash: &str, png: &[u8]) -> Result<()> {
+        let image_hash = BlobStore::normalized_hash(png).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+        self.conn.lock().execute("INSERT OR REPLACE INTO pdf_pictures VALUES (?1,?2)", params![image_hash, pdf_hash])?;
+        Ok(())
+    }
+
     /// Store PDFs from the explicit Companion clipboard format, never filesystem paths.
     pub fn insert_pdf(
         &self,
@@ -409,8 +445,18 @@ impl Database {
     }
 
     /// Query clips with search and filters
+    /// One page of the list: no previews and no file checks (images load through `snipy:`).
     pub fn query_clips(&self, filter: &ClipFilter) -> Result<Vec<Clip>> {
-        let conn = self.conn.lock();
+        self.list(filter, false)
+    }
+
+    /// The list with stored previews and file paths, for arrival checks at startup.
+    pub fn query_clips_with_previews(&self, filter: &ClipFilter) -> Result<Vec<Clip>> {
+        self.list(filter, true)
+    }
+
+    fn list(&self, filter: &ClipFilter, previews: bool) -> Result<Vec<Clip>> {
+        let conn = self.reader.lock();
 
         let is_trash = filter.trash_only.unwrap_or(false);
         let limit = filter.limit.unwrap_or(50).clamp(1, 200);
@@ -429,7 +475,7 @@ impl Database {
         let query = format!(
             "SELECT id, hash, clip_type, substr(text_content, 1, 4096), char_count, byte_size,
                     dimensions, source_app, source_title, created_at, is_pinned,
-                    is_deleted, deleted_at, thumbnail
+                    is_deleted, deleted_at, {thumbnail}
              FROM clips WHERE is_deleted = ?1
                 AND {kind}
                 AND (?3 = 0 OR is_pinned = 1)
@@ -437,6 +483,7 @@ impl Database {
              ORDER BY {order} LIMIT ?5 OFFSET ?6",
             kind = kind_condition(2),
             search = search_condition(4, &["text_content", "source_app", "source_title"]),
+            thumbnail = if previews { "thumbnail" } else { "NULL" },
         );
 
         let mut stmt = conn.prepare(&query)?;
@@ -453,7 +500,7 @@ impl Database {
                 let clip_type_str: String = row.get(2)?;
                 let clip_type = ClipType::from_str(&clip_type_str);
                 let hash: String = row.get(1)?;
-                let file_path = if matches!(clip_type, ClipType::Image | ClipType::File) {
+                let file_path = if previews && matches!(clip_type, ClipType::Image | ClipType::File) {
                     let p = if clip_type == ClipType::File {
                         self.blob_store.get_pdf_path(&hash)
                     } else {
@@ -498,7 +545,7 @@ impl Database {
 
     /// How many clips match a filter, without loading them: the Library's header count.
     pub fn count_clips(&self, filter: &ClipFilter) -> Result<usize> {
-        let conn = self.conn.lock();
+        let conn = self.reader.lock();
         let clip_type = filter.clip_type.as_deref().filter(|t| *t != "all");
         if clip_type.is_some_and(|t| !valid_kind(t)) {
             return Err(rusqlite::Error::InvalidQuery);
@@ -518,7 +565,7 @@ impl Database {
 
     /// Position in the unfiltered History order, without loading preceding payloads.
     pub fn locate_clip(&self, id: &str, trash: bool) -> Result<Option<usize>> {
-        let conn = self.conn.lock();
+        let conn = self.reader.lock();
         conn.query_row(
             "SELECT (SELECT COUNT(*) FROM clips c WHERE c.is_deleted=t.is_deleted AND
              (c.is_pinned>t.is_pinned OR (c.is_pinned=t.is_pinned AND
@@ -530,7 +577,7 @@ impl Database {
 
     /// Type and hash only, for the media protocol: no text, paths or previews.
     pub fn media_source(&self, id: &str) -> Result<Option<(ClipType, String)>> {
-        self.conn
+        self.reader
             .lock()
             .query_row("SELECT clip_type, hash FROM clips WHERE id = ?1", params![id], |row| {
                 Ok((ClipType::from_str(&row.get::<_, String>(0)?), row.get(1)?))
@@ -540,7 +587,7 @@ impl Database {
 
     /// The preview stored when the Clip was captured (a PNG data URL), including in Trash.
     pub fn stored_thumbnail(&self, id: &str) -> Result<Option<String>> {
-        self.conn
+        self.reader
             .lock()
             .query_row("SELECT thumbnail FROM clips WHERE id = ?1", params![id], |row| row.get(0))
             .optional()
@@ -753,7 +800,7 @@ impl Database {
 
     /// Retrieve database storage statistics
     pub fn get_stats(&self) -> Result<StorageStats> {
-        let conn = self.conn.lock();
+        let conn = self.reader.lock();
 
         // One pass. Text counts text, links and code; images and PDFs are counted separately.
         let (total_clips, text_clips, link_clips, image_clips, file_clips, pinned_clips, trash_clips, total_bytes) = conn.query_row(
@@ -787,6 +834,12 @@ impl Database {
     }
 
     pub fn load_preferences(&self) -> Result<crate::preferences::Preferences> {
+        Ok(self.load_preferences_checked()?.preferences)
+    }
+
+    /// Loads the stored settings, repairing any that no longer read. Before a repaired copy can
+    /// replace them, the stored text is kept once as `preferences_backup`.
+    pub fn load_preferences_checked(&self) -> Result<crate::preferences::Loaded> {
         let value: Option<String> = self
             .conn
             .lock()
@@ -796,16 +849,17 @@ impl Database {
                 |row| row.get(0),
             )
             .optional()?;
-        value
-            .map(|json| {
-                let preferences = crate::preferences::Preferences::from_stored_json(&json)
-                    .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
-                preferences.validate().map_err(|e| {
-                    rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::other(e)))
-                })?;
-                Ok(preferences)
-            })
-            .unwrap_or_else(|| Ok(Default::default()))
+        let Some(json) = value else {
+            return Ok(crate::preferences::Loaded { preferences: Default::default(), repaired: Vec::new() });
+        };
+        let loaded = crate::preferences::Preferences::load_stored(&json);
+        if !loaded.repaired.is_empty() {
+            self.conn.lock().execute(
+                "INSERT INTO settings(key, value) VALUES ('preferences_backup', ?1) ON CONFLICT(key) DO NOTHING",
+                params![json],
+            )?;
+        }
+        Ok(loaded)
     }
 
     pub fn save_preferences(&self, preferences: &crate::preferences::Preferences) -> Result<()> {
@@ -822,6 +876,22 @@ impl Database {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn repaired_preferences_keep_the_stored_original_as_a_backup() {
+        let dir=test_directory();
+        let db=Database::new(dir.join("clips.db"),dir.join("blobs")).unwrap();
+        let original=r#"{"snipShortcut":"Page Up","padMode":"sometimes"}"#;
+        db.conn.lock().execute("INSERT INTO settings(key,value) VALUES ('preferences',?1)", [original]).unwrap();
+        let loaded=db.load_preferences_checked().unwrap();
+        assert_eq!(loaded.preferences.snip_shortcut,"Page Up");
+        db.save_preferences(&loaded.preferences).unwrap();
+        // A second repair never replaces the first backup.
+        db.conn.lock().execute("UPDATE settings SET value='{\"padMode\":\"never\"}' WHERE key='preferences'", []).unwrap();
+        db.load_preferences_checked().unwrap();
+        let backup:String=db.conn.lock().query_row("SELECT value FROM settings WHERE key='preferences_backup'",[],|row|row.get(0)).unwrap();
+        assert_eq!(backup,original);
+        drop(db);let _=std::fs::remove_dir_all(dir);
+    }
     #[test]
     fn legacy_preferences_keep_custom_shortcuts_and_paused_capture_when_quick_default_conflicts() {
         let dir=test_directory();
@@ -942,6 +1012,32 @@ mod tests {
     }
 
     #[test]
+    fn a_pdf_captures_picture_copied_again_by_another_app_is_not_saved_twice() {
+        let dir = test_directory();
+        let db = Database::new(&dir.join("test.db"), &dir.join("blobs")).unwrap();
+        let encode = |image: image::DynamicImage| { let mut out = std::io::Cursor::new(Vec::new()); image.write_to(&mut out, image::ImageFormat::Png).unwrap(); out.into_inner() };
+        let picture = image::RgbaImage::from_fn(40, 30, |x, y| image::Rgba([(x * 6) as u8, (y * 8) as u8, 90, 255]));
+        let png = encode(image::DynamicImage::ImageRgba8(picture.clone()));
+        let pdf = db.insert_pdf(b"%PDF-1.4\nsynthetic page\n%%EOF\n", Some(&png), Some("brave.exe"), None).unwrap();
+        db.remember_pdf_picture(&pdf.hash, &png).unwrap();
+        // A terminal re-copies it as a bitmap: same pixels, no alpha, other bytes.
+        let again = encode(image::DynamicImage::ImageRgb8(image::DynamicImage::ImageRgba8(picture).into_rgb8()));
+        let clip = db.insert_image(&again, Some("WindowsTerminal.exe"), None).unwrap();
+        assert_eq!(clip.id, pdf.id, "the PDF comes back to the top");
+        assert_eq!(clip.source_app.as_deref(), Some("brave.exe"));
+        let images = db.query_clips(&ClipFilter { clip_type: Some("image".into()), search: None, pinned_only: None, trash_only: None, limit: None, offset: None }).unwrap();
+        assert!(images.is_empty(), "no second clip for the same picture");
+        // A different picture is still saved.
+        let other = encode(image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(40, 30, image::Rgba([1, 2, 3, 255]))));
+        assert_eq!(db.insert_image(&other, None, None).unwrap().clip_type, ClipType::Image);
+        db.erase_all().unwrap();
+        let left: i64 = db.conn.lock().query_row("SELECT (SELECT COUNT(*) FROM pdf_pictures) + (SELECT COUNT(*) FROM image_aliases)", [], |row| row.get(0)).unwrap();
+        assert_eq!(left, 0, "Erase all leaves no picture hashes");
+        drop(db);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn pdf_capture_survives_query_drag_dedup_and_trash_without_sharing_originals() {
         let dir = test_directory();
         let db = Database::new(&dir.join("test.db"), &dir.join("blobs")).unwrap();
@@ -956,7 +1052,7 @@ mod tests {
             .map(|c| db.toggle_pin(&c.id).unwrap())
             .unwrap();
         let clips = db
-            .query_clips(&ClipFilter {
+            .query_clips_with_previews(&ClipFilter {
                 clip_type: Some("capture".into()),
                 ..Default::default()
             })
@@ -1418,9 +1514,9 @@ mod tests {
         let file_path = clip.file_path.unwrap();
         assert!(std::path::Path::new(&file_path).exists());
 
-        // Test querying clips preserves file_path
+        // The arrival seed keeps file paths (the list itself leaves them out)
         let clips = db
-            .query_clips(&ClipFilter {
+            .query_clips_with_previews(&ClipFilter {
                 clip_type: Some("image".to_string()),
                 ..Default::default()
             })
@@ -1434,5 +1530,90 @@ mod tests {
 
         drop(db);
         std::fs::remove_dir_all(temp_dir).unwrap();
+    }
+
+    fn image_png(width: u32, height: u32, colour: [u8; 4]) -> Vec<u8> {
+        let mut png = Vec::new();
+        image::RgbaImage::from_pixel(width, height, image::Rgba(colour)).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        png
+    }
+
+    #[test]
+    fn list_reads_leave_previews_and_paths_out() {
+        // 2.0.0 read up to 200 base64 previews and checked 200 files on every refresh, only to
+        // throw them away: the list loads images through the snipy: protocol.
+        let dir = test_directory();
+        let db = Database::new(&dir.join("test.db"), &dir.join("blobs")).unwrap();
+        db.insert_image(&image_png(40, 30, [10, 120, 90, 255]), None, None).unwrap();
+        let listed = db.query_clips(&ClipFilter::default()).unwrap();
+        assert!(listed[0].thumbnail.is_none() && listed[0].file_path.is_none());
+        let seeded = db.query_clips_with_previews(&ClipFilter::default()).unwrap();
+        assert!(seeded[0].thumbnail.is_some(), "arrival checks still get previews");
+        drop(db);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_new_image_is_never_decoded_again_when_the_next_one_arrives() {
+        // 2.0.0 left new images out of image_aliases, so each same-size arrival (every full-
+        // screen snip) decoded and re-encoded the previous one: 0.3-1.5 s per snip.
+        let dir = test_directory();
+        let db = Database::new(&dir.join("test.db"), &dir.join("blobs")).unwrap();
+        let first = db.insert_image(&image_png(40, 30, [10, 120, 90, 255]), None, None).unwrap();
+        let remembered: bool = db.conn.lock().query_row("SELECT EXISTS(SELECT 1 FROM image_aliases WHERE original_hash=?1 AND normalized_hash=?1)", params![first.hash], |row| row.get(0)).unwrap();
+        assert!(remembered);
+        let second = db.insert_image(&image_png(40, 30, [200, 20, 20, 255]), None, None).unwrap();
+        assert_ne!(first.id, second.id);
+        drop(db);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_list_never_waits_for_a_save() {
+        let dir = test_directory();
+        let db = std::sync::Arc::new(Database::new(&dir.join("test.db"), &dir.join("blobs")).unwrap());
+        db.insert_text("waiting", ClipType::Text, None, None).unwrap();
+        let writing = db.conn.lock(); // a long save holds the write connection
+        let reader = db.clone();
+        let (done, finished) = std::sync::mpsc::channel();
+        std::thread::spawn(move || { let _ = done.send((reader.query_clips(&ClipFilter::default()).map(|c| c.len()), reader.count_clips(&ClipFilter::default()))); });
+        let (listed, counted) = finished.recv_timeout(std::time::Duration::from_secs(2)).expect("the list waited for the save");
+        assert_eq!((listed.unwrap(), counted.unwrap()), (1, 1));
+        drop(writing);
+        drop(db);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Measurement, not a check: `cargo test --release -- --ignored --nocapture same_size_snip`.
+    #[test]
+    #[ignore]
+    fn same_size_snip_save_time() {
+        let dir = test_directory();
+        let db = Database::new(&dir.join("test.db"), &dir.join("blobs")).unwrap();
+        let frame = |seed: u8| {
+            let image = image::RgbaImage::from_fn(3840, 2160, |x, y| image::Rgba([(x as u8).wrapping_add(seed), (y as u8) ^ seed, ((x ^ y) as u8).wrapping_mul(seed), 255]));
+            let mut png = Vec::new();
+            image.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+            png
+        };
+        db.insert_image(&frame(1), None, None).unwrap();
+        let (mut now, mut before) = (Vec::new(), Vec::new());
+        for round in 0..6u8 {
+            let old_way = round % 2 == 1;
+            if old_way {
+                // As 2.0.0 stored it: the previous image without its alias row.
+                let previous: String = db.conn.lock().query_row("SELECT hash FROM clips ORDER BY created_at DESC LIMIT 1", [], |r| r.get(0)).unwrap();
+                db.conn.lock().execute("DELETE FROM image_aliases WHERE original_hash=?1", params![previous]).unwrap();
+            }
+            let png = frame(round + 2);
+            let started = std::time::Instant::now();
+            db.insert_image(&png, None, None).unwrap();
+            let took = started.elapsed().as_millis();
+            if old_way { before.push(took) } else { now.push(took) }
+        }
+        now.sort(); before.sort();
+        println!("4K snip save, median of 3: {} ms now, {} ms as in 2.0.0 ({now:?} / {before:?})", now[1], before[1]);
+        drop(db);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

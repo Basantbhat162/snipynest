@@ -13,8 +13,8 @@ const Icon = ({ name }: { name: IconName }) => <i className="ic" aria-hidden="tr
 type Arrival = { copied?: boolean; again?: boolean } | null;
 
 /** The words at the top of the toast, from the capture and how it arrived. */
-export function toastText(clip: Pick<Clip, "clip_type" | "dimensions" | "char_count" | "byte_size"> | null, arrival: Arrival, unread: number, paused: boolean) {
-  if (!clip) return { icon: "image" as IconName, title: "Your captures appear here", sub: paused ? "Saving is paused" : "Snip with Ctrl+Shift+S" };
+export function toastText(clip: Pick<Clip, "clip_type" | "dimensions" | "char_count" | "byte_size"> | null, arrival: Arrival, unread: number, paused: boolean, snipShortcut = "Ctrl+Shift+S") {
+  if (!clip) return { icon: "image" as IconName, title: "Your captures appear here", sub: paused ? "Saving is paused" : `Snip with ${snipShortcut}` };
   const pdf = clip.clip_type === "file";
   // Shown again later: the clipboard may hold something else by now, so don't claim it.
   if (arrival?.again) return { icon: (pdf ? "doc" : "image") as IconName, title: pdf ? "Latest PDF" : "Latest capture", sub: [detail(clip), paused ? "saving paused" : "in Library"].join(" · ") };
@@ -134,7 +134,7 @@ export function CaptureToast() {
   const pdf = clip?.clip_type === "file";
   const text = deleted
     ? { icon: "del" as IconName, title: "Moved to Trash", sub: "Undo brings it back" }
-    : toastText(clip, arrival, unread, !!preferences?.capturePaused);
+    : toastText(clip, arrival, unread, !!preferences?.capturePaused, preferences?.snipShortcut);
   const placeholder = <span className="placeholder"><Icon name={pdf ? "doc" : "image"} /><span>{hidden ? "Capture saved" : "No preview"}</span></span>;
   return (
     <main

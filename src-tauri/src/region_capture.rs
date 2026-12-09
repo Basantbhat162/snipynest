@@ -18,6 +18,11 @@ pub struct RegionState(Mutex<Option<Session>>, std::sync::atomic::AtomicUsize);
 #[derive(serde::Serialize)]
 pub struct Snapshot { id: String, screens: Vec<ScreenRect> }
 
+/// True while a snip is on screen (from the frozen screen until it is copied or cancelled).
+pub fn active(app: &tauri::AppHandle) -> bool {
+    app.state::<RegionState>().0.lock().is_some()
+}
+
 pub fn cancel(app: &tauri::AppHandle) {
     let ended = app.state::<RegionState>().0.lock().take();
     if let Some(session) = ended {

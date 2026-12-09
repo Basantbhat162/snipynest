@@ -1,6 +1,6 @@
 # ADR 0012: Optional spare keys and local browser control
 
-Status: Accepted for the 1.6.0 preview implementation; live acceptance pending.
+Status: Accepted for the 1.6.0 preview implementation. The browser-control half is superseded by ADR 0032 (removed in 2.1); spare keys for desktop actions remain.
 
 ## Context
 

@@ -77,7 +77,7 @@ The browser extension that captures supported page regions at native device reso
 _Avoid_: Plugin, browser add-on, web scraper
 
 **One-go render**:
-The Companion's full-page method that asks the browser, through its debugging protocol, to render the laid-out page in tiles. Needs the optional debugger permission; falls back to Scroll and stitch.
+Removed in 2.1. A Companion full-page method of 2.0 that asked the browser, through its debugging protocol, to render the page in tiles. It needed the debugger permission, which Chromium refuses as optional. Full pages use Scroll and stitch.
 _Avoid_: CDP mode, debugger capture
 
 **Scroll and stitch**:
@@ -115,11 +115,15 @@ The Companion's completed PNG retained for retrying clipboard copy or saving a f
 A single-action image of the monitor under the pointer, ready to paste. Taskbar exclusion is enabled by default and can be turned off. Distinct from a region Snip or a browser Page Snip.
 _Avoid_: Quick snip, full page capture
 
+**Capture marker**:
+The clipboard format `web application/x-snipynest-capture` that every Companion copy carries, holding a random capture ID. The desktop shows its toast for each marked copy, even when the picture matches an earlier one.
+_Avoid_: tag, watermark
+
 **Single-key mode**:
 An opt-in Windows hotkey reservation for selected spare keys. Each assigned bare key triggers one SnipyNest action while the process runs; releasing the mode restores the keys. It does not remap keyboard firmware or record typed input.
 
 **Desktop browser control**:
-The optional Companion Native Messaging connection to a per-user local helper. It routes capture actions to the focused, ready browser session using bounded Windows control messages; captured content continues through the clipboard bridge.
+Removed in 2.1. The optional Companion Native Messaging connection of 1.6–2.0 that let desktop single keys start browser captures. SnipyNest removes its leftovers at start and on install.
 
 **Quick Clipboard**:
 The clipboard popup: a small window, opened by a shortcut at the text cursor, for finding a Clip and pasting it into the app where the user was working. It has its own window and stays loaded while hidden. The Library remains the full workspace.

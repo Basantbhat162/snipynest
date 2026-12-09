@@ -328,14 +328,21 @@ pub fn image_arrived(app: &AppHandle, clip: &crate::storage::Clip, monitor: supe
     super::pad_timer::arrival(app, monitor);
 }
 
+/// Whether the Library already shows a new capture, so the toast would only repeat it: it is
+/// the window in use, or a kept-open panel beside your work. A Library left open behind other
+/// windows (2.0.0 skipped the toast for any visible Library) does not count.
+fn library_shows_it(visible: bool, foreground: bool, kept_open_panel: bool) -> bool {
+    visible && (foreground || kept_open_panel)
+}
+
 // Returns false only while a native interaction temporarily prevents placement.
 pub fn present_arrival(app: &AppHandle, monitor: super::MonitorBounds) -> bool {
     let state = app.state::<crate::AppState>();
-    if state.preferences.read().pad_mode == "off"
-        || app
-            .get_webview_window("main")
-            .is_some_and(|w| is_native_visible(&w))
-    {
+    let covered = app.get_webview_window("main").is_some_and(|w| {
+        let foreground = w.hwnd().is_ok_and(|hwnd| unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow() } == hwnd.0 as _);
+        library_shows_it(is_native_visible(&w), foreground, super::panel::dressed() && super::panel::kept_open(app))
+    });
+    if state.preferences.read().pad_mode == "off" || covered {
         return true;
     }
     if state.native_drag_active.load(Ordering::Relaxed)
@@ -397,6 +404,8 @@ pub fn hide_pad_native(app: &AppHandle) -> Result<(), String> {
         .get_webview_window("capture-pad")
         .ok_or("Capture Pad is unavailable")?;
     let hwnd = pad.hwnd().map_err(|e| e.to_string())?.0 as _;
+    // Gone at once, so a snip never freezes a fading toast.
+    let _ = super::motion::disable_transitions(&pad);
     unsafe {
         ShowWindow(hwnd, SW_HIDE);
         if IsWindowVisible(hwnd) != 0 {
@@ -574,6 +583,14 @@ pub fn recover_after_resume(app: &AppHandle) {
 #[cfg(test)]
 mod frame_tests {
     use super::*;
+
+    #[test]
+    fn the_toast_shows_unless_the_library_is_in_use_or_kept_open() {
+        assert!(!library_shows_it(true, false, false), "a Library behind other windows");
+        assert!(!library_shows_it(false, false, false));
+        assert!(library_shows_it(true, true, false));
+        assert!(library_shows_it(true, false, true));
+    }
 
     #[test]
     fn a_borderless_popup_keeps_no_caption_styles() {

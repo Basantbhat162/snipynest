@@ -81,6 +81,14 @@ impl BlobStore {
         format!("{:x}", hasher.finalize())
     }
 
+    /// The hash [`save_image`](Self::save_image) gives these image bytes, without saving them.
+    pub fn normalized_hash(bytes: &[u8]) -> std::io::Result<String> {
+        let img = image::DynamicImage::ImageRgba8(decode_image(bytes)?.into_rgba8());
+        let mut png = Vec::new();
+        img.write_to(&mut Cursor::new(&mut png), ImageFormat::Png).map_err(std::io::Error::other)?;
+        Ok(Self::compute_hash(&png))
+    }
+
     /// Store image bytes content-addressably as `<hash>.png`
     pub fn save_image(
         &self,
@@ -110,11 +118,13 @@ impl BlobStore {
         let mut thumbnail = None;
 
         {
-            // Two physical pixels per sidebar CSS pixel on common high-DPI displays.
+            // Two physical pixels per sidebar CSS pixel on common high-DPI displays. Triangle
+            // is about three times faster than Lanczos3 on a 4K frame and looks the same at
+            // this size; it is on the path from snip to toast.
             let thumb = img.resize(
                 768.min(img.width()),
                 768.min(img.height()),
-                FilterType::Lanczos3,
+                FilterType::Triangle,
             );
             let mut thumb_bytes = Vec::new();
             if thumb
@@ -127,6 +137,15 @@ impl BlobStore {
                     let cached = self.base_dir.join(format!("{hash}.{}", ThumbSize::Medium.cache_suffix()));
                     if !cached.exists() {
                         let _ = self.write_atomically(&cached, &thumb_bytes);
+                    }
+                }
+                // And the Small one (clipboard popup rows), from the Medium pixels: cheap.
+                let small = ThumbSize::Small.max_side();
+                if img.width() > small || img.height() > small {
+                    let cached = self.base_dir.join(format!("{hash}.{}", ThumbSize::Small.cache_suffix()));
+                    let mut small_bytes = Vec::new();
+                    if !cached.exists() && thumb.resize(small, small, FilterType::Triangle).write_to(&mut Cursor::new(&mut small_bytes), ImageFormat::Png).is_ok() {
+                        let _ = self.write_atomically(&cached, &small_bytes);
                     }
                 }
                 thumbnail = Some(format!(
@@ -164,8 +183,8 @@ impl BlobStore {
     }
 
     /// A bounded PNG preview of a stored image, generated once and cached beside the blob.
-    /// Cached reads run concurrently; generation is serialised so several cards opening at
-    /// once cannot each hold a decoded 32-megapixel frame. Originals are never rewritten,
+    /// Cached reads run concurrently; at most two are generated at once so several cards
+    /// opening together cannot each hold a decoded 32-megapixel frame. Originals are never rewritten,
     /// and an image already within the bound is served as its original bytes.
     pub fn thumbnail_png(&self, hash: &str, size: ThumbSize) -> std::io::Result<Vec<u8>> {
         if !is_valid_hash(hash) {
@@ -175,8 +194,24 @@ impl BlobStore {
         if let Ok(bytes) = fs::read(&cached) {
             return Ok(bytes);
         }
-        static GENERATE: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
-        let _guard = GENERATE.lock();
+        // At most two at once: enough that one large image doesn't hold up the rest of the
+        // list, few enough that decoded frames stay bounded (two 32-megapixel frames).
+        static GENERATING: (parking_lot::Mutex<usize>, parking_lot::Condvar) = (parking_lot::Mutex::new(0), parking_lot::Condvar::new());
+        struct Slot;
+        impl Drop for Slot {
+            fn drop(&mut self) {
+                *GENERATING.0.lock() -= 1;
+                GENERATING.1.notify_one();
+            }
+        }
+        let _slot = {
+            let mut running = GENERATING.0.lock();
+            while *running >= 2 {
+                GENERATING.1.wait(&mut running);
+            }
+            *running += 1;
+            Slot
+        };
         // Another request may have produced it while this one waited.
         if let Ok(bytes) = fs::read(&cached) {
             return Ok(bytes);

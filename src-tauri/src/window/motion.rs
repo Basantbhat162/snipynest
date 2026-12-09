@@ -1,7 +1,12 @@
 //! Utility surfaces have no native entry/exit transitions. Never change system preferences.
 pub fn disable_transitions(window: &tauri::WebviewWindow) -> Result<(), String> {
+    set_transitions(window, false)
+}
+
+/// Turns Windows' open and close animation for one window off or back on.
+pub fn set_transitions(window: &tauri::WebviewWindow, enabled: bool) -> Result<(), String> {
     let hwnd = window.hwnd().map_err(|e| e.to_string())?;
-    let disabled: i32 = 1;
+    let disabled: i32 = i32::from(!enabled);
     let result = unsafe {
         windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute(
             hwnd.0 as _, windows_sys::Win32::Graphics::Dwm::DWMWA_TRANSITIONS_FORCEDISABLED as _,

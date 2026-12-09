@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildItems, groupOf, gridColumns, libraryKey, navCounts, clipsN, tileHeight } from "../src/library/model.ts";
+import { buildItems, groupOf, gridColumns, libraryKey, navCounts, clipsN, tileHeight, pressStartsDrag } from "../src/library/model.ts";
 
 const NOW = new Date(2026, 11, 8, 15, 0).getTime();
 const at = (days, hours = 0) => new Date(NOW - days * 864e5 - hours * 36e5).toISOString();
@@ -105,4 +105,13 @@ test("search, Escape and Alt+digits work from the search box; other fields keep 
   assert.equal(libraryKey(key("2"), search), null, "plain digits are typed");
   assert.equal(libraryKey(key("ArrowDown"), elsewhere), null);
   assert.equal(libraryKey(key("a", { isComposing: true }), list), null);
+});
+
+test("a press on a row's checkbox or buttons never starts a drag, so the click ticks the box", () => {
+  // 2.0.0: the drag held the pointer, the click landed on the row, and the clip was copied.
+  const inside = (...matches) => ({ closest: selector => matches.some(m => selector.split(", ").includes(m)) ? {} : null });
+  assert.equal(pressStartsDrag(inside(".cb")), false);
+  assert.equal(pressStartsDrag(inside(".rb")), false);
+  assert.equal(pressStartsDrag(inside()), true, "the rest of the row drags");
+  assert.equal(pressStartsDrag(null), true);
 });

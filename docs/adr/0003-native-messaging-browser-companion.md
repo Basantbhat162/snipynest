@@ -1,5 +1,7 @@
 # ADR 0003: Native Messaging Companion for HD Full-Page Browser Capture
 
+Status: retired. The Companion delivers through the clipboard (ADR 0005), and the last Native Messaging use, browser-key control, is removed in 2.1 (ADR 0032).
+
 ## Context
 Capturing a full webpage (like the GoFullPage browser extension) from an external desktop process without browser cooperation requires synthetic mouse-wheel scrolling, screen grabs, and image stitching. In practice, this technique fails on modern web layouts: sticky navigation headers duplicate across seams, infinite scroll pages trigger infinite loops, CSS transforms distort, and pixel ratios are clamped to display resolution rather than crisp high-DPI canvas dimensions.
 

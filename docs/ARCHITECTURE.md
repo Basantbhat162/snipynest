@@ -4,7 +4,7 @@ A navigation guide to the source as of 2.0.0. Source code and docs/VERIFICATION.
 
 ## Processes and windows
 
-One Rust process (`omnicopy.exe`, legacy name kept on purpose) owns everything. The same executable also runs as the optional browser Native Messaging helper; `browser_bridge::is_host()` is checked before any app startup, so the helper never opens storage or windows.
+One Rust process (`omnicopy.exe`, legacy name kept on purpose) owns everything.
 
 | WebView label | Created | React root (`src/main.tsx`) | Purpose |
 | --- | --- | --- | --- |
@@ -18,7 +18,7 @@ The window label, not the URL, selects the React surface in `index.html`; the cl
 ## Startup (`src-tauri/src/lib.rs::run`)
 
 1. Native host check → single-instance mutex `Local\com.omnicopy.app` (`lifecycle.rs`).
-2. Data directory: `ProjectDirs("com","omnicopy","OmniCopy").data_dir()` (debug builds may override with `OMNICOPY_DATA_DIR`). Contains `clips.db`, `blobs/`, `drops/`, `pad-position.json`, `browser-control/`.
+2. Data directory: `ProjectDirs("com","omnicopy","OmniCopy").data_dir()` (debug builds may override with `OMNICOPY_DATA_DIR`). Contains `clips.db`, `blobs/`, `drops/`, `pad-position.json`. A `browser-control/` folder left by 2.0 is removed by `legacy_cleanup.rs`.
 3. Open SQLite, load and validate Preferences (fallback to defaults without pruning Trash), prune old Trash, clean old drop sessions.
 4. Start the ingestion worker thread, the clipboard listener, the single-key service and the Quick Clipboard key service.
 5. Build Tauri: plugin opener, managed state (`AppState`, `region_capture::RegionState`, `quick_clipboard::State`), tray menu, window events, IPC handlers.
@@ -36,7 +36,6 @@ The window label, not the URL, selects the React surface in `index.html`; the cl
 | Appearance | `window/appearance.rs`, `src/lib/appearance.ts` | Reads the Windows accent (registry), applies Mica to `main` only on build 22000+ with transparency on, and matches the native window theme. The frontend contrast-adjusts the accent into CSS tokens (`src/styles/tokens.css`). |
 | Toast timer | `window/pad_timer.rs` | Blocking timer for Capture toast auto-hide and deferred arrivals; generation counters drop stale callbacks. |
 | Toast follower | `window::follow_pointer` (`surfaces.rs`) | Polls the pointer every 200 ms while the toast is visible and moves the toast to the pointer's display, keeping its corner (ADR 0031). |
-| Browser bridge window | `browser_bridge.rs` | Message-only window receiving `WM_COPYDATA` polls from the helper process. |
 | Region archive worker | `region_capture.rs` | Bounded (2 jobs, 64 MiB) history save after a Screen snip copy. |
 | Tokio blocking pool | `commands.rs` etc. | DB queries, clipboard writes, image decode/encode, staging. |
 
@@ -73,7 +72,7 @@ Shortcut syntax is `Ctrl|Alt|Shift + one letter or digit` and must include Ctrl 
 | `paste.rs` | `Destination` identity and the single guarded Ctrl+V dispatch (`dispatch_once`). |
 | `win_v.rs`, `quick_keys.rs` | Win+V chord state machine and hook; Quick Clipboard hotkey thread. |
 | `keyboard.rs` | Spare-key bindings, validation, registration, recording. |
-| `browser_bridge.rs` | Native Messaging host mode, per-user host registration (Chrome/Brave/Edge registry namespaces), nonce, session selection, action requests. |
+| `legacy_cleanup.rs` | Removes what 2.0's browser-key connection left: current-user Chrome/Edge/Brave Native Messaging registrations that point at our own `host.json`, and only the files SnipyNest generated. Runs once in the background 8 s after start; the installer hooks do the same. |
 | `preferences.rs` | Preferences schema/defaults/legacy migration/validation; per-user Run key. |
 | `image_pdf.rs` | Lossless A4 PDF from a PNG (Flate RGB strips). |
 | `sound.rs` | Bundled WAV playback with volume scaling. |
@@ -90,7 +89,7 @@ Shortcut syntax is `Ctrl|Alt|Shift + one letter or digit` and must include Ctrl 
 
 ## Companion (`extension`)
 
-MV3 service worker `background.js` wires commands and messages to `capture-core.mjs` (cancellable capture controller and limits) and chooses the full-page method per capture: the one-go render through `chrome.debugger` (optional permission) or scroll and stitch through `captureVisibleTab`, with a fallback from the first to the second (ADR 0030). `page-capture.mjs` holds the functions injected into the page: preparation (pause animations, lazy content, smooth-scroll and inner-scroller unrolling, the Area/Element/panel pickers), per-frame scrolling, checks and restore. `offscreen.js` stitches frames (`stitch-plan.mjs`), encodes PNG and JPEG-page PDFs (`screenshot-pdf.mjs`) and retains one result. `clipboard-delivery.mjs` copies from the focused captured page; `result.html/js` is the focused delivery window. `desktop-control.mjs` is the optional Native Messaging control channel. `popup.*` and `options.*` are the UI. PNG plus the custom `web application/x-snipynest-capture-pdf` format travel through the system clipboard to the desktop listener.
+MV3 service worker `background.js` wires commands and messages to `capture-core.mjs` (cancellable capture controller and limits). Full pages are scrolled and stitched through `captureVisibleTab`; the one-go render of 2.0 is removed (ADR 0032). Each page step runs through `inject` with a time limit. `offscreen.js` stitches frames, encodes the PNG (and PDF) and tries the clipboard. One place copies each capture (`deliver` in `background.js`): the focused popup, else the focused captured page through `clipboard-delivery.mjs` (parts of at most 8 MiB of base64 staged in the isolated world, then one `navigator.clipboard.write`), else a PNG badge and a copy by the next popup within 2 minutes. Every copy carries the capture marker `web application/x-snipynest-capture`; the desktop reads it from Chromium's "Web Custom Format Map" (`clipboard::pdf::capture_marker`) and always shows the toast for it.
 
 ## Key flows
 
@@ -113,4 +112,4 @@ MV3 service worker `background.js` wires commands and messages to `capture-core.
 
 ## Compatibility identifiers to preserve
 
-Cargo package `omnicopy` / lib `omnicopy_lib`, Tauri identifier `com.omnicopy.app`, mutex `Local\com.omnicopy.app`, data path `omnicopy/OmniCopy`, listener class `OmniCopyClipboardListenerClass`, legacy installer registry keys in `src-tauri/installer/installer.nsi`, Companion command ID `capture-full-page`, manifest public key and extension ID in `src-tauri/src/companion_id.txt`, Native Messaging host `com.snipynest.companion`. Changing any of these needs an explicit, tested migration (see AGENTS.md).
+Cargo package `omnicopy` / lib `omnicopy_lib`, Tauri identifier `com.omnicopy.app`, mutex `Local\com.omnicopy.app`, data path `omnicopy/OmniCopy`, listener class `OmniCopyClipboardListenerClass`, legacy installer registry keys in `src-tauri/installer/installer.nsi`, Companion command ID `capture-full-page`, manifest public key and extension ID in `extension/tests/companion_id.txt`, Native Messaging host `com.snipynest.companion`. Changing any of these needs an explicit, tested migration (see AGENTS.md).

@@ -19,10 +19,13 @@ export const PAGES: { id: Page; label: string }[] = [
   { id: "storage", label: "Storage" },
   { id: "about", label: "About" },
 ];
-/** Pages without preferences to save. */
-const READ_ONLY: Page[] = ["storage", "about"];
 
-/** Settings, inside the Library window: a row of pages and one form saved with one button. */
+/** How long Settings waits after the last change before saving it, so typing a value saves
+ *  once. Switches and lists apply as fast as this; leaving the page saves at once. */
+export const SAVE_DELAY = 400;
+
+/** Settings, inside the Library window: a row of pages. Every change applies by itself, like
+ *  Windows Settings: there is no Save button and nothing to lose by leaving. */
 export function Settings({
   page,
   onPageChange,
@@ -40,18 +43,21 @@ export function Settings({
   onEmptyTrash: () => Promise<void>;
   onEraseAll: () => Promise<string>;
 }) {
-  const [draft, updateDraft] = useState<Preferences | null>(preferences);
-  const dirty = useRef(false);
-  const setDraft = (value: Preferences) => { dirty.current = true; updateDraft(value); };
+  const [draft, setDraft] = useState<Preferences | null>(preferences);
+  /** A change waiting to be saved, and its timer. */
+  const pending = useRef<{ value: Preferences; timer: ReturnType<typeof setTimeout> } | null>(null);
   useEffect(() => {
-    // A pause or resume from elsewhere updates the draft without losing unsaved edits.
-    if (preferences) updateDraft(current => dirty.current && current ? { ...current, capturePaused: preferences.capturePaused, singleKeyEnabled: preferences.singleKeyEnabled === false ? false : current.singleKeyEnabled } : preferences);
+    // Changes made elsewhere (the panel, the tray) show here unless one of ours is on its way.
+    if (preferences && !pending.current) setDraft(preferences);
   }, [preferences]);
   const [saved, setSaved] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [keyboardBusy, setKeyboardBusy] = useState(false);
+  const keyboardBusyRef = useRef(false);
+  keyboardBusyRef.current = keyboardBusy;
   const [error, setError] = useState("");
+  const saveRef = useRef<(value: Preferences) => void>(() => {});
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
   // Index order: Screen snip, Library, Quick monitor capture, Clipboard.
   const checks = draft ? checkShortcuts([
@@ -70,7 +76,38 @@ export function Settings({
     "aria-invalid": checks[index]?.error ? true : undefined,
     "aria-describedby": checks[index]?.error || checks[index]?.warning ? `shortcut-note-${index}` : undefined,
   });
-  const edit = (value: Preferences) => { setDraft(value); setSaved(false); };
+  /** Saves a change now. A shortcut problem shown under its field keeps the change unsaved. */
+  const save = (value: Preferences) => {
+    pending.current = null;
+    // While a single key is being recorded, the keys are released; save once it ends.
+    if (keyboardBusyRef.current) { schedule(value); return; }
+    const problems = checkShortcuts([
+      ["Screen snip", value.snipShortcut ?? "Ctrl+Shift+S"],
+      ["Library", value.historyShortcut ?? "Ctrl+Shift+V"],
+      ["Quick monitor capture", value.quickCaptureShortcut ?? "Ctrl+Alt+S"],
+      ["Clipboard", value.quickClipboardShortcut ?? "Ctrl+Alt+V"],
+    ]);
+    if (problems.some(check => check.error)) return;
+    // A paste-keys row still waiting for its app name is saved once it has one.
+    if ((value.pasteOverrides ?? []).some(entry => !entry.app.trim())) return;
+    setBusy(true);
+    setError("");
+    void onPreferencesChange(value)
+      .then(() => { setSaved(true); })
+      .catch(e => { setSaved(false); setError(`Not saved: ${String(e).replace(/^Error: /, "")}`); })
+      .finally(() => setBusy(false));
+  };
+  saveRef.current = save;
+  function schedule(value: Preferences) {
+    if (pending.current) clearTimeout(pending.current.timer);
+    pending.current = { value, timer: setTimeout(() => saveRef.current(value), SAVE_DELAY) };
+  }
+  // Leaving Settings saves what is still waiting.
+  useEffect(() => () => {
+    const waiting = pending.current;
+    if (waiting) { clearTimeout(waiting.timer); saveRef.current(waiting.value); }
+  }, []);
+  const edit = (value: Preferences) => { setDraft(value); setSaved(false); schedule(value); };
   // Shortcut fields record what you press (Ctrl+Shift+S, Home, Page Up, F8); plain typing
   // still works. Tab keeps moving focus. Chromium reports Print Screen only on key up.
   const recordKeys = (set: (value: string) => void) => ({
@@ -108,6 +145,7 @@ export function Settings({
   };
   return (
     <div className="lsettings">
+      <div className="settings-top">
       <div className="pivot" role="tablist" aria-label="Settings pages">
         {PAGES.map(({ id, label }, index) => (
           <button
@@ -126,12 +164,14 @@ export function Settings({
           </button>
         ))}
       </div>
+        <span className="saved-note" role="status">{busy ? "Saving…" : saved ? "✓ Saved" : ""}</span>
+      </div>
       <div className="settings-scroll" id="settings-panel" role="tabpanel" aria-labelledby={`settings-tab-${page}`}>
         <div className="settings-column">
+          {error && <p role="alert" className="error-text">{error}</p>}
           <div data-page="general" hidden={page !== "general"}><ThemeChoice /></div>
           {draft && (
             <form
-              onChange={() => setSaved(false)}
               onInvalidCapture={(event) => {
                 // A field on a hidden page failed validation: show its page, then explain.
                 const owner = (event.target as HTMLElement).closest<HTMLElement>("[data-page]")?.dataset.page as Page | undefined;
@@ -143,23 +183,14 @@ export function Settings({
               }}
               className="preferences"
               onSubmit={(event) => {
+                // Enter in a field saves at once.
                 event.preventDefault();
-                if (checks.some(check => check.error)) {
-                  onPageChange(checks.findIndex(check => check.error) === 3 ? "clipboard" : "shortcuts");
-                  setError("Fix the highlighted shortcut before saving.");
-                  return;
-                }
-                setBusy(true);
-                setError("");
-                setSaved(false);
-                void onPreferencesChange(draft)
-                  .then(() => { dirty.current = false; setSaved(true); })
-                  .catch((e) => setError(String(e)))
-                  .finally(() => setBusy(false));
+                if (pending.current) clearTimeout(pending.current.timer);
+                save(draft);
               }}
             >
               <div data-page="general" hidden={page !== "general"}>
-                <fieldset className="settings-section" disabled={busy}>
+                <fieldset className="settings-section">
                   <legend>Saving and startup</legend>
                   <label className="preference-toggle">
                     <span>Pause saving copies<small>New copies are not saved until you resume.</small></span>
@@ -174,7 +205,7 @@ export function Settings({
                     <input aria-label="Trash retention days" type="number" min="1" max="365" required value={draft.trashRetentionDays} onChange={(e) => edit({ ...draft, trashRetentionDays: Number(e.target.value) })} />
                   </label>
                 </fieldset>
-                <fieldset className="settings-section" disabled={busy}>
+                <fieldset className="settings-section">
                   <legend>The Library</legend>
                   <label className="preference-toggle">
                     <span>Open the Library as<small>A side panel sits along the edge of the screen while you work. A window can be moved and resized.</small></span>
@@ -203,10 +234,10 @@ export function Settings({
                 </fieldset>
               </div>
               <div data-page="clipboard" hidden={page !== "clipboard"}>
-                <fieldset className="settings-section" disabled={busy}>
+                <fieldset className="settings-section">
                   <legend>Opening the clipboard</legend>
                   <label className="preference-toggle"><span>Clipboard shortcut<small>Opens the clipboard at the text cursor, ready to paste.</small>{note(3)}</span><input aria-label="Clipboard shortcut" {...noteProps(3)} value={draft.quickClipboardShortcut ?? "Ctrl+Alt+V"} onChange={e => edit({ ...draft, quickClipboardShortcut: e.target.value })} {...recordKeys(value => edit({ ...draft, quickClipboardShortcut: value }))} /></label>
-                  <label className="preference-toggle"><span>Use SnipyNest for Win+V<small>While SnipyNest runs. Turn it off to get the Windows clipboard back.</small></span><input type="checkbox" role="switch" checked={draft.replaceWinV ?? false} onChange={e => edit({ ...draft, replaceWinV: e.target.checked })} /></label>
+                  <label className="preference-toggle"><span>Use SnipyNest for Win+V<small>Switches off Windows’ own clipboard panel until you turn this off or uninstall SnipyNest. Turning it on or off restarts the taskbar once, which closes File Explorer windows.</small></span><input type="checkbox" role="switch" checked={draft.replaceWinV ?? false} onChange={e => edit({ ...draft, replaceWinV: e.target.checked })} /></label>
                 </fieldset>
                 <PasteSettings draft={draft} onChange={edit} />
               </div>
@@ -214,13 +245,13 @@ export function Settings({
                 <PrivacySettings draft={draft} onChange={edit} onEraseAll={onEraseAll} />
               </div>
               <div data-page="capture" hidden={page !== "capture"}>
-                <fieldset className="settings-section" disabled={busy}>
+                <fieldset className="settings-section">
                   <legend>Screen snip</legend>
                   <label className="preference-toggle"><span>Screen snip shortcut{note(0)}</span><input aria-label="Screen snip shortcut" {...noteProps(0)} value={draft.snipShortcut ?? "Ctrl+Shift+S"} onChange={e => edit({ ...draft, snipShortcut: e.target.value })} {...recordKeys(value => edit({ ...draft, snipShortcut: value }))} /></label>
                   <label className="preference-toggle"><span>Quick monitor capture<small>Copies the monitor under your pointer.</small>{note(2)}</span><input aria-label="Quick monitor capture shortcut" {...noteProps(2)} value={draft.quickCaptureShortcut ?? "Ctrl+Alt+S"} onChange={e => edit({ ...draft, quickCaptureShortcut: e.target.value })} {...recordKeys(value => edit({ ...draft, quickCaptureShortcut: value }))} /></label>
                   <label className="preference-toggle"><span>Exclude taskbar<small>Quick monitor captures use the monitor’s usable work area.</small></span><input type="checkbox" role="switch" checked={draft.excludeTaskbar ?? true} onChange={e => edit({ ...draft, excludeTaskbar: e.target.checked })} /></label>
                 </fieldset>
-                <fieldset className="settings-section" disabled={busy}>
+                <fieldset className="settings-section">
                   <legend>Capture toast</legend>
                   <p className="settings-description">A card in the corner after each capture, to edit it, save it as a file or drag it into an app.</p>
                   <label className="preference-toggle"><span>Capture toast<small>Shows the latest capture with Edit and Save as.</small></span><select value={draft.padMode ?? "arrival"} onChange={e => edit({ ...draft, padMode: e.target.value as Preferences["padMode"] })}><option value="arrival">After each capture</option><option value="always">Always visible</option><option value="off">Off</option></select></label>
@@ -229,7 +260,7 @@ export function Settings({
                   <label className="preference-toggle"><span>Hide thumbnail previews</span><input type="checkbox" role="switch" checked={draft.padPrivacy ?? false} onChange={e => edit({ ...draft, padPrivacy: e.target.checked })} /></label>
                   <button type="button" className="button" onClick={() => void invoke("reset_capture_pad").catch(e => setError(String(e)))}>Show / reset toast</button>
                 </fieldset>
-                <fieldset className="settings-section" disabled={busy}>
+                <fieldset className="settings-section">
                   <legend>Sound and dragging</legend>
                   <label className="preference-toggle"><span>Capture sound<small>Play the SnipyNest sound when a new image is saved.</small></span><input type="checkbox" role="switch" checked={draft.captureSound ?? true} onChange={e => edit({ ...draft, captureSound: e.target.checked })} /></label>
                   <label className="preference-toggle"><span>Sound volume: {draft.soundVolume ?? 70}%</span><input aria-label="Capture sound volume" type="range" min="0" max="100" step="5" value={draft.soundVolume ?? 70} onChange={e => edit({ ...draft, soundVolume: Number(e.target.value) })} /></label>
@@ -238,13 +269,13 @@ export function Settings({
                 </fieldset>
               </div>
               <div data-page="shortcuts" hidden={page !== "shortcuts"}>
-                <fieldset className="settings-section" disabled={busy}>
+                <fieldset className="settings-section">
                   <legend>Global shortcuts</legend>
                   <p className="settings-description">These shortcuts work in any app while SnipyNest runs in the tray. The snip and clipboard shortcuts are on the Capture and Clipboard pages.</p>
                   <label className="preference-toggle"><span>Library shortcut<small>Opens the Library, or hides it when it is in front.</small>{note(1)}</span><input aria-label="Library shortcut" {...noteProps(1)} value={draft.historyShortcut ?? "Ctrl+Shift+V"} onChange={e => edit({ ...draft, historyShortcut: e.target.value })} {...recordKeys(value => edit({ ...draft, historyShortcut: value }))} /></label>
                   <button type="button" className="text-button" onClick={() => edit({ ...draft, snipShortcut: "Ctrl+Shift+S", historyShortcut: "Ctrl+Shift+V", quickCaptureShortcut: "Ctrl+Alt+S", quickClipboardShortcut: "Ctrl+Alt+V", replaceWinV: false })}>Reset shortcuts</button>
                 </fieldset>
-                <KeyboardSettings draft={draft} onChange={edit} busy={busy} onBusyChange={setKeyboardBusy} />
+                <KeyboardSettings draft={draft} onChange={edit} busy={false} onBusyChange={setKeyboardBusy} />
                 <section className="settings-section" aria-label="Library keys">
                   <h3>In the Library</h3>
                   <dl className="shortcut-list">
@@ -260,12 +291,6 @@ export function Settings({
                     <div><dt>Clear, then hide the Library</dt><dd><kbd>Esc</kbd></dd></div>
                   </dl>
                 </section>
-              </div>
-              <div className="preferences-save" hidden={READ_ONLY.includes(page)}>
-                <span role="status">{saved ? "Settings saved" : ""}</span>
-                <button className="button primary" type="submit" disabled={busy || keyboardBusy}>
-                  {busy ? "Saving…" : "Save settings"}
-                </button>
               </div>
             </form>
           )}
@@ -318,7 +343,6 @@ export function Settings({
               </p>
             </section>
           </div>
-          {error && <p role="alert" className="error-text">{error}</p>}
         </div>
       </div>
     </div>
