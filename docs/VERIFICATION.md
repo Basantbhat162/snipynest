@@ -8,6 +8,7 @@ From the owner's report after installing 2.1.0: a duplicate picture after pastin
 - `pnpm check`; `pnpm test` (245 tests); `pnpm build`.
 - `cargo test --locked --manifest-path src-tauri/Cargo.toml` (157 passed, 8 ignored measurements).
 - `node extension/tests/e2e/run.mjs` in headless Microsoft Edge: 16 of 16 at 1x and 1.5x.
+- `python scripts/build-public.py` (local-path check passed) and `python scripts/package-release.py` from 86f5d5e: `SnipyNest_2.1.0_x64-setup.exe`, 3,074,262 bytes, SHA-256 e53effc59a33bec7ebedcb657caecd1dcf22fccf11ccf8e72cf64217d42bbc02; `SnipyNest-Companion-2.1.0.zip`, 46,292 bytes, SHA-256 dd45b3c169ecb2e02cc8a514f5ed864564d7d0aa486b1b19635e15634071c1ec. Not installed or run. CI on 86f5d5e passed.
 - Headless Edge with the real Library UI and synthetic data at 620, 520 and 420 px: no section off the edge, sections on 2 rows (counted as 3 distinct row tops including the Snip button row), no sideways scroll, Settings tabs wrapped. Screenshot viewed.
 
 **New regression tests** (each fails without its fix):
