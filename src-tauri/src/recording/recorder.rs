@@ -8,6 +8,8 @@ use super::audio::{self, Shared, Source};
 use super::capture::DisplayCapture;
 use super::clock::{due_frame, sample_at, Clock, UNITS};
 use super::d3d::{Converter, Gpu};
+use super::highlight::{Highlighter, Mapping};
+use super::input;
 use super::encode::{self, Encoder, VideoSettings};
 use super::mixer::{to_pcm16, Mixer, RATE};
 use super::plan;
@@ -44,6 +46,8 @@ pub struct Options {
     pub mic: bool,
     pub cursor: bool,
     pub folder: PathBuf,
+    /// Clicks and keys drawn into the video (ADR 0037); can change while recording.
+    pub show_input: bool,
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -90,6 +94,8 @@ pub struct Status {
     pub mic_failed: bool,
     pub dropped_frames: u64,
     pub running: bool,
+    /// Clicks and keys are being drawn into the video.
+    pub input: bool,
 }
 
 #[derive(Default)]
@@ -106,6 +112,7 @@ struct Control {
     software: AtomicBool,
     has_audio: AtomicBool,
     paused: AtomicBool,
+    input: AtomicBool,
 }
 
 pub struct Recorder {
@@ -135,6 +142,13 @@ fn monitor_at(region: ScreenRect) -> (HMONITOR, ScreenRect) {
     (monitor, ScreenRect { x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top })
 }
 
+/// The display's scale (1.0 at 100%), for sizes that look the same on every display.
+fn display_scale(monitor: HMONITOR) -> f64 {
+    let (mut x, mut y) = (96u32, 96u32);
+    let ok = unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForMonitor(monitor.0 as _, windows_sys::Win32::UI::HiDpi::MDT_EFFECTIVE_DPI, &mut x, &mut y) } == 0;
+    if ok && x > 0 { x as f64 / 96.0 } else { 1.0 }
+}
+
 fn free_bytes(folder: &Path) -> Option<u64> {
     let mut free = 0u64;
     unsafe { GetDiskFreeSpaceExW(&HSTRING::from(folder.as_os_str()), Some(&mut free), None, None) }.ok()?;
@@ -148,6 +162,7 @@ impl Recorder {
         let control = Arc::new(Control::default());
         control.system.store(options.system_audio, Ordering::SeqCst);
         control.mic.store(options.mic, Ordering::SeqCst);
+        control.input.store(options.show_input, Ordering::SeqCst);
         let (ready, started) = mpsc::channel();
         let worker_control = control.clone();
         let worker = std::thread::Builder::new()
@@ -185,6 +200,11 @@ impl Recorder {
         self.control.mic.store(mic, Ordering::SeqCst);
     }
 
+    /// Shows or hides clicks and keys in the video from the next frame.
+    pub fn set_input(&self, on: bool) {
+        self.control.input.store(on, Ordering::SeqCst);
+    }
+
     pub fn status(&self) -> Status {
         let c = &self.control;
         Status {
@@ -198,6 +218,7 @@ impl Recorder {
             mic_failed: c.mic_failed.load(Ordering::SeqCst),
             dropped_frames: c.dropped.load(Ordering::SeqCst),
             running: self.worker.as_ref().is_some_and(|worker| !worker.is_finished()),
+            input: c.input.load(Ordering::SeqCst),
         }
     }
 
@@ -341,6 +362,18 @@ fn record(options: Options, control: Arc<Control>, ready: mpsc::Sender<Result<()
         return fail(error.to_string(), &ready);
     }
     let poster_png = poster(&gpu, &first.texture, source);
+    // Clicks and keys: the hooks run only while the switch is on; the drawing surface is
+    // made the first time it is on (here when it is on at Start) and kept until Stop.
+    let mapping = Mapping { display_x: bounds.x, display_y: bounds.y, sx, sy, left: source.left, top: source.top };
+    let scale = display_scale(monitor) as f32 * sx as f32;
+    let animate = input::animations_on();
+    let mut highlighter: Option<Highlighter> = None;
+    if options.show_input {
+        highlighter = Highlighter::new(&gpu, region_size, mapping, scale).ok();
+        if let Some(highlighter) = &highlighter {
+            highlighter.keep(&gpu, &first.texture, source);
+        }
+    }
     drop(first);
 
     let shared = Arc::new(Shared { clock: Mutex::new(Clock::new(now())), mixer: Mutex::new(Mixer::new(2)), stop: AtomicBool::new(false) });
@@ -360,6 +393,9 @@ fn record(options: Options, control: Arc<Control>, ready: mpsc::Sender<Result<()
     let mut last_disk_check = now();
     let mut notice = None;
     let mut failure = None;
+    let mut hooks: Option<input::Hooks> = None;
+    // The last frame handed to the encoder has rings or a label on it.
+    let mut drawn = false;
 
     while !control.stop.load(Ordering::SeqCst) {
         let tick = now();
@@ -401,6 +437,22 @@ fn record(options: Options, control: Arc<Control>, ready: mpsc::Sender<Result<()
             }
         }
 
+        let input_on = control.input.load(Ordering::SeqCst);
+        if input_on && hooks.is_none() {
+            if highlighter.is_none() {
+                // Turned on while recording: drawing starts with the next picture (moving the
+                // pointer sends one), which becomes its clean copy.
+                highlighter = Highlighter::new(&gpu, region_size, mapping, scale).ok();
+            }
+            hooks = if highlighter.is_some() { input::Hooks::start() } else { None };
+            if hooks.is_none() {
+                // No hooks (or no drawing surface): the switch goes back off.
+                control.input.store(false, Ordering::SeqCst);
+            }
+        } else if !input_on && hooks.is_some() {
+            hooks = None;
+        }
+
         if let Some(picture) = capture.latest() {
             if (picture.width, picture.height) != (display_w, display_h) {
                 notice = Some("Recording stopped: the display's resolution changed.".to_string());
@@ -410,6 +462,10 @@ fn record(options: Options, control: Arc<Control>, ready: mpsc::Sender<Result<()
                 failure = Some(format!("convert: {error}"));
                 break;
             }
+            if let Some(highlighter) = &highlighter {
+                highlighter.keep(&gpu, &picture.texture, source);
+            }
+            drawn = false;
         }
 
         let media = shared.clock.lock().media_time(tick);
@@ -417,6 +473,26 @@ fn record(options: Options, control: Arc<Control>, ready: mpsc::Sender<Result<()
             let (due, skipped) = due_frame(media, next_frame, frame_units);
             if let Some(index) = due {
                 control.dropped.fetch_add(skipped, Ordering::SeqCst);
+                if let Some(highlighter) = highlighter.as_ref().filter(|highlighter| highlighter.has_picture()) {
+                    let shapes = match &hooks {
+                        Some(hooks) => hooks.state.lock().shapes(tick / 10_000, animate),
+                        None => Default::default(),
+                    };
+                    let result = if !shapes.is_empty() {
+                        drawn = true;
+                        highlighter.draw(&gpu, &shapes).and_then(|_| converter.convert(&highlighter.canvas, highlighter.area(), &last))
+                    } else if drawn {
+                        // The last ring or label has gone: back to the clean picture.
+                        drawn = false;
+                        converter.convert(&highlighter.base, highlighter.area(), &last)
+                    } else {
+                        Ok(())
+                    };
+                    if let Err(error) = result {
+                        failure = Some(format!("clicks and keys: {error}"));
+                        break;
+                    }
+                }
                 match encoder.write_frame(&gpu, &last, index) {
                     Ok(true) => {}
                     Ok(false) => {
@@ -459,6 +535,8 @@ fn record(options: Options, control: Arc<Control>, ready: mpsc::Sender<Result<()
         std::thread::sleep(Duration::from_millis(wait as u64));
     }
 
+    drop(hooks);
+    drop(highlighter);
     shared.stop.store(true, Ordering::SeqCst);
     for slot in live.iter_mut() {
         if let Some(old) = slot.take() {
@@ -557,6 +635,47 @@ mod tests {
         std::env::temp_dir().join(format!("snipynest-recording-{}", uuid::Uuid::new_v4()))
     }
 
+    /// Records 640 x 360 in the middle of the main display with clicks and keys on, adds a held
+    /// left click in the middle and Ctrl+C (straight into the hooks' state, so the real mouse
+    /// and keyboard are untouched), then decodes the last frame of the MP4: the amber ring and
+    /// the dark label are in the video.
+    #[test]
+    #[ignore = "records the real screen; run on a desktop session"]
+    fn clicks_and_keys_end_up_in_the_video() {
+        let screen = primary();
+        let region = ScreenRect { x: screen.x + screen.width / 2 - 320, y: screen.y + screen.height / 2 - 180, width: 640, height: 360 };
+        let folder = folder();
+        let recorder = Recorder::start(Options { region, fps: 30, high_quality: true, system_audio: false, mic: false, cursor: false, folder: folder.clone(), show_input: true }).expect("start");
+        std::thread::sleep(Duration::from_millis(500));
+        let state = input::ACTIVE.lock().clone().expect("the hooks started");
+        let (cx, cy) = (region.x + 320, region.y + 180);
+        {
+            let mut state = state.lock();
+            let at = now() / 10_000;
+            state.mouse(input::Button::Left, true, cx, cy, at);
+            state.key(0xA2, true, false, at);
+            state.key(0x43, true, false, at);
+            state.key(0x43, false, false, at + 1);
+            state.key(0xA2, false, false, at + 2);
+        }
+        std::thread::sleep(Duration::from_millis(900));
+        assert!(recorder.status().input);
+        let finished = recorder.stop().expect("stop");
+        let _com = ComGuard::new();
+        let (width, height, bgra) = encode::frame_at(&finished.path, (finished.duration_ms as i64 - 150) * 10_000).expect("a decoded frame");
+        assert_eq!((width, height), (640, 360));
+        let pixel = |x: u32, y: u32| { let i = ((y * width + x) * 4) as usize; (bgra[i + 2] as i32, bgra[i + 1] as i32, bgra[i] as i32) };
+        let scale = display_scale(monitor_at(region).0) as f32;
+        let radius = (18.0 * scale).round() as i32;
+        let amber = (-2..=2).flat_map(|d| [pixel((320 + radius + d) as u32, 180), pixel((320 - radius + d) as u32, 180)]).filter(|(r, g, b)| *r > 190 && *g > 130 && *b < 110).count();
+        assert!(amber >= 2, "the ring's amber stroke at radius {radius}: {:?}", (-2..=2).map(|d| pixel((320 + radius + d) as u32, 180)).collect::<Vec<_>>());
+        let dark = (200..440).filter(|x| { let (r, g, b) = pixel(*x, height - 30); r < 70 && g < 70 && b < 70 }).count();
+        let white = (200..440).filter(|x| { let (r, g, b) = pixel(*x, height - 34); r > 200 && g > 200 && b > 200 }).count();
+        assert!(dark > 20, "the dark label near the bottom: {dark} dark pixels");
+        assert!(white > 0 || dark > 60, "label text or a wide label: {white} white pixels");
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
     /// Records the main display for 3 s, pauses for 1 s in the middle, and reads the file back.
     #[test]
     #[ignore = "records the real screen; run on a desktop session"]
@@ -564,7 +683,7 @@ mod tests {
         let folder = folder();
         let display = primary();
         let region = ScreenRect { x: display.x + 100, y: display.y + 100, width: 641, height: 361 };
-        let recorder = Recorder::start(Options { region, fps: 30, high_quality: false, system_audio: false, mic: false, cursor: true, folder: folder.clone() }).expect("start");
+        let recorder = Recorder::start(Options { region, fps: 30, high_quality: false, system_audio: false, mic: false, cursor: true, folder: folder.clone(), show_input: false }).expect("start");
         std::thread::sleep(Duration::from_millis(1500));
         recorder.pause(true);
         std::thread::sleep(Duration::from_millis(1000));
@@ -592,7 +711,7 @@ mod tests {
         let folder = folder();
         let display = primary();
         let region = ScreenRect { x: display.x, y: display.y, width: display.width, height: display.height };
-        let recorder = Recorder::start(Options { region, fps: 60, high_quality: false, system_audio: true, mic: false, cursor: true, folder: folder.clone() }).expect("start");
+        let recorder = Recorder::start(Options { region, fps: 60, high_quality: false, system_audio: true, mic: false, cursor: true, folder: folder.clone(), show_input: false }).expect("start");
         std::thread::sleep(Duration::from_millis(2000));
         let status = recorder.status();
         let finished = recorder.stop().expect("stop");
@@ -612,7 +731,7 @@ mod tests {
         let Some(folder) = std::env::var_os("SNIPYNEST_CRASH_FOLDER") else { return };
         let display = primary();
         let region = ScreenRect { x: display.x, y: display.y, width: 640, height: 360 };
-        let _recorder = Recorder::start(Options { region, fps: 30, high_quality: false, system_audio: true, mic: false, cursor: true, folder: PathBuf::from(folder) }).expect("start");
+        let _recorder = Recorder::start(Options { region, fps: 30, high_quality: false, system_audio: true, mic: false, cursor: true, folder: PathBuf::from(folder), show_input: false }).expect("start");
         eprintln!("recording");
         std::thread::sleep(Duration::from_secs(60));
     }
@@ -687,19 +806,45 @@ mod tests {
         std::thread::sleep(Duration::from_secs(5));
         let idle = (process_cycles() - cycles) as f64 / core / wall.elapsed().as_secs_f64();
         eprintln!("not recording: {:.2}% of one core", idle * 100.0);
-        for (fps, sound) in [(30, false), (30, true), (60, true)] {
+        // (fps, system sound, clicks and keys on, a click and Ctrl+C every 300 ms)
+        for (fps, sound, input, pressing) in [(30, false, false, false), (30, true, false, false), (60, true, false, false), (30, false, true, false), (30, false, true, true)] {
             let folder = folder();
-            let options = Options { region: display, fps, high_quality: false, system_audio: sound, mic: false, cursor: true, folder: folder.clone() };
+            let options = Options { region: display, fps, high_quality: false, system_audio: sound, mic: false, cursor: true, folder: folder.clone(), show_input: input };
             let starting = std::time::Instant::now();
             let recorder = Recorder::start(options).expect("start");
             let start_ms = starting.elapsed().as_millis();
+            let presses = Arc::new(AtomicBool::new(pressing));
+            let presser = {
+                let presses = presses.clone();
+                let state = if pressing { input::ACTIVE.lock().clone() } else { None };
+                std::thread::spawn(move || {
+                    let mut step = 0;
+                    while presses.load(Ordering::SeqCst) {
+                        if let Some(state) = &state {
+                            let mut state = state.lock();
+                            let at = now() / 10_000;
+                            let (x, y) = (display.x + 200 + (step % 10) * 80, display.y + 300);
+                            state.mouse(input::Button::Left, true, x, y, at);
+                            state.mouse(input::Button::Left, false, x, y, at + 120);
+                            state.key(0xA2, true, false, at);
+                            state.key(0x43, true, false, at);
+                            state.key(0x43, false, false, at + 1);
+                            state.key(0xA2, false, false, at + 2);
+                        }
+                        step += 1;
+                        std::thread::sleep(Duration::from_millis(300));
+                    }
+                })
+            };
             let (cycles, wall) = (process_cycles(), std::time::Instant::now());
             std::thread::sleep(Duration::from_secs(10));
             let busy = (process_cycles() - cycles) as f64 / core / wall.elapsed().as_secs_f64();
+            presses.store(false, Ordering::SeqCst);
+            let _ = presser.join();
             let started = std::time::Instant::now();
             let finished = recorder.stop().expect("stop");
             eprintln!(
-                "{}x{} {fps} fps sound={sound}: {:.1}% of one core, {:.2}% of all {threads} threads; dropped {}; start to first frame {start_ms} ms; stop to file {} ms; {:.1} MB/min",
+                "{}x{} {fps} fps sound={sound} clicks_and_keys={input} pressing={pressing}: {:.1}% of one core, {:.2}% of all {threads} threads; dropped {}; start to first frame {start_ms} ms; stop to file {} ms; {:.1} MB/min",
                 finished.width,
                 finished.height,
                 busy * 100.0,
@@ -726,7 +871,7 @@ mod tests {
 
     #[test]
     fn a_region_off_every_display_is_refused_before_anything_starts() {
-        let error = Recorder::start(Options { region: ScreenRect { x: 0, y: 0, width: 10, height: 10 }, fps: 30, high_quality: false, system_audio: false, mic: false, cursor: true, folder: folder() }).err();
+        let error = Recorder::start(Options { region: ScreenRect { x: 0, y: 0, width: 10, height: 10 }, fps: 30, high_quality: false, system_audio: false, mic: false, cursor: true, folder: folder(), show_input: false }).err();
         assert!(error.is_some_and(|message| message.contains("32") || message.contains("Windows")));
     }
 }

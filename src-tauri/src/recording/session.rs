@@ -11,7 +11,7 @@ use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
 pub const BAR: &str = "recording-bar";
 /// The recording bar's window, in logical pixels: the card plus a margin for its shadow.
-const BAR_SIZE: (f64, f64) = (420.0, 64.0);
+const BAR_SIZE: (f64, f64) = (456.0, 64.0);
 
 #[derive(Default)]
 enum Phase {
@@ -104,7 +104,8 @@ pub fn toggle(app: &AppHandle) {
 }
 
 /// Starts recording `region` (physical desktop pixels) after the countdown, if it is on.
-pub fn begin(app: &AppHandle, region: ScreenRect, system_audio: bool, mic: bool) -> Result<(), String> {
+/// `input` draws clicks and keys into the video (ADR 0037).
+pub fn begin(app: &AppHandle, region: ScreenRect, system_audio: bool, mic: bool, input: bool) -> Result<(), String> {
     let countdown = app.state::<crate::AppState>().inner().preferences.read().record_countdown;
     let token = {
         let mut phase = state(app).phase.lock();
@@ -115,24 +116,25 @@ pub fn begin(app: &AppHandle, region: ScreenRect, system_audio: bool, mic: bool)
         *phase = Phase::Counting { token, left: if countdown { 3 } else { 0 } };
         token
     };
-    remember_sound(app, system_audio, mic);
+    remember_choices(app, system_audio, mic, input);
     let app = app.clone();
     std::thread::Builder::new()
         .name("snipynest-recording-start".into())
-        .spawn(move || run(app, token, region, system_audio, mic))
+        .spawn(move || run(app, token, region, system_audio, mic, input))
         .map_err(|error| error.to_string())?;
     Ok(())
 }
 
-/// The Start bar's sound switches are the next recording's defaults.
-fn remember_sound(app: &AppHandle, system_audio: bool, mic: bool) {
+/// The Start bar's switches are the next recording's defaults.
+fn remember_choices(app: &AppHandle, system_audio: bool, mic: bool, input: bool) {
     let state = app.state::<crate::AppState>();
     let mut preferences = state.preferences.write();
-    if preferences.record_system_audio == system_audio && preferences.record_mic == mic {
+    if preferences.record_system_audio == system_audio && preferences.record_mic == mic && preferences.record_input == input {
         return;
     }
     preferences.record_system_audio = system_audio;
     preferences.record_mic = mic;
+    preferences.record_input = input;
     let _ = state.db.save_preferences(&preferences);
     let _ = app.emit("preferences-changed", preferences.clone());
 }
@@ -144,7 +146,7 @@ fn current(app: &AppHandle, token: u64) -> bool {
     }
 }
 
-fn run(app: AppHandle, token: u64, region: ScreenRect, system_audio: bool, mic: bool) {
+fn run(app: AppHandle, token: u64, region: ScreenRect, system_audio: bool, mic: bool, input: bool) {
     show_ui(&app, region);
     // Cancelled before the bar appeared: its Cancel ran first, so close what just opened.
     if !current(&app, token) {
@@ -191,6 +193,7 @@ fn run(app: AppHandle, token: u64, region: ScreenRect, system_audio: bool, mic: 
             mic,
             cursor: true,
             folder,
+            show_input: input,
         })
     };
     let Some(options) = options else {
@@ -312,10 +315,11 @@ pub fn pause(app: &AppHandle, paused: bool) {
     changed(app);
 }
 
-/// Turns system sound and the mic on or off while recording.
-pub fn set_sources(app: &AppHandle, system_audio: bool, mic: bool) {
+/// Turns system sound, the mic, and clicks and keys on or off while recording.
+pub fn set_sources(app: &AppHandle, system_audio: bool, mic: bool, input: bool) {
     if let Phase::Recording(recorder) = &*state(app).phase.lock() {
         recorder.set_sources(system_audio, mic);
+        recorder.set_input(input);
     }
     changed(app);
 }
@@ -516,9 +520,9 @@ pub async fn pause_recording(window: tauri::WebviewWindow, paused: bool) -> Resu
 }
 
 #[tauri::command]
-pub async fn set_recording_sources(window: tauri::WebviewWindow, system_audio: bool, mic: bool) -> Result<(), String> {
+pub async fn set_recording_sources(window: tauri::WebviewWindow, system_audio: bool, mic: bool, input: bool) -> Result<(), String> {
     from_bar(&window)?;
-    set_sources(window.app_handle(), system_audio, mic);
+    set_sources(window.app_handle(), system_audio, mic, input);
     Ok(())
 }
 

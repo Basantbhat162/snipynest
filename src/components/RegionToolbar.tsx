@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState} from "react";
 import type {LucideIcon} from "lucide-react";
-import {Copy, Save, FileDown, X, RotateCcw, Redo2, Ellipsis, ZoomIn, ZoomOut, Scissors, Video, Volume2, VolumeX, Mic, MicOff, Monitor} from "lucide-react";
+import {Copy, Save, FileDown, X, RotateCcw, Redo2, Ellipsis, ZoomIn, ZoomOut, Scissors, Video, Volume2, VolumeX, Mic, MicOff, Monitor, MousePointerClick} from "lucide-react";
 import type {AnnotationTool} from "../annotation/document";
 import type {Rectangle} from "../annotation/geometry";
 import {regionToolbarLayout, captureScreen} from "../annotation/region-layout";
@@ -14,7 +14,9 @@ export interface RecordControls {
   recording: boolean;
   systemAudio: boolean;
   mic: boolean;
-  onSound: (sound: {systemAudio: boolean; mic: boolean}) => void;
+  /** Clicks and keys drawn into the video (shortcuts and special keys only). */
+  input: boolean;
+  onSound: (sound: {systemAudio: boolean; mic: boolean; input: boolean}) => void;
   /** The pixels that will be recorded, or null when the selection is too small. */
   area: Rectangle | null;
   starting: boolean;
@@ -23,7 +25,7 @@ export interface RecordControls {
   onFullScreen: (index: number) => void;
 }
 /** The Record bar's size in CSS pixels (fixed, so it can be placed before it renders). */
-export const RECORD_BAR = {width: 404, height: 40};
+export const RECORD_BAR = {width: 440, height: 40};
 
 interface Props {
   selection: Rectangle | null;
@@ -64,8 +66,9 @@ function RecordBar({record, selection, screens, viewport, onClose}: {record: Rec
   return <div className="region-record-bar" role="group" aria-label="Record" style={{left: at.x, top: at.y, width: RECORD_BAR.width, height: RECORD_BAR.height}}>
     <ModeSwitch record={record}/>
     <span className="region-record-size" aria-live="polite">{area ? `${area.width} × ${area.height}` : "Too small"}</span>
-    <button className="region-record-toggle" aria-label="System sound" aria-pressed={record.systemAudio} title={record.systemAudio ? "System sound is recorded" : "System sound is off"} onClick={() => record.onSound({systemAudio: !record.systemAudio, mic: record.mic})}>{record.systemAudio ? <Volume2 size={16}/> : <VolumeX size={16}/>}</button>
-    <button className="region-record-toggle" aria-label="Microphone" aria-pressed={record.mic} title={record.mic ? "Your microphone is recorded" : "Microphone is off"} onClick={() => record.onSound({systemAudio: record.systemAudio, mic: !record.mic})}>{record.mic ? <Mic size={16}/> : <MicOff size={16}/>}</button>
+    <button className="region-record-toggle" aria-label="System sound" aria-pressed={record.systemAudio} title={record.systemAudio ? "System sound is recorded" : "System sound is off"} onClick={() => record.onSound({systemAudio: !record.systemAudio, mic: record.mic, input: record.input})}>{record.systemAudio ? <Volume2 size={16}/> : <VolumeX size={16}/>}</button>
+    <button className="region-record-toggle" aria-label="Microphone" aria-pressed={record.mic} title={record.mic ? "Your microphone is recorded" : "Microphone is off"} onClick={() => record.onSound({systemAudio: record.systemAudio, mic: !record.mic, input: record.input})}>{record.mic ? <Mic size={16}/> : <MicOff size={16}/>}</button>
+    <button className="region-record-toggle" aria-label="Clicks and keys" aria-pressed={record.input} title={record.input ? "Clicks and shortcuts are shown in the video (never typed text)" : "Show clicks and shortcuts in the video (never typed text)"} onClick={() => record.onSound({systemAudio: record.systemAudio, mic: record.mic, input: !record.input})}><MousePointerClick size={16}/></button>
     <button className="region-record-start" disabled={!area || record.starting || record.recording} title={area ? "Start recording (Enter)" : "Choose an area of at least 32 × 32 pixels"} aria-keyshortcuts="Enter" onClick={record.onStart}><span className="region-record-dot" aria-hidden/>{record.starting ? "Starting" : "Start"}</button>
     <button aria-label="Close area capture" title="Cancel (Escape)" onClick={onClose}><X size={16}/></button>
   </div>;

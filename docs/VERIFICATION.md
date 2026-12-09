@@ -1,3 +1,28 @@
+# Verification: clicks and keys in recordings (2.2 plan, PR 3), December 10, 2026
+
+Clicks and keys drawn into the video (ADR 0037), on `feat/recording-input`, stacked on PR 2. Development PC as in PR 1.
+
+**Ran, all passing:**
+- `cargo test --locked --manifest-path src-tauri/Cargo.toml`: 193 passed, 18 ignored. New tests cover:
+  - **Never shown:** typing (letters, digits, symbols, Space, Backspace, Delete, with or without Shift), AltGr characters, Alt codes, and synthetic keys.
+  - **Shown:** shortcuts and special keys, with their labels.
+  - **Repeats:** a repeated shortcut counts ("×2"), and auto-repeat does not.
+  - **Timing:** labels fade and go; rings grow, stay while held and fade, and don't grow with Windows animations off; a lost release and too many clicks are bounded.
+  - **Mapping:** pointer position to picture pixels.
+  - **Sizes:** they follow the display scale and stay inside short areas.
+- Ignored live tests on the development PC, three runs each:
+  - `clicks_and_keys_are_drawn_into_the_frame`: on the GPU, the amber ring and the dark label are drawn, the rest of the picture and the clean copy are untouched, and a frame with nothing to show is clean again.
+  - `clicks_and_keys_end_up_in_the_video`: a 640 × 360 recording with a held click and Ctrl+C added to the hooks' state. The last frame decoded from the MP4 by Media Foundation has the ring's amber stroke at its radius and the dark label at the bottom.
+  - The earlier recorder tests still pass (main display with pause, system sound).
+- `pnpm check`; `pnpm test` (261 tests, including the Clicks and keys switch on the Record bar and the recording bar, and its tooltip's promise); `pnpm build`.
+- Headless Edge UI check of PR 2 again with the third switch: 61 of 61.
+
+**Measured** (`measure_the_recorders_cpu_use`, release build, whole 1080p main display at 30 fps, 10 s each, two runs; the PC was in use during the second): off 9.2% and 6.1% of one core; switch on with nothing pressed 10.7% and 7.6%; a click and Ctrl+C every 300 ms 12.4% and 7.2%. No frames dropped. The ranges overlap, so the cost is within run-to-run variation.
+
+**Not checked:**
+- Real clicks and key presses in the app. The live check of the switch in the debug app couldn't open the snip screen while the PC was in use, so it was stopped rather than interrupt the person using it. The switch's commands are covered by unit tests, and the drawing path by the live recorder test.
+- Administrator windows, other keyboard layouts (AltGr is covered only by unit tests), displays at other scales, and 60 fps with the switch on.
+
 # Verification: recording controls and video clips (2.2 plan, PR 2), December 10, 2026
 
 The Snip | Record switch, the recording bar, the frame around the area, the Record screen shortcut, tray item and single key, and recordings as video Clips (ADR 0036), on `feat/recording-ui`. Development PC as in PR 1 (three displays; the first one is portrait, 1080 × 1920).

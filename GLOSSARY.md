@@ -56,6 +56,10 @@ _Avoid_: Video mode, recording overlay
 The small window beside the recorded area while a Recording runs: timer, Pause, Stop, sound switches and Discard. It is never in the video (ADR 0036).
 _Avoid_: Recording toolbar, control strip
 
+**Clicks and keys**:
+Rings where the mouse was pressed and labels for shortcuts and special keys, drawn into a Recording's frames only. Typed text is never shown (ADR 0037).
+_Avoid_: Keystroke overlay, key logger, input display
+
 **Video Clip**:
 A Clip for a Recording. Its file stays where it was saved; the Library holds its poster, length and path. Deleting it for good moves the file to the Windows Recycle Bin.
 _Avoid_: Movie, video item

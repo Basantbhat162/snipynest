@@ -6,6 +6,8 @@ mod capture;
 pub mod clock;
 mod d3d;
 pub mod encode;
+pub mod highlight;
+pub mod input;
 pub mod mixer;
 pub mod plan;
 mod recorder;

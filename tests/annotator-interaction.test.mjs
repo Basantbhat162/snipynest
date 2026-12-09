@@ -412,7 +412,7 @@ test("area capture begins without a selection or clipboard write and Escape canc
 
 test("Record mode only chooses an area: no drawing keys or copying, and Enter records one display's part", async () => {
   const started = [];
-  const record = {active: true, onMode() {}, recording: false, systemAudio: true, mic: false, onSound() {}, onStart: async area => { started.push(area); }};
+  const record = {active: true, onMode() {}, recording: false, systemAudio: true, mic: false, input: false, onSound() {}, onStart: async area => { started.push(area); }};
   const screens = [{x: 0, y: 0, width: 60, height: 80}, {x: 60, y: 0, width: 40, height: 80}];
   const editor = editorHarness(true, {id: "record-fixture", image: "data:fixture", screens}, {record});
   await editor.load();
@@ -436,7 +436,7 @@ test("Record mode only chooses an area: no drawing keys or copying, and Enter re
 
 test("Record mode refuses an area too small to record", async () => {
   const started = [];
-  const record = {active: true, onMode() {}, recording: false, systemAudio: false, mic: false, onSound() {}, onStart: async area => { started.push(area); }};
+  const record = {active: true, onMode() {}, recording: false, systemAudio: false, mic: false, input: false, onSound() {}, onStart: async area => { started.push(area); }};
   const editor = editorHarness(true, {id: "record-small", image: "data:fixture", screens: [{x: 0, y: 0, width: 30, height: 80}, {x: 30, y: 0, width: 70, height: 80}]}, {record});
   await editor.load();
   const controls = () => editor.find(node => node.props?.record).props.record;
