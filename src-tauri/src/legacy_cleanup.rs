@@ -64,8 +64,8 @@ mod tests {
     use super::*;
     #[test]
     fn only_our_own_registration_and_generated_files_are_removed() {
-        let manifest = Path::new(r"C:\Users\someone\AppData\Roaming\omnicopy\OmniCopy\data\browser-control\host.json");
-        assert!(points_at(r"c:\users\someone\appdata\roaming\omnicopy\omnicopy\data\browser-control\host.json", manifest));
+        let manifest = Path::new(r"D:\Profile\AppData\Roaming\omnicopy\OmniCopy\data\browser-control\host.json");
+        assert!(points_at(r"d:\profile\appdata\roaming\omnicopy\omnicopy\data\browser-control\host.json", manifest));
         assert!(!points_at(r"C:\Program Files\Other\host.json", manifest));
 
         let folder = std::env::temp_dir().join(format!("snipynest-cleanup-{}", uuid::Uuid::new_v4())).join("browser-control");
