@@ -1,3 +1,38 @@
+# Verification: 2.1.0 fixes on `fix/2.1.0`, December 9, 2026
+
+From the owner's report on 2.0.0 (a busy PC with three displays). Plan and decisions: ADRs 0032–0034.
+
+**Ran, all passing:**
+- `pnpm check`; `pnpm test` (245 tests); `pnpm build`.
+- `cargo test --locked --manifest-path src-tauri/Cargo.toml` (155 passed, 8 ignored measurements).
+- `node --test extension/tests/*.test.mjs` (70 tests).
+- `node extension/tests/e2e/run.mjs` in headless Microsoft Edge, now with the real manifest plus site access only: 16 of 16 at 1x and 1.5x (long page, app shell, WebGL, smooth scroll, route change, Element, Area, In 3 seconds).
+- Headless Edge with the real Library UI and synthetic data: three rows ticked by clicking their checkboxes without any copy; the selection bar on one line in the 360 px panel; no sideways scroll in Settings; no Save button; "✓ Saved" after a change.
+
+- `python scripts/build-public.py` (local-path check passed) and `python scripts/package-release.py`, from bfee2dd (the commit before this record): `SnipyNest_2.1.0_x64-setup.exe`, 3,073,080 bytes, SHA-256 f92889168314941a42d9f57df910fda94a3fcf77be4e7e7615d42d6a3b446dc7; `SnipyNest-Companion-2.1.0.zip`, 45,669 bytes, 16 source files, SHA-256 cc516a60cf8e444c48550ca9c90ef8af1d320d19b552f7a18a7b99a0359249ce. Not installed or run.
+
+**New regression tests** (each written to fail on the 2.0.0 behavior where practical):
+- Settings: stored files with an unreadable value keep every other value; browser single keys from 2.0 are dropped quietly; a key can't be both a global shortcut and a single key; auto-save, Back and the empty paste-rule guard in the Settings page.
+- Library: clicking a checkbox ticks the row and never copies.
+- Windows: a pushed-aside panel's reserved strip stops at a bottom taskbar. The outer-size save and restore of the Library window has no unit test; it was read in code and needs the hands-on check below.
+- Win+V: a missed Win key-up never swallows the next V; Explorer keeps its other disabled letters; the uninstaller removes only the V and never during an update (a check of the installer script text, not a run).
+- Database: list reads leave previews and paths out; a new image is not decoded again when the next one arrives; the list doesn't wait for a save.
+- Toast: different pictures of the same document each get a toast (fails on the 2.0.0 rule); the same picture copied again later gets one but a quick restore doesn't; a marked browser capture always gets one; a busy clipboard is read again within 2 s with bounded retries; the toast is skipped only when the Library is in front.
+- Companion: no optional or debugger permissions in the manifest; no capture window; the popup copies a handed-over capture once with the marker; a pending capture is copied once by the next popup; shortcut captures are copied in the page in parts that join back exactly (13 MB synthetic image); nothing is moved into an unfocused page; a page script that never answers ends the capture and the next one runs; the Shortcuts tile lists keys and shows the address when the browser refuses to open it.
+- Installer: install and uninstall remove the old browser-key connection, only SnipyNest's own registrations and files.
+
+**Measured:** saving a same-size 4K snip (synthetic frames, release build, median of 3): 572 ms with the alias fix, 645 ms before. No other speed claim is made; snip-to-overlay time and Win+V/Home response under load were not measured in this round.
+
+**Not checked (needs the owner):**
+- Win+V 30 times fast, also with an administrator window in front; the Explorer restart when the setting changes.
+- Home and Page Up after a snip, after a restart, and after upgrading from 2.0.0 with real settings.
+- Copying from Notion: the toast appears. The arrival log (`SNIPYNEST_PERF_LOG`) records why if it doesn't; Notion's exact cause is not confirmed.
+- Popup and shortcut captures in Brave, Chrome and Edge reach the desktop with a toast; a page over 16 MB; the PNG badge copy after switching apps.
+- Window mode with the taskbar at the bottom, at 125% and with auto-hide; three displays with mixed DPI.
+- Installing the built installer over 2.0.0, and the cleanup of 2.0's browser-key files on a PC that used them.
+
+**Known limits:** paste focus still waits up to 150 ms on the UI thread; the toast's pointer follower still asks the UI thread five times a second; large frames are still broadcast to the open popup during a capture; the installer is unsigned.
+
 # Verification: 2.0.0 release, December 8, 2026
 
 - **Merged:** pull request #25 (CI run https://github.com/Basantbhat162/snipynest/actions/runs/48080357055, passed) was merged into `main` as 246d334, a merge commit made locally by the owner with the GitHub noreply identity. The required review was bypassed by the owner, because GitHub doesn't let an author approve their own pull request. The merged tree is identical to the commit CI tested. Superseded pull requests #20–#24 were closed; #18 and #19 show as merged.
