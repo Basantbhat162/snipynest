@@ -2479,6 +2479,7 @@ dependencies = [
  "tauri-plugin-opener",
  "uuid",
  "windows",
+ "windows-numerics",
  "windows-sys 0.59.0",
 ]
 

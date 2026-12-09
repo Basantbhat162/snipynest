@@ -159,6 +159,8 @@ After a 3, 2, 1 countdown (you can turn it off in Settings), recording starts. A
 
 The video is saved as an MP4 in **Videos\SnipyNest**, and the Capture toast shows it with **Play**, **Show in folder** and **Save a copy**. The Library lists recordings under **Videos**, with a player in the preview. Copy puts the video file on the clipboard, ready to paste into a folder, chat or email; dragging it does the same. Moving a recording to Trash keeps the file; deleting it for good moves the file to the Windows Recycle Bin. If SnipyNest or the PC stops during a recording, what was recorded is saved the next time SnipyNest starts, as "Recovered recording".
 
+Turn on **Clicks and keys** (the pointer button beside the sound switches, or **Settings → Capture → Screen recording**) to show them in the video: a ring where you click (amber for the left button, blue for the right) and a label at the bottom for shortcuts such as **Ctrl + C** and keys such as Enter, Esc, Tab, the arrows and F-keys. Typed letters, numbers and symbols are never shown, so a password you type while recording stays out of the video. They are drawn into the video only, never on your screen. You can turn the switch on or off from the recording bar while recording.
+
 An area is recorded from one display: one that crosses two displays is cut to the display holding its centre. Pop-up notifications that appear in the area are recorded too, so turn on Do Not Disturb first if that matters. Protected video, such as streaming services, records as black. **Settings → Capture → Screen recording** also sets the frame rate (30 or 60), quality and folder.
 
 ### Use spare keys

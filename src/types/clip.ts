@@ -85,4 +85,6 @@ export interface Preferences {
   recordCountdown?: boolean;
   recordSystemAudio?: boolean;
   recordMic?: boolean;
+  /** Clicks and keys in recordings: shortcuts and special keys only, never typed text. */
+  recordInput?: boolean;
 }

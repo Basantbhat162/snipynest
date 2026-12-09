@@ -48,11 +48,14 @@ test("every control has a name and drives its own command; Discard asks first", 
   const cleanups = bar.start();
   try {
     await bar.flush();
-    for (const label of ["Pause recording", "Stop and save recording", "System sound", "Microphone", "Discard recording"]) assert.ok(bar.button(label), label);
+    for (const label of ["Pause recording", "Stop and save recording", "System sound", "Microphone", "Clicks and keys", "Discard recording"]) assert.ok(bar.button(label), label);
     assert.equal(bar.button("System sound").props["aria-pressed"], true);
     assert.equal(bar.button("Microphone").props["aria-pressed"], false);
     bar.button("Microphone").props.onClick(); await bar.flush();
-    assert.deepEqual(bar.calls.find(call => call.name === "set_recording_sources").args, {systemAudio: true, mic: true});
+    assert.deepEqual(bar.calls.find(call => call.name === "set_recording_sources").args, {systemAudio: true, mic: true, input: false});
+    assert.equal(bar.button("Clicks and keys").props["aria-pressed"], false);
+    bar.button("Clicks and keys").props.onClick(); await bar.flush();
+    assert.deepEqual(bar.calls.filter(call => call.name === "set_recording_sources").at(-1).args, {systemAudio: true, mic: true, input: true}, "clicks and keys can be turned on while recording");
     bar.button("Pause recording").props.onClick(); await bar.flush();
     assert.deepEqual(bar.calls.find(call => call.name === "pause_recording").args, {paused: true});
     bar.button("Discard recording").props.onClick(); bar.render();

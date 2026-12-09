@@ -41,6 +41,7 @@ The window label, not the URL, selects the React surface in `index.html`; the cl
 | Toast follower | `window::follow_pointer` (`surfaces.rs`) | Polls the pointer every 200 ms while the toast is visible and moves the toast to the pointer's display, keeping its corner (ADR 0031). |
 | Region archive worker | `region_capture.rs` | Bounded (2 jobs, 64 MiB) history save after a Screen snip copy. |
 | Recorder | `recording/recorder.rs` | Exists only while recording, above normal priority: newest display picture, GPU cut and convert, constant-rate frames, sound writes, disk check (ADR 0035). |
+| Recording input | `recording/input.rs` | Exists only while recording with Clicks and keys on: low-level mouse and keyboard hooks that update a small in-memory state (ADR 0037). |
 | Recording sound | `recording/audio.rs` | One thread per sound source that is switched on (system loopback, microphone), MMCSS "Audio", polls WASAPI every 10 ms. |
 | Tokio blocking pool | `commands.rs` etc. | DB queries, clipboard writes, image decode/encode, staging. |
 
@@ -73,7 +74,7 @@ Shortcut syntax is `Ctrl|Alt|Shift + one letter or digit` and must include Ctrl 
 | `perf.rs` | Opt-in latency marks written only when `SNIPYNEST_PERF_LOG` is set; see docs/PERFORMANCE.md. |
 | `region_capture.rs` | Screen snip session: virtual-desktop frame, binary BMP transport to the overlay, native crop copy, archive queue, 15 s orphan timeout. |
 | `screen_capture.rs` | GDI capture, 32 MP bound, virtual desktop/monitor geometry, taskbar trimming, quick monitor capture, global `CaptureGuard`. |
-| `recording/` | Screen recorder (ADR 0035): `plan` (region, sizes, bit rate, file names), `clock` (pause-aware media time, frame grid), `mixer` (two sound sources summed and limited), `capture` (Windows.Graphics.Capture), `d3d` (device, GPU cut/scale/NV12), `encode` (Media Foundation H.264/AAC into fragmented MP4, copy to MP4), `audio` (WASAPI), `recorder` (`Recorder`, crash `recover`), `session` (the one recording: countdown, recording bar, Stop to video Clip, commands; ADR 0036), `border` (the red frame around the area). |
+| `recording/` | Screen recorder (ADR 0035): `plan` (region, sizes, bit rate, file names), `clock` (pause-aware media time, frame grid), `mixer` (two sound sources summed and limited), `capture` (Windows.Graphics.Capture), `d3d` (device, GPU cut/scale/NV12), `encode` (Media Foundation H.264/AAC into fragmented MP4, copy to MP4), `audio` (WASAPI), `recorder` (`Recorder`, crash `recover`), `session` (the one recording: countdown, recording bar, Stop to video Clip, commands; ADR 0036), `border` (the red frame around the area), `input` (which presses to show, and the hooks) and `highlight` (Direct2D drawing of rings and key labels into frames; ADR 0037). |
 | `quick_clipboard.rs` | Clipboard popup session (destination window, caret placement, show/hide of the `clipboard` window, hand-off to `main`), paste flow with focus/clipboard guards. |
 | `paste.rs` | `Destination` identity and the single guarded Ctrl+V dispatch (`dispatch_once`). |
 | `win_v.rs`, `quick_keys.rs` | Win+V chord state machine and hook; Quick Clipboard hotkey thread. |

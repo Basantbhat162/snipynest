@@ -1,7 +1,7 @@
 import {useEffect, useRef, useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
 import {listen} from "@tauri-apps/api/event";
-import {Pause, Play, Square, Volume2, VolumeX, Mic, MicOff, Trash2, X} from "lucide-react";
+import {Pause, Play, Square, Volume2, VolumeX, Mic, MicOff, Trash2, X, MousePointerClick} from "lucide-react";
 import {duration} from "../lib/clipText";
 import "./RecordingBar.css";
 
@@ -16,6 +16,8 @@ export type RecordingStatus = {
   mic?: boolean;
   systemFailed?: boolean;
   micFailed?: boolean;
+  /** Clicks and keys are drawn into the video. */
+  input?: boolean;
 };
 
 /** The words the bar shows for a status, and whether its recording controls apply. */
@@ -62,7 +64,7 @@ export function RecordingBar() {
   const text = barText(status, elapsed);
   const run = (request: Promise<unknown>) => { setError(""); void request.catch(report); };
   const recording = status?.phase === "recording";
-  const sound = {systemAudio: !!status?.systemAudio, mic: !!status?.mic};
+  const sound = {systemAudio: !!status?.systemAudio, mic: !!status?.mic, input: !!status?.input};
   const setSound = (next: typeof sound) => {
     setStatus(current => current && {...current, ...next});
     run(invoke("set_recording_sources", next));
@@ -92,6 +94,9 @@ export function RecordingBar() {
       <button className={`rec-icon${status?.micFailed ? " failed" : ""}`} aria-label="Microphone" aria-pressed={sound.mic}
         title={status?.micFailed ? "The microphone stopped. Check it in Windows Sound settings." : sound.mic ? "Your microphone is recorded" : "Microphone is off"}
         onClick={() => setSound({...sound, mic: !sound.mic})}>{sound.mic ? <Mic size={16}/> : <MicOff size={16}/>}</button>
+      <button className="rec-icon" aria-label="Clicks and keys" aria-pressed={sound.input}
+        title={sound.input ? "Clicks and shortcuts are shown in the video (never typed text)" : "Show clicks and shortcuts in the video (never typed text)"}
+        onClick={() => setSound({...sound, input: !sound.input})}><MousePointerClick size={16}/></button>
       <span className="rec-sep" aria-hidden/>
       <button className="rec-icon" aria-label="Discard recording" title="Discard" onClick={() => setConfirm(true)}><Trash2 size={16}/></button>
     </>}

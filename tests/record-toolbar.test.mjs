@@ -19,7 +19,7 @@ function toolbar(props) {
   const text = n => [].concat(n.props?.children ?? []).filter(c => typeof c === "string").join("");
   return {nodes, buttons: nodes.filter(n => n.type === "button"), text, exports};
 }
-const record = (extra = {}) => ({active: true, onMode() {}, recording: false, systemAudio: false, mic: true, onSound() {}, area: null, starting: false, onStart() {}, onFullScreen() {}, ...extra});
+const record = (extra = {}) => ({active: true, onMode() {}, recording: false, systemAudio: false, mic: true, input: false, onSound() {}, area: null, starting: false, onStart() {}, onFullScreen() {}, ...extra});
 const screens = [{x: 0, y: 0, width: 1920, height: 1080}, {x: 1920, y: 0, width: 1280, height: 1024}];
 
 test("Record mode offers each display whole, and Snip | Record on every prompt", () => {
@@ -54,6 +54,13 @@ test("with an area, the Record bar names its size and sound switches and starts 
   assert.ok(ready.nodes.some(n => n.props?.className === "region-record-size" && ready.text(n) === "1280 × 720"));
   assert.equal(ready.buttons.find(b => b.props["aria-label"] === "System sound").props["aria-pressed"], false);
   assert.equal(ready.buttons.find(b => b.props["aria-label"] === "Microphone").props["aria-pressed"], true);
+  const chosen = [];
+  const withInput = toolbar({selection, screens, record: record({area: {x: 400, y: 400, width: 1280, height: 720}, onSound: sound => chosen.push(sound)})});
+  const clicks = withInput.buttons.find(b => b.props["aria-label"] === "Clicks and keys");
+  assert.equal(clicks.props["aria-pressed"], false, "off unless chosen");
+  assert.match(clicks.props.title, /never typed text/);
+  clicks.props.onClick();
+  assert.deepEqual(chosen, [{systemAudio: false, mic: true, input: true}]);
   const start = ready.buttons.find(b => b.props.className === "region-record-start");
   assert.equal(start.props.disabled, false);
   assert.equal(start.props["aria-keyshortcuts"], "Enter");

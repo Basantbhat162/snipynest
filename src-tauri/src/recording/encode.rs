@@ -337,6 +337,51 @@ pub fn video_format(path: &Path) -> Result<(u32, u32, u32)> {
     Err(windows::core::Error::empty())
 }
 
+/// The video frame at `at` (100 ns units) as BGRA bytes, decoded by Media Foundation. For checks.
+#[cfg(test)]
+pub fn frame_at(path: &Path, at: i64) -> Result<(u32, u32, Vec<u8>)> {
+    unsafe {
+        let mut attributes = None;
+        MFCreateAttributes(&mut attributes, 1)?;
+        let attributes = attributes.ok_or_else(windows::core::Error::empty)?;
+        attributes.SetUINT32(&MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, 1)?;
+        let reader = MFCreateSourceReaderFromURL(&HSTRING::from(path.as_os_str()), &attributes)?;
+        let stream = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
+        let wanted = MFCreateMediaType()?;
+        wanted.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
+        wanted.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32)?;
+        reader.SetCurrentMediaType(stream, None, &wanted)?;
+        let current = reader.GetCurrentMediaType(stream)?;
+        let size = current.GetUINT64(&MF_MT_FRAME_SIZE)?;
+        let (width, height) = ((size >> 32) as u32, size as u32);
+        let position = windows::Win32::System::Com::StructuredStorage::PROPVARIANT::from(at);
+        reader.SetCurrentPosition(&GUID::zeroed(), &position)?;
+        loop {
+            let (mut flags, mut time, mut sample) = (0u32, 0i64, None);
+            reader.ReadSample(stream, 0, None, Some(&mut flags), Some(&mut time), Some(&mut sample))?;
+            if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
+                return Err(windows::core::Error::empty());
+            }
+            let Some(sample) = sample else { continue };
+            if time + 400_000 < at {
+                continue;
+            }
+            let buffer = sample.ConvertToContiguousBuffer()?;
+            let (mut data, mut length) = (std::ptr::null_mut(), 0u32);
+            buffer.Lock(&mut data, None, Some(&mut length))?;
+            let mut bytes = std::slice::from_raw_parts(data, length as usize).to_vec();
+            buffer.Unlock()?;
+            // RGB32 from Media Foundation may be stored bottom row first; return top row first.
+            let stride = current.GetUINT32(&MF_MT_DEFAULT_STRIDE).map(|value| value as i32).unwrap_or(width as i32 * 4);
+            if stride < 0 {
+                let row = width as usize * 4;
+                bytes = bytes.chunks_exact(row).rev().flatten().copied().collect();
+            }
+            return Ok((width, height, bytes));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

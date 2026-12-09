@@ -56,7 +56,7 @@ interface AnnotatorModalProps {
   /** Moves a frameless docked editor window by its title bar (the host owns that command). */
   onMoveWindow?: () => Promise<void>;
   /** The snip screen's Record mode: the selection becomes the area to record. */
-  record?: Pick<RecordControls, "active" | "onMode" | "recording" | "systemAudio" | "mic" | "onSound"> & {onStart: (area: Rectangle) => Promise<void>};
+  record?: Pick<RecordControls, "active" | "onMode" | "recording" | "systemAudio" | "mic" | "input" | "onSound"> & {onStart: (area: Rectangle) => Promise<void>};
 }
 export function AnnotatorModal({
   regionCapture,

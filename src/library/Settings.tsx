@@ -262,6 +262,7 @@ export function Settings({
                   <label className="preference-toggle"><span>Quality<small>High keeps fine text sharper and makes files about twice as big.</small></span><select value={draft.recordQuality ?? "standard"} onChange={e => edit({ ...draft, recordQuality: e.target.value as "standard" | "high" })}><option value="standard">Standard</option><option value="high">High</option></select></label>
                   <label className="preference-toggle"><span>Recordings folder<small>Leave empty for Videos\SnipyNest. Type a full path to use another folder.</small></span><input aria-label="Recordings folder" placeholder="Videos\SnipyNest" spellCheck={false} value={draft.recordFolder ?? ""} onChange={e => edit({ ...draft, recordFolder: e.target.value.trim() })} /></label>
                   <label className="preference-toggle"><span>Countdown<small>3, 2, 1 before recording starts.</small></span><input type="checkbox" role="switch" checked={draft.recordCountdown ?? true} onChange={e => edit({ ...draft, recordCountdown: e.target.checked })} /></label>
+                  <label className="preference-toggle"><span>Show clicks and keys<small>Rings where you click, and shortcuts such as Ctrl+C, drawn into the video only. Typed text is never shown.</small></span><input type="checkbox" role="switch" checked={draft.recordInput ?? false} onChange={e => edit({ ...draft, recordInput: e.target.checked })} /></label>
                 </fieldset>
                 <fieldset className="settings-section">
                   <legend>Capture toast</legend>

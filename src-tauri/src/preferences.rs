@@ -61,6 +61,8 @@ pub struct Preferences {
     /// The sound switches as they were last left on the recording bar.
     pub record_system_audio: bool,
     pub record_mic: bool,
+    /// Clicks and keys drawn into recordings (shortcuts and special keys only, ADR 0037).
+    pub record_input: bool,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -102,6 +104,7 @@ impl Default for Preferences {
             record_countdown: true,
             record_system_audio: false,
             record_mic: false,
+            record_input: false,
         }
     }
 }

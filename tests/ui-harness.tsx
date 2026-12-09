@@ -76,7 +76,7 @@ if (new URLSearchParams(location.search).get("videos") === "1") {
   for (const index of [0, 7, 15]) clips[index] = { ...clips[index], clip_type: "video", text_content: `SnipyNest 2026-12-10 10-0${index % 10}-12.mp4`, char_count: 0, duration_ms: 95_000 + index * 61_000, byte_size: 24_600_000 + index * 1_000_000, dimensions: "1920 × 1080", source_app: "SnipyNest", source_title: "Screen recording", thumbnail: image };
 }
 const harnessStart = performance.now();
-let recordingStatus: any = { phase: new URLSearchParams(location.search).get("phase") ?? "recording", countdown: 3, elapsedMs: 754_000, paused: new URLSearchParams(location.search).get("paused") === "1", software: false, systemAudio: true, mic: false, systemFailed: false, micFailed: new URLSearchParams(location.search).get("micFailed") === "1" };
+let recordingStatus: any = { phase: new URLSearchParams(location.search).get("phase") ?? "recording", countdown: 3, elapsedMs: 754_000, paused: new URLSearchParams(location.search).get("paused") === "1", software: false, systemAudio: true, mic: false, input: true, systemFailed: false, micFailed: new URLSearchParams(location.search).get("micFailed") === "1" };
 // ?surface=crop&full=1 opens the full editor (Edit from the toast or Library), not Quick crop.
 const isFullEditor = new URLSearchParams(location.search).get("full") === "1";
 let quickBatch: string[]=[];
@@ -245,7 +245,7 @@ const { ClipboardPopup } = await import("../src/clipboard/Popup");
 const { RecordingBar } = await import("../src/components/RecordingBar");
 function RecordFixture() {
   const [active, setActive] = React.useState(true);
-  const [sound, setSound] = React.useState({ systemAudio: false, mic: true });
+  const [sound, setSound] = React.useState({ systemAudio: false, mic: true, input: true });
   const screens = [{ x: 0, y: 0, width: 960, height: 600 }];
   return <AnnotatorModal regionCapture={{ id: "fixture-record", image, screens }} quickCrop clip={clips[0]} onClose={() => { document.body.dataset.closed = "true"; }} onSave={async () => {}} onCopyResult={async () => {}}
     record={{ active, onMode: setActive, recording: false, ...sound, onSound: setSound, onStart: async area => { document.body.dataset.recording = JSON.stringify(area); } }} />;
@@ -277,6 +277,6 @@ function PdfFixture() {
 }
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    {isBar ? <div style={{ position: "relative", width: 420, height: 64 }}><RecordingBar /></div> : isRecord ? <RecordFixture /> : isQuick ? <QuickFixture/> : isPad ? <><div style={{ position:"relative", width:296, height:262 }}><CaptureToast /></div><p id="fixture-status" role="status">Toast fixture: native actions are simulated</p></> : isQuickCrop || isRegion ? <AnnotatorModal regionCapture={isRegion ? {id:"fixture-region", image} : undefined} quickCrop={!isFullEditor} clip={clips[0]} onClose={()=>{document.body.dataset.closed="true";}} onSave={async png=>{document.body.dataset.saved=png;}} onCopyResult={async png=>{copiedPng.src=png;document.body.append(copiedPng);}}/> : isPdf ? <PdfFixture/> : <Library />}
+    {isBar ? <div style={{ position: "relative", width: 456, height: 64 }}><RecordingBar /></div> : isRecord ? <RecordFixture /> : isQuick ? <QuickFixture/> : isPad ? <><div style={{ position:"relative", width:296, height:262 }}><CaptureToast /></div><p id="fixture-status" role="status">Toast fixture: native actions are simulated</p></> : isQuickCrop || isRegion ? <AnnotatorModal regionCapture={isRegion ? {id:"fixture-region", image} : undefined} quickCrop={!isFullEditor} clip={clips[0]} onClose={()=>{document.body.dataset.closed="true";}} onSave={async png=>{document.body.dataset.saved=png;}} onCopyResult={async png=>{copiedPng.src=png;document.body.append(copiedPng);}}/> : isPdf ? <PdfFixture/> : <Library />}
   </React.StrictMode>,
 );

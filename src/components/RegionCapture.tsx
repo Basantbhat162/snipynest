@@ -7,13 +7,13 @@ import type {Rectangle} from "../annotation/geometry";
 import "../App.css";
 import {perfMark} from "../lib/perf";
 
-type Sound = {systemAudio: boolean; mic: boolean};
+type Sound = {systemAudio: boolean; mic: boolean; input: boolean};
 /** The snip screen's frame. `mode` is what it opened for (the Record shortcut opens Record). */
 type Snapshot = {id: string; image: string; screens?: Rectangle[]; mode?: "snip" | "record"; recording?: boolean; sound?: Sound; sourceDecoded?:()=>void};
 export function RegionCapture() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [recordMode, setRecordMode] = useState(false);
-  const [sound, setSound] = useState<Sound>({systemAudio: false, mic: false});
+  const [sound, setSound] = useState<Sound>({systemAudio: false, mic: false, input: false});
   const [error, setError] = useState("");
   const generation = useRef(0);
   useEffect(() => {
@@ -63,7 +63,7 @@ export function RegionCapture() {
     onSound: setSound,
     onStart: async (area: Rectangle) => {
       // The snip screen closes and the live screen is recorded (after the countdown).
-      await invoke("start_recording", {id: snapshot.id, selection: area, systemAudio: sound.systemAudio, mic: sound.mic});
+      await invoke("start_recording", {id: snapshot.id, selection: area, systemAudio: sound.systemAudio, mic: sound.mic, input: sound.input});
       setSnapshot(current=>current?.id===snapshot.id?null:current);
     },
   };

@@ -48,6 +48,8 @@ windows-sys = { version = "0.59", features = [
 ] }
 # Screen recording only: Windows.Graphics.Capture, Direct3D 11, Media Foundation and WASAPI.
 # The same version Tauri already uses, so no second copy is compiled.
+# Vector2 for Direct2D text placement (already in the tree through `windows`).
+windows-numerics = "0.3"
 windows = { version = "0.62", features = [
     "Foundation",
     "Graphics_Capture",
@@ -55,8 +57,11 @@ windows = { version = "0.62", features = [
     "Graphics_DirectX_Direct3D11",
     "Security_Authorization_AppCapabilityAccess",
     "Win32_Foundation",
+    "Win32_Graphics_Direct2D",
+    "Win32_Graphics_Direct2D_Common",
     "Win32_Graphics_Direct3D",
     "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_DirectWrite",
     "Win32_Graphics_Dxgi",
     "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Gdi",

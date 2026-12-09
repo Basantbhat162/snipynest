@@ -29,13 +29,13 @@ pub struct RegionState(Mutex<Option<Session>>, std::sync::atomic::AtomicUsize);
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot { id: String, screens: Vec<ScreenRect>, mode: Mode, recording: bool, sound: Sound }
-/// The Record bar's sound switches as they were last left.
+/// The Record bar's switches as they were last left (sound, and clicks and keys).
 #[derive(Clone, Copy, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Sound { system_audio: bool, mic: bool }
+pub struct Sound { system_audio: bool, mic: bool, input: bool }
 fn last_sound(app: &tauri::AppHandle) -> Sound {
     let preferences = app.state::<crate::AppState>().inner().preferences.read();
-    Sound { system_audio: preferences.record_system_audio, mic: preferences.record_mic }
+    Sound { system_audio: preferences.record_system_audio, mic: preferences.record_mic, input: preferences.record_input }
 }
 
 /// True while a snip is on screen (from the frozen screen until it is copied or cancelled).
@@ -204,7 +204,7 @@ pub fn finish_region_capture(app: tauri::AppHandle, window: tauri::WebviewWindow
 
 /// Record mode's Start: the snip screen closes and the chosen area (frame pixels) is recorded.
 #[tauri::command]
-pub fn start_recording(app: tauri::AppHandle, window: tauri::WebviewWindow, id: String, selection: ScreenRect, system_audio: bool, mic: bool) -> Result<(), String> {
+pub fn start_recording(app: tauri::AppHandle, window: tauri::WebviewWindow, id: String, selection: ScreenRect, system_audio: bool, mic: bool, input: bool) -> Result<(), String> {
     require_overlay(&window)?;
     let origin = app.state::<RegionState>().0.lock().as_ref().filter(|session| session.id == id).map(|session| session.origin).ok_or("This area capture has ended")?;
     if selection.width < crate::recording::plan::MIN_SIDE as i32 || selection.height < crate::recording::plan::MIN_SIDE as i32 {
@@ -215,7 +215,7 @@ pub fn start_recording(app: tauri::AppHandle, window: tauri::WebviewWindow, id: 
     }
     let region = ScreenRect { x: selection.x + origin.0, y: selection.y + origin.1, width: selection.width, height: selection.height };
     cancel(&app);
-    crate::recording::session::begin(&app, region, system_audio, mic)
+    crate::recording::session::begin(&app, region, system_audio, mic, input)
 }
 
 /// What Copy publishes: the selected frame pixels (no decode needed), or the editor's PNG.
