@@ -13,6 +13,7 @@ pub mod win_v;
 pub mod quick_clipboard;
 pub mod paste;
 pub mod perf;
+pub mod recording;
 pub mod region_capture;
 pub mod save_as;
 pub mod screen_capture;
