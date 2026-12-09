@@ -1,3 +1,12 @@
+# Verification: 2.1.0 release, December 9, 2026
+
+- **Merged:** pull request #27 (CI run https://github.com/Basantbhat162/snipynest/actions/runs/48208465112, passed on c310b1e) was merged into `main` as 559aa86, a merge commit made locally by the owner with the GitHub noreply identity (`gh pr merge --author-email` was refused by GitHub as an invalid email). The required review was bypassed by the owner. The merged tree is identical to c310b1e. Author and committer of every merged commit are the noreply address.
+- **Release:** https://github.com/Basantbhat162/snipynest/releases/tag/v2.1.0, tag `v2.1.0` on 559aa86, marked Latest and not a pre-release, at the owner's request. The notes list the open hands-on checks and say the installer is unsigned.
+- **Assets:** built from 86f5d5e (the only later change before the merge is this file); downloaded again from the release, both matched `SHA256SUMS-2.1.0.txt`:
+  - `SnipyNest_2.1.0_x64-setup.exe`: 3,074,262 bytes, SHA-256 e53effc59a33bec7ebedcb657caecd1dcf22fccf11ccf8e72cf64217d42bbc02.
+  - `SnipyNest-Companion-2.1.0.zip`: 46,292 bytes, SHA-256 dd45b3c169ecb2e02cc8a514f5ed864564d7d0aa486b1b19635e15634071c1ec.
+- **Not checked:** installing the published installer on a clean machine or over 2.0.0, and loading the published Companion ZIP in Brave, Chrome or Edge.
+
 # Verification: 2.1.0 second round, December 9, 2026
 
 From the owner's report after installing 2.1.0: a duplicate picture after pasting into a terminal, the panel visible in a snip started from it, a white edge after Back from Settings, sections that needed Shift+wheel in a narrow window, and slow Companion captures.
