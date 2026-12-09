@@ -142,6 +142,8 @@ impl Database {
     pub fn erase_all(&self) -> Result<(usize, usize)> {
         let conn = self.conn.lock();
         let clips = conn.execute("DELETE FROM clips", [])?;
+        // Picture hashes too: they would still tell which pictures were once saved.
+        conn.execute_batch("DELETE FROM image_aliases; DELETE FROM pdf_pictures;")?;
         conn.execute("INSERT INTO clips_search(clips_search) VALUES('optimize')", [])?;
         conn.execute_batch("VACUUM;")?;
         release_deleted(&conn);
@@ -302,6 +304,20 @@ impl Database {
         if let Some(id)=existing.as_ref() {
             if !conn.query_row("SELECT EXISTS(SELECT 1 FROM clips WHERE id=?1 AND is_deleted=0)",params![id],|row|row.get::<_,bool>(0))? {existing=None;}
         }
+        // The picture of a saved Companion PDF, copied again by another app: the PDF comes
+        // to the top; the picture is not saved a second time.
+        if existing.is_none() {
+            let pdf: Option<String> = conn.query_row(
+                "SELECT c.id FROM pdf_pictures p JOIN clips c ON c.hash=p.pdf_hash AND c.clip_type='file' AND c.is_deleted=0 WHERE p.image_hash=?1 ORDER BY c.created_at DESC LIMIT 1",
+                params![hash], |row| row.get(0)).optional()?;
+            if let Some(id) = pdf {
+                let unused = !conn.query_row("SELECT EXISTS(SELECT 1 FROM clips WHERE hash=?1)", params![hash], |row| row.get::<_, bool>(0))?;
+                conn.execute("UPDATE clips SET created_at=?1 WHERE id=?2", params![Utc::now().to_rfc3339(), id])?;
+                drop(conn);
+                if unused { let _ = self.blob_store.delete_blob(&hash); }
+                return self.get_clip(&id)?.ok_or(rusqlite::Error::QueryReturnedNoRows);
+            }
+        }
         if input_hash!=hash {conn.execute("INSERT OR REPLACE INTO image_aliases VALUES (?1,?2)",params![input_hash,hash])?;}
         // Its stored PNG is already normalized: say so, or the next image of the same size
         // decodes and re-encodes it to find out.
@@ -370,6 +386,14 @@ impl Database {
             thumbnail,
             file_path,
         })
+    }
+
+    /// Remembers the picture that came with a saved PDF, so a later copy of that picture by
+    /// another app brings the PDF back instead of saving the picture as a new clip.
+    pub fn remember_pdf_picture(&self, pdf_hash: &str, png: &[u8]) -> Result<()> {
+        let image_hash = BlobStore::normalized_hash(png).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+        self.conn.lock().execute("INSERT OR REPLACE INTO pdf_pictures VALUES (?1,?2)", params![image_hash, pdf_hash])?;
+        Ok(())
     }
 
     /// Store PDFs from the explicit Companion clipboard format, never filesystem paths.
@@ -983,6 +1007,32 @@ mod tests {
                 .as_deref(),
             Some(full.as_str())
         );
+        drop(db);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_pdf_captures_picture_copied_again_by_another_app_is_not_saved_twice() {
+        let dir = test_directory();
+        let db = Database::new(&dir.join("test.db"), &dir.join("blobs")).unwrap();
+        let encode = |image: image::DynamicImage| { let mut out = std::io::Cursor::new(Vec::new()); image.write_to(&mut out, image::ImageFormat::Png).unwrap(); out.into_inner() };
+        let picture = image::RgbaImage::from_fn(40, 30, |x, y| image::Rgba([(x * 6) as u8, (y * 8) as u8, 90, 255]));
+        let png = encode(image::DynamicImage::ImageRgba8(picture.clone()));
+        let pdf = db.insert_pdf(b"%PDF-1.4\nsynthetic page\n%%EOF\n", Some(&png), Some("brave.exe"), None).unwrap();
+        db.remember_pdf_picture(&pdf.hash, &png).unwrap();
+        // A terminal re-copies it as a bitmap: same pixels, no alpha, other bytes.
+        let again = encode(image::DynamicImage::ImageRgb8(image::DynamicImage::ImageRgba8(picture).into_rgb8()));
+        let clip = db.insert_image(&again, Some("WindowsTerminal.exe"), None).unwrap();
+        assert_eq!(clip.id, pdf.id, "the PDF comes back to the top");
+        assert_eq!(clip.source_app.as_deref(), Some("brave.exe"));
+        let images = db.query_clips(&ClipFilter { clip_type: Some("image".into()), search: None, pinned_only: None, trash_only: None, limit: None, offset: None }).unwrap();
+        assert!(images.is_empty(), "no second clip for the same picture");
+        // A different picture is still saved.
+        let other = encode(image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(40, 30, image::Rgba([1, 2, 3, 255]))));
+        assert_eq!(db.insert_image(&other, None, None).unwrap().clip_type, ClipType::Image);
+        db.erase_all().unwrap();
+        let left: i64 = db.conn.lock().query_row("SELECT (SELECT COUNT(*) FROM pdf_pictures) + (SELECT COUNT(*) FROM image_aliases)", [], |row| row.get(0)).unwrap();
+        assert_eq!(left, 0, "Erase all leaves no picture hashes");
         drop(db);
         std::fs::remove_dir_all(dir).unwrap();
     }

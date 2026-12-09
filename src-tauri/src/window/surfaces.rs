@@ -404,6 +404,8 @@ pub fn hide_pad_native(app: &AppHandle) -> Result<(), String> {
         .get_webview_window("capture-pad")
         .ok_or("Capture Pad is unavailable")?;
     let hwnd = pad.hwnd().map_err(|e| e.to_string())?.0 as _;
+    // Gone at once, so a snip never freezes a fading toast.
+    let _ = super::motion::disable_transitions(&pad);
     unsafe {
         ShowWindow(hwnd, SW_HIDE);
         if IsWindowVisible(hwnd) != 0 {

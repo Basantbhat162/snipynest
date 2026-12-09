@@ -94,7 +94,15 @@ const SEARCH_INDEX: &str = "
 pub const MIGRATIONS: &[Migration] = &[
     Migration { version: 1, name: "baseline", sql: BASELINE },
     Migration { version: 2, name: "trigram search index", sql: SEARCH_INDEX },
+    Migration { version: 3, name: "pictures of saved PDFs", sql: PDF_PICTURES },
 ];
+
+/// The picture that came with a Companion PDF capture, by the hash its normalized PNG would
+/// have. When an app copies that picture again (a terminal pasting it re-copies it), the PDF
+/// is brought to the top instead of the picture being saved as a second clip.
+const PDF_PICTURES: &str = "
+    CREATE TABLE pdf_pictures (image_hash TEXT PRIMARY KEY, pdf_hash TEXT NOT NULL);
+";
 
 pub fn latest(migrations: &[Migration]) -> u32 {
     migrations.last().map_or(0, |step| step.version)

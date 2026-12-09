@@ -308,6 +308,15 @@ pub fn relayout(app: &AppHandle) {
 #[tauri::command]
 pub fn set_library_as_window(app: AppHandle, as_window: bool) -> Result<(), String> {
     AS_WINDOW.store(as_window, Ordering::Relaxed);
+    // Change the frame while the window is hidden. Changed on screen, Windows repainted the
+    // old frame around the new panel ("Back to the panel" showed a white edge and a shifted
+    // panel) and the switch was visibly slow.
+    if let Some(window) = app.get_webview_window(super::library::LABEL) {
+        if window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false) {
+            crate::commands::hide_history_window(&window)?;
+            return super::library::show(&app);
+        }
+    }
     relayout(&app);
     if let Some(window) = app.get_webview_window(super::library::LABEL) {
         let _ = window.set_focus();

@@ -81,6 +81,14 @@ impl BlobStore {
         format!("{:x}", hasher.finalize())
     }
 
+    /// The hash [`save_image`](Self::save_image) gives these image bytes, without saving them.
+    pub fn normalized_hash(bytes: &[u8]) -> std::io::Result<String> {
+        let img = image::DynamicImage::ImageRgba8(decode_image(bytes)?.into_rgba8());
+        let mut png = Vec::new();
+        img.write_to(&mut Cursor::new(&mut png), ImageFormat::Png).map_err(std::io::Error::other)?;
+        Ok(Self::compute_hash(&png))
+    }
+
     /// Store image bytes content-addressably as `<hash>.png`
     pub fn save_image(
         &self,

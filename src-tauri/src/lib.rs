@@ -196,13 +196,18 @@ pub fn run() {
                 }
                 continue;
             }
+            let mut pdf_picture = None;
             let inserted = if let Some(pdf) = item.pdf {
-                db_for_listener.insert_pdf(
+                let saved = db_for_listener.insert_pdf(
                     &pdf,
                     item.image_png.as_deref(),
                     item.source_app.as_deref(),
                     item.source_title.as_deref(),
-                )
+                );
+                if let (Ok(clip), Some(png)) = (&saved, item.image_png) {
+                    pdf_picture = Some((clip.hash.clone(), png));
+                }
+                saved
             } else if let Some(text) = item.text {
                 let clip_type = crate::clipboard::classify::classify_text(&text);
 
@@ -247,6 +252,11 @@ pub fn run() {
                         let _ = app.emit("capture-error", serde_json::json!({"message": format!("Clipboard capture could not be saved: {}", error)}));
                     }
                 }
+            }
+            // After the toast: encoding a long page's picture takes a moment. The next copy
+            // waits in the queue, so a re-copy of this picture is always checked against it.
+            if let Some((hash, png)) = pdf_picture {
+                let _ = db_for_listener.remember_pdf_picture(&hash, &png);
             }
         }
     });

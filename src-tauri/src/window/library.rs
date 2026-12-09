@@ -222,6 +222,11 @@ pub fn hide(app: &AppHandle) -> Result<(), String> {
 
 /// The Library shortcut and the tray icon: hide it when it is in front, otherwise bring it there.
 pub fn toggle(app: &AppHandle) {
+    // The Library shortcut does nothing during a snip: the Library would cover the snip, and
+    // the snip hides it again when it ends anyway.
+    if crate::region_capture::active(app) {
+        return;
+    }
     let Some(window) = app.get_webview_window(LABEL) else { return };
     let visible = window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false);
     // "In front" is the window you are using, or a kept-open panel beside your work. A panel
@@ -254,6 +259,9 @@ pub fn hide_for_capture(app: &AppHandle) -> Result<(), String> {
     crate::keyboard::end_recording(app, None);
     if window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false) {
         HIDDEN_FOR_CAPTURE.store(true, Ordering::SeqCst);
+        // Without this Windows fades the Library out over about 200 ms, and the frozen screen,
+        // taken two compositions later, still showed it under the snip.
+        let _ = super::motion::set_transitions(&window, false);
         crate::commands::hide_history_window(&window)?;
     }
     Ok(())
@@ -264,6 +272,7 @@ pub fn restore_after_capture(app: &AppHandle) {
     if HIDDEN_FOR_CAPTURE.swap(false, Ordering::SeqCst) {
         if let Some(window) = app.get_webview_window(LABEL) {
             let _ = window.show();
+            let _ = super::motion::set_transitions(&window, true);
         }
     }
 }

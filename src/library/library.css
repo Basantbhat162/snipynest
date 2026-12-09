@@ -265,7 +265,8 @@ html, body, #root { height: 100%; }
 }
 @media (max-width: 640px) {
   .library, .library.nopreview { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  .lnav { flex-direction: row; align-items: center; overflow-x: auto; overflow-y: hidden; padding: 6px 8px; scrollbar-width: none; }
+  /* Sections wrap onto a second row instead of scrolling sideways out of sight. */
+  .lnav { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 2px 2px; overflow: visible; padding: 6px 8px; }
   .lnav .sp { display: none; }
   .lnav .snipbtn { margin: 0 4px 0 0; flex: none; }
   .lnav .snipbtn span { display: none; }
