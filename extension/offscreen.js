@@ -88,15 +88,19 @@ async function process(action, data) {
         if (!output.height) throw new Error('No image was captured.');
         output.getContext('2d').drawImage(canvas,0,0);
       }
-      const blob = !partial && session.direct ? session.direct : await new Promise((resolve, reject) => output.toBlob(value => value ? resolve(value) : reject(new Error('The browser could not encode this PNG. Zoom out and try again.')), 'image/png'));
+      // The PNG and the PDF are encoded at the same time; the browser encodes off this thread.
+      const encoding = !partial && session.direct ? Promise.resolve(session.direct) : new Promise((resolve, reject) => output.toBlob(value => value ? resolve(value) : reject(new Error('The browser could not encode this PNG. Zoom out and try again.')), 'image/png'));
+      const making = metrics.outputFormat === 'pdf' && !partial ? screenshotPdf(output).then(made => ({ made }), error => ({ error })) : null;
+      const blob = await encoding;
       // Some Chromium browsers require focus despite clipboardWrite permission.
       // Preserve the PNG so the popup or focused result tab can finish delivery.
       if (blob.size > 64 * 1024 * 1024) throw new Error('The completed PNG exceeds 64 MB. Capture a smaller area.');
       // A PDF that can't be made (very long pages) never costs the PNG.
       let pdf = null, pdfProblem;
-      if (metrics.outputFormat === 'pdf' && !partial) {
-        try { pdf = await screenshotPdf(output); }
-        catch (error) { pdfProblem = `PNG copied without a PDF: ${error?.message || 'the PDF could not be made'}`; }
+      if (making) {
+        const { made, error } = await making;
+        if (made) pdf = made;
+        else pdfProblem = `PNG copied without a PDF: ${error?.message || 'the PDF could not be made'}`;
       }
       if (blob.size + (pdf?.size || 0) > 64 * 1024 * 1024) throw new Error('The PNG and PDF together exceed 64 MB. Capture a shorter page.');
       const url = URL.createObjectURL(blob);

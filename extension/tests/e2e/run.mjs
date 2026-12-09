@@ -2,7 +2,7 @@
 // Microsoft Edge, opens synthetic fixture pages from a local server, runs real captures through
 // the extension's own message API and checks the resulting PNG row by row.
 //
-// Usage: node extension/tests/e2e/run.mjs [--browser <msedge.exe>] [--scale 1,1.5] [--only name,name]
+// Usage: node extension/tests/e2e/run.mjs [--browser <msedge.exe>] [--scale 1,1.5] [--only name,name] [--format png|pdf]
 //
 // Branded Chrome ignores --load-extension, so Edge is the default. Passing here does not certify
 // Brave, Chrome or Edge with a person at the keyboard: focus and the clipboard
@@ -124,7 +124,7 @@ for (const scale of scales) {
         const started = Date.now();
         const capture = run(`(async () => {
           const tab = (await chrome.tabs.query({})).find(t => (t.url || '').startsWith(${JSON.stringify(origin)}));
-          const reply = await chrome.runtime.sendMessage({action: 'capture-full-page', tab, mode: ${JSON.stringify(item.mode || 'full')}, format: 'png', freeze: true, delay: ${item.delay || 0}});
+          const reply = await chrome.runtime.sendMessage({action: 'capture-full-page', tab, mode: ${JSON.stringify(item.mode || 'full')}, format: ${JSON.stringify(args.format || 'png')}, freeze: true, delay: ${item.delay || 0}});
           if (!reply?.success) return {error: reply?.error || 'no reply'};
           const preview = await chrome.runtime.sendMessage({action: 'result-preview'});
           const bitmap = await createImageBitmap(await (await fetch(preview.url)).blob());
@@ -135,7 +135,7 @@ for (const scale of scales) {
             for (let i = 0; i < d.length; i += 4) { let best = '?', distance = 60 * 60 * 3;
               for (const [letter, [r, gg, b]] of Object.entries(palette)) { const e = (d[i] - r) ** 2 + (d[i + 1] - gg) ** 2 + (d[i + 2] - b) ** 2; if (e < distance) { distance = e; best = letter; } }
               s += best; } return s; };
-          return {width: bitmap.width, height: bitmap.height, notice: reply.notice, mid: column(bitmap.width / 2), quarter: column(bitmap.width / 4)};
+          return {width: bitmap.width, height: bitmap.height, notice: reply.notice, timings: reply.timings, mid: column(bitmap.width / 2), quarter: column(bitmap.width / 4)};
         })()`);
         // Pointer input goes to the page once the extension's selection layer is showing.
         if (item.mode === 'element' || item.mode === 'area') for (let attempt = 0; attempt < 60 && !(await evaluate('Boolean(document.querySelector("[data-snipynest-picker]"))')); attempt++) await new Promise(resolve => setTimeout(resolve, 200));
@@ -152,7 +152,7 @@ for (const scale of scales) {
         const dpr = pageInfo.dpr;
         const heights = (await evaluate('window.__vh || [innerHeight]')).concat(pageInfo.h);
         const isViewport = value => heights.some(height => Math.abs(height - value) <= 2);
-        info = { elapsedMs: Date.now() - started, width: result.width, height: result.height, notice: result.notice, error: result.error };
+        info = { elapsedMs: Date.now() - started, width: result.width, height: result.height, notice: result.notice, error: result.error, timings: result.timings };
         if (item.check === 'route') { if (!/page changed/i.test(result.error || '')) problems.push(`expected a "page changed" error, got ${result.error || 'a capture'}`); }
         else if (result.error) problems.push(result.error);
         else {
@@ -183,7 +183,7 @@ for (const scale of scales) {
         }
       } catch (error) { problems.push(String(error?.message || error)); }
       results.push({ name, pass: problems.length === 0, problems, ...info, mid: undefined, quarter: undefined });
-      console.log(`${problems.length ? 'FAIL' : 'ok  '} ${name}  ${info.width || ''}×${info.height || ''} ${info.elapsedMs ? `${info.elapsedMs} ms` : ''}${problems.length ? `\n     ${problems.join('\n     ')}` : ''}`);
+      console.log(`${problems.length ? 'FAIL' : 'ok  '} ${name}  ${info.width || ''}×${info.height || ''} ${info.elapsedMs ? `${info.elapsedMs} ms` : ''}${info.timings ? ` ${JSON.stringify(info.timings)}` : ''}${problems.length ? `\n     ${problems.join('\n     ')}` : ''}`);
     }
   } finally { await session.close(); }
 }

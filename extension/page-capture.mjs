@@ -230,9 +230,11 @@ export async function preparePage(token, mode, settleMs, options = {}) {
     };
     const passThrough = async (getTop, setTop, viewHeight, total) => {
       if (total <= viewHeight * 1.2) return;
-      const until = Date.now() + 5000;
-      for (let top = viewHeight; top < total && Date.now() < until; top += viewHeight) { setTop(top); await sleep(70); }
-      setTop(0); await sleep(80);
+      // A painted frame at each stop is enough for lazy loaders to see it.
+      const frame = () => new Promise(resolve => { const timer = setTimeout(resolve, 60); requestAnimationFrame(() => { clearTimeout(timer); resolve(); }); });
+      const until = Date.now() + 3000;
+      for (let top = viewHeight; top < total && Date.now() < until; top += viewHeight) { setTop(top); await frame(); await frame(); }
+      setTop(0); await frame(); await frame();
     };
 
     if (mode === 'full' || mode === 'feed') {
@@ -243,7 +245,7 @@ export async function preparePage(token, mode, settleMs, options = {}) {
       } else {
         await passThrough(() => window.scrollY, top => window.scrollTo({ left: 0, top, behavior: 'instant' }), window.innerHeight, Math.min(rootHeight(), window.innerHeight * (mode === 'feed' ? 5 : 120)));
       }
-      await waitForContent(2500);
+      await waitForContent(1500);
     } else if (mode === 'element') {
       loadImages();
       await waitForContent(1500);
@@ -314,10 +316,12 @@ export async function scrollPage(token, targetY, hide) {
   try {
     const state = window.__omnicopyCapture;
     if (state?.token !== token) throw new Error('The page navigated during capture. Try again on the loaded page.');
+    // One painted frame, or 50 ms when the browser holds frames back.
+    const frame = () => new Promise(resolve => { const timer = setTimeout(resolve, 50); requestAnimationFrame(() => { clearTimeout(timer); resolve(); }); });
     const settle = async () => {
       let previous = NaN, stable = 0;
-      for (let sample = 0; sample < 12; sample++) {
-        await new Promise(resolve => setTimeout(resolve, 40));
+      for (let sample = 0; sample < 24; sample++) {
+        await frame();
         const actual = state.region ? state.region.scrollTop : window.scrollY;
         stable = Math.abs(actual - previous) < 0.1 ? stable + 1 : 0;
         previous = actual;
@@ -406,6 +410,8 @@ export async function scrollPage(token, targetY, hide) {
       state.hidden.set(node, { value: node.style.getPropertyValue('visibility'), priority: node.style.getPropertyPriority('visibility') });
       node.style.setProperty('visibility', 'hidden', 'important');
     }
+    // Two painted frames, so the browser's picture shows the hidden headers and the new position.
+    await frame(); await frame();
     if (state.region) return { y: state.region.scrollTop, viewportWidth: captureBounds.width, viewportHeight: captureBounds.height };
     if (state.clip) return { y: window.scrollY - state.clip.top, viewportWidth: captureBounds.width, viewportHeight: captureBounds.height };
     if (state.fixedView) return { y: 0, viewportWidth: captureBounds.width, viewportHeight: captureBounds.height };

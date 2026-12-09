@@ -1,3 +1,27 @@
+# Verification: 2.1.0 second round, December 9, 2026
+
+From the owner's report after installing 2.1.0: a duplicate picture after pasting into a terminal, the panel visible in a snip started from it, a white edge after Back from Settings, sections that needed Shift+wheel in a narrow window, and slow Companion captures.
+
+**Cause found for the duplicate:** a clipboard probe on Windows 11 (a synthetic 8×2 picture put on the clipboard as a .NET bitmap) showed `CF_DIBV5` with a 124-byte header, BI_BITFIELDS, and the three colour masks again after the header. `dib.rs` skipped trailing masks only after a 40-byte header, so the picture was read 3 pixels to the right and saved as a new clip.
+
+**Ran, all passing:**
+- `pnpm check`; `pnpm test` (245 tests); `pnpm build`.
+- `cargo test --locked --manifest-path src-tauri/Cargo.toml` (157 passed, 8 ignored measurements).
+- `node extension/tests/e2e/run.mjs` in headless Microsoft Edge: 16 of 16 at 1x and 1.5x.
+- Headless Edge with the real Library UI and synthetic data at 620, 520 and 420 px: no section off the edge, sections on 2 rows (counted as 3 distinct row tops including the Snip button row), no sideways scroll, Settings tabs wrapped. Screenshot viewed.
+
+**New regression tests** (each fails without its fix):
+- A V5 bitmap with its masks repeated after the header decodes unshifted (built from the probed layout); without the repeat nothing is skipped.
+- A Companion PDF's picture copied again as a bitmap by another app brings the PDF back and adds no picture clip; a different picture is still saved.
+
+**Measured (headless Edge, 2x, PDF, 2 runs each, before → after):** time outside the browser's capture calls (pre-pass, scrolling, waits) fell from about 2.0–2.5 s to 0.2–0.5 s per capture (long page 8016 px: 2.46 s → 0.2–0.3 s). Whole captures: long 7.5/8.6 s → 7.7/6.7 s; app shell 6.2/8.8 s → 5.6/5.6 s; smooth scroll 8.0/5.2 s → 5.2/5.2 s. In headless Edge each browser capture call took 0.15–1.6 s and dominates; encoding the PNG and the PDF together did not measurably shorten these short pages (0.4–1.1 s). Real browsers were not measured.
+
+**Not checked (needs the owner):**
+- Pasting a picture into Windows Terminal, and a Companion PDF capture pasted there: one clip each.
+- Snip from the panel: neither the panel nor the toast in the frozen screen; Home during a snip does nothing.
+- Back from Settings to the panel: no white edge or shift.
+- Capture speed in Brave on real pages.
+
 # Verification: 2.1.0 fixes on `fix/2.1.0`, December 9, 2026
 
 From the owner's report on 2.0.0 (a busy PC with three displays). Plan and decisions: ADRs 0032–0034.

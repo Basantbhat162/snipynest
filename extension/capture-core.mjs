@@ -56,7 +56,10 @@ export function createCaptureController(adapter) {
         if (!tab?.id) throw new Error('Open a webpage before capturing.');
         // Cleanup is also attempted when preparation fails after changing the page.
         prepared = true;
-        const metrics = await adapter.prepare(tab);
+        // Where the time goes, for Diagnostics and the speed check: milliseconds per step.
+        const timings = { prepare: 0, scroll: 0, settle: 0, check: 0, capture: 0, append: 0, finish: 0 };
+        const timed = async (key, run) => { const begun = adapter.now(); try { return await run(); } finally { timings[key] += adapter.now() - begun; } };
+        const metrics = await timed('prepare', () => adapter.prepare(tab));
         await adapter.assertActive(tab);
         validateMetrics(metrics);
         const totalHeight = Math.max(metrics.totalHeight, metrics.viewportHeight);
@@ -69,7 +72,7 @@ export function createCaptureController(adapter) {
           if(adapter.now()-startedAt>deadline) throw new Error("Capture timed out. Choose Visible area or a shorter section.");
           if (frameCount >= CAPTURE_LIMITS.maxFrames) throw new Error('The page did not finish scrolling. Try a smaller page.');
           const readPosition = async () => {
-            const reply = await adapter.scroll(tab, covered, frameCount > 0);
+            const reply = await timed('scroll', () => adapter.scroll(tab, covered, frameCount > 0));
             if (!reply || typeof reply !== 'object') throw new Error('The page did not respond while scrolling. Reload it and try again, or use Visible area.');
             return reply;
           };
@@ -93,16 +96,22 @@ export function createCaptureController(adapter) {
             }
             throw new Error('The page stopped scrolling before its reported end. Try Visible area, Loaded feed, or Choose scrolling panel.');
           }
-          await adapter.sleep(Math.max(160, Math.min(1600, metrics.settleMs || 160)));
-          const waitMs = CAPTURE_LIMITS.intervalMs - (adapter.now() - lastCaptureAt);
-          if (waitMs > 0) await adapter.sleep(waitMs);
+          await timed('settle', async () => {
+            // The page has already waited for the scroll to stop, images in view and two painted
+            // frames; this is only the extra wait asked for with "slow page".
+            if (metrics.settleMs > 0) await adapter.sleep(Math.min(1600, metrics.settleMs));
+            const waitMs = CAPTURE_LIMITS.intervalMs - (adapter.now() - lastCaptureAt);
+            if (waitMs > 0) await adapter.sleep(waitMs);
+          });
           checkCancelled();
-          await adapter.assertActive(tab);
+          await timed('check', () => adapter.assertActive(tab));
           lastCaptureAt = adapter.now();
-          const dataUrl = await adapter.capture(tab, position.y);
-          await adapter.assertActive(tab);
+          const before = adapter.now();
+          const dataUrl = await timed('capture', () => adapter.capture(tab, position.y));
+          (timings.calls ||= []).push(adapter.now() - before);
+          await timed('check', () => adapter.assertActive(tab));
           checkCancelled();
-          await adapter.append(metrics, { y: position.y, dataUrl });
+          await timed('append', () => adapter.append(metrics, { y: position.y, dataUrl }));
           covered = Math.min(totalHeight, position.y + metrics.viewportHeight);
           frameCount += 1;
           update({ phase: 'capturing', progress: covered / totalHeight, message: `Capturing page · ${Math.round(covered / totalHeight * 100)}%` });
@@ -110,9 +119,10 @@ export function createCaptureController(adapter) {
         checkCancelled();
         update({ phase: 'copying', progress: 1, message: 'Writing PNG to clipboard…' });
         if (!result) {
-          const image = await adapter.finish();
+          const image = await timed('finish', () => adapter.finish());
           result = { success: true, ...image, capturesCount: frameCount, scope:metrics.scope || 'Page', ...(metrics.notice ? { notice: metrics.notice } : {}) };
         }
+        result.timings = timings;
       } catch (error) {
         result = { success: false, error: error instanceof Error ? error.message : String(error) };
       } finally {

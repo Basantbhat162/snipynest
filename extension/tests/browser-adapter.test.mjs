@@ -39,6 +39,8 @@ globalThis.document = {
   querySelectorAll: () => [fixed, stickyInFlow],
 };
 globalThis.getComputedStyle = node => ({ position: node.position, top: node.top, bottom: 'auto' });
+// Pages paint about every 16 ms.
+globalThis.requestAnimationFrame = callback => setTimeout(callback, 16);
 globalThis.chrome = {
   runtime: {
     id: 'companion', getURL: path => `chrome-extension://companion/${path}`,

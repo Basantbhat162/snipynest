@@ -17,6 +17,12 @@ Fixes from the owner's report on 2.0.0 (a busy PC with three displays).
   - Each copy carries a marker so the desktop always shows its toast for browser captures.
   - **More ways to capture → Shortcuts** lists the browser keys and opens the browser's shortcut page.
   - A page dialog no longer blocks every later capture; Cancel always works; a PDF that can't be made keeps the PNG; errors are in plain words.
+- **Second round, after installing 2.1.0:**
+  - **No duplicate after pasting into a terminal.** Pictures that .NET apps (Windows Terminal, PowerShell) put back on the clipboard were read three pixels to the right, because Windows repeats the colour masks after the header of the format it makes for them; the shifted picture was saved as a new clip. Those masks are now skipped. A Companion PDF capture's picture copied again by another app brings the PDF to the top instead of adding a picture clip (database step 3).
+  - **Snip from the panel:** the Library and the toast disappear at once instead of fading, so the frozen screen no longer shows them. The Library shortcut does nothing while a snip is on screen.
+  - **Back to the panel** from Settings no longer shows a white edge and a shifted panel: the window changes between panel and window while hidden.
+  - **Narrow Library:** the sections wrap onto a second row instead of scrolling sideways out of sight (it needed Shift+wheel).
+  - **Companion is quicker:** the pass that loads lazy content waits one painted frame per screen instead of 70 ms and at most 3 s; each frame waits for the scroll to stop and two painted frames instead of a fixed 250 ms; the PNG and the PDF are encoded at the same time. The browser still allows two screen captures a second, so a page of n screens takes at least n ÷ 2 seconds.
 
 ## 2.0.0 — 2026-12-08
 

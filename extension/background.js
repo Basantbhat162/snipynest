@@ -8,7 +8,7 @@ let requestTab;
 let captureMode = "full";
 let outputFormat = 'png';
 let keepResult = false;
-let settleMs = 250;
+let settleMs = 0;
 let freezeAnimations = true;
 let countdown = null;
 let starting = false;
@@ -207,7 +207,7 @@ async function beginCapture(tab, mode = 'full', slow = false, format = 'png', sa
   if (starting || controller.getStatus().busy) return Promise.resolve({ success: false, error: 'A capture is already running.' });
   starting = true;
   pendingCopy = null;
-  requestTab = tab; captureMode = MODES.includes(mode) ? mode : 'full'; outputFormat = format; settleMs = slow ? 1400 : mode === 'visible' ? 0 : 250; deliveryCopied=false;
+  requestTab = tab; captureMode = MODES.includes(mode) ? mode : 'full'; outputFormat = format; settleMs = slow ? 1400 : 0; deliveryCopied=false;
   freezeAnimations = options.freeze !== false;
   if (saveSettings) try { await chrome.storage?.local?.set({captureSettings:{mode:captureMode,slow,format,freeze:freezeAnimations}}); } catch {}
   let result;
