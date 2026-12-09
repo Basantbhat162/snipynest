@@ -40,6 +40,14 @@ _Avoid_: Brand colour, theme colour
 The named colour, shape, spacing, elevation and motion values in `src/styles/tokens.css` that every surface uses.
 _Avoid_: Variables, theme constants
 
+**Recording**:
+A video of a screen area made by SnipyNest: H.264 and AAC in an MP4 named `SnipyNest <date> <time>.mp4`, saved in `Videos\SnipyNest` by default (ADR 0035).
+_Avoid_: Screencast, capture video
+
+**Working file**:
+The fragmented MP4 (`.recording-<id>.mp4`) a Recording is written to until Stop, when its streams are copied into the final MP4. One left by a crash is turned into an MP4 at the next start.
+_Avoid_: Temp file, partial
+
 **Blob Store**:
 The content-addressable local filesystem storage holding binary image payloads indexed by their SHA-256 hash.
 _Avoid_: Cache, media directory, assets folder, file store

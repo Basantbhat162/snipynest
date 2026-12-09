@@ -2478,6 +2478,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-opener",
  "uuid",
+ "windows",
  "windows-sys 0.59.0",
 ]
 

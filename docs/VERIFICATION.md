@@ -1,3 +1,40 @@
+# Verification: recording core (2.2 plan, PR 1), December 10, 2026
+
+The native recorder of ADR 0035 on `feat/recording-core`. No UI uses it yet. Development PC: Windows 11 23H2 (build 22631), AMD Radeon RX 6700 XT, 12 threads, three displays (main display 1920 × 1080 at 60 Hz).
+
+**Ran, all passing:**
+- `cargo test --locked --manifest-path src-tauri/Cargo.toml`: 172 passed, 15 ignored (live tests and measurements).
+- The ignored recording tests, one at a time in one process: 20 of 20, run on the development PC.
+  - Main display 641 × 361 region at 30 fps with a 1 s pause: 640 × 360, 30 fps, length 2999–3033 ms read back by Media Foundation (3 s recorded); no working file left; a poster picture made.
+  - Whole 1080p display at 60 fps with system sound: sound track present, 2005–2026 ms read back for 2 s, 0 frames dropped.
+  - The hardware encoder (AMD) and the software encoder, each fed 1 s of GPU-converted frames: 320 × 240, 30 fps, 1002 ms read back; the encoder in use was reported correctly.
+  - A recording process killed 5 s in (`a_recording_cut_off_by_a_crash_is_recovered`): one working file left, recovered at the next call as a 640 × 360, 30 fps MP4 of 3999 ms; a second call found nothing more.
+  - An empty working file is removed and other files in the folder are untouched; a region smaller than 32 px is refused before anything starts.
+- `pnpm check`; `pnpm test` (245 tests); `pnpm build`; `python scripts/check-public-files.py` (no frontend change).
+
+**Bugs found by the live tests and fixed:**
+- Every frame was refused ("The parameter is incorrect") until the GPU buffer's length was set before writing.
+- The second recording in one process crashed (access violation) after the first one's COM apartment ended. The process now keeps the apartment alive.
+- With its default rate control, the AMD encoder wrote 1080p60 at 19.9 Mbps for a 9.95 Mbps target. Peak-limited variable rate keeps to the target.
+
+**Measured** (`measure_the_recorders_cpu_use`, release build, whole 1080p main display for 10 s each, 4 runs; CPU counted in cycles with `QueryProcessCycleTime`, because sampled process times showed 0–0.2% for threads that wake briefly):
+
+| Setting | Recorder process CPU | Share of all 12 threads | Dropped frames | File size |
+| --- | --- | --- | --- | --- |
+| Not recording | 0.00% of one core | 0% | | |
+| 30 fps, no sound | 4.8–9.4% of one core | 0.40–0.78% | 0 | 5.8–10.4 MB/min |
+| 30 fps, system sound | 5.9–9.9% of one core | 0.49–0.83% | 0 | 8.0–12.0 MB/min |
+| 60 fps, system sound | 8.1–14.1% of one core | 0.68–1.17% | 0 | 15.2–23.6 MB/min |
+
+Start to first frame: 273–331 ms. Stop to finished MP4: 41–93 ms. The screen was mostly still (a terminal); busy screens make larger files.
+
+**Not measured or checked:**
+- Work done for the recorder outside its process: Windows' capture copy in the Desktop Window Manager and the encoder's GPU time.
+- Memory use; 4K displays; a display above 60 Hz; the software encoder at full size.
+- A PC without a hardware encoder; Windows 11 24H2's capture rate limit; whether Windows hides the yellow capture frame for SnipyNest (the screen was not watched).
+- Microphone capture (only system sound was recorded), turning sources off and on while recording, and sound-to-picture offset.
+- A display changing resolution while recording; the disk-space stop.
+
 # Verification: 2.1.0 second round, December 9, 2026
 
 From the owner's report after installing 2.1.0: a duplicate picture after pasting into a terminal, the panel visible in a snip started from it, a white edge after Back from Settings, sections that needed Shift+wheel in a narrow window, and slow Companion captures.
