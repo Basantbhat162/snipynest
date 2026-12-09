@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.1.0 — unreleased
+
+Fixes from the owner's report on 2.0.0 (a busy PC with three displays).
+
+- **Settings are never lost.** Settings load value by value: one value that no longer reads is reset on its own, the stored text is kept once as a backup, and a notice names what was reset. 2.0.0 reset every setting, and the next save wrote the defaults over the person's shortcuts. Single-key mode stays on or off as left. Upgrading with "Uninstall before installing" never offers to delete history.
+- **Settings save themselves.** Every change applies at once with a short "Saved" note; there is no Save button and no draft to lose. Settings has a Back button, no clipped save bar and no sideways scrollbars.
+- **Library:** clicking a checkbox ticks it (it used to copy the clip). Checked rows are clearly filled, the focus ring shows only for the keyboard, and the selection bar fits on one line. Windows no longer slide under the taskbar: window sizes are saved and restored as the same outer size, inside the work area. A grey Windows accent no longer makes buttons look disabled.
+- **Win+V:** "Use SnipyNest for Win+V" now turns off Windows' own Win+V (Explorer restarts once, so the taskbar blinks) and registers Win+V normally, so neither Windows' panel nor the Start menu opens. Turning the setting off or uninstalling gives Win+V back. A second press while the popup opens no longer closes it.
+- **No more "Not responding":** list, pin, trash, restore, delete and pause run off the UI thread; the list reads no thumbnails it doesn't show and has its own read-only database connection; housekeeping waits 8 seconds after start; a new image is no longer decoded again when the next one arrives; panel resizing no longer calls Explorer on every drag step.
+- **Capture toast:** shown for every new picture, also a second picture of the same page and the same picture copied again later; skipped only when the Library is in front. A busy clipboard is read again within 2 seconds. Shortcuts recorded in Settings can't stay half-recorded: recording ends after 20 seconds or when the window hides. The toast's hint names your snip shortcut.
+- **Browser keys removed:** the "Browser keys" setup and the browser actions for single keys are gone; browser captures use the browser's own shortcuts. Old bindings are dropped quietly, and the helper's registrations and files are removed at start and on install.
+- **Companion:**
+  - No "Permission 'debugger' cannot be listed as optional" in Brave: the one-go render is removed (it never ran in a real install) and the extension asks for no optional permissions.
+  - No "SnipyNest — Your capture" window. Popup captures are copied by the popup at once; shortcut captures are copied in the page, now up to 64 MB; otherwise a PNG badge, and the next click on the SnipyNest button copies the capture.
+  - Each copy carries a marker so the desktop always shows its toast for browser captures.
+  - **More ways to capture → Shortcuts** lists the browser keys and opens the browser's shortcut page.
+  - A page dialog no longer blocks every later capture; Cancel always works; a PDF that can't be made keeps the PNG; errors are in plain words.
+
 ## 2.0.0 — 2026-12-08
 
 The first public release since 1.5.1. It also includes every change listed under 1.6.0–1.7.0 below; those versions were never released separately.
