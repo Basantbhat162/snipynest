@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useNativeDrag } from "../lib/useNativeDrag";
 import { ClipThumb } from "./ClipThumb";
-import { ICONS, detail, type IconName } from "../lib/clipText";
+import { ICONS, detail, duration, type IconName } from "../lib/clipText";
 import type { Clip, Preferences } from "../types/clip";
 import "./CaptureToast.css";
 
@@ -13,8 +13,10 @@ const Icon = ({ name }: { name: IconName }) => <i className="ic" aria-hidden="tr
 type Arrival = { copied?: boolean; again?: boolean } | null;
 
 /** The words at the top of the toast, from the capture and how it arrived. */
-export function toastText(clip: Pick<Clip, "clip_type" | "dimensions" | "char_count" | "byte_size"> | null, arrival: Arrival, unread: number, paused: boolean, snipShortcut = "Ctrl+Shift+S") {
+export function toastText(clip: Pick<Clip, "clip_type" | "dimensions" | "char_count" | "byte_size" | "duration_ms"> | null, arrival: Arrival, unread: number, paused: boolean, snipShortcut = "Ctrl+Shift+S") {
   if (!clip) return { icon: "image" as IconName, title: "Your captures appear here", sub: paused ? "Saving is paused" : `Snip with ${snipShortcut}` };
+  // A recording is saved as a file in Videos whether or not clips are being saved.
+  if (clip.clip_type === "video") return { icon: "video" as IconName, title: arrival?.again ? "Latest recording" : "Recording saved", sub: `${detail(clip)} · in Videos` };
   const pdf = clip.clip_type === "file";
   // Shown again later: the clipboard may hold something else by now, so don't claim it.
   if (arrival?.again) return { icon: (pdf ? "doc" : "image") as IconName, title: pdf ? "Latest PDF" : "Latest capture", sub: [detail(clip), paused ? "saving paused" : "in Library"].join(" · ") };
@@ -84,7 +86,8 @@ export function CaptureToast() {
       .catch(report)
       .finally(() => { busyRef.current = false; setBusy(false); });
   };
-  const edit = () => act(() => clip?.clip_type === "file" ? invoke("open_clip_file", { id: clip.id }) : invoke("open_from_pad", clip ? { quickCropId: clip.id } : {}));
+  const edit = () => act(() => clip?.clip_type === "file" || clip?.clip_type === "video" ? invoke("open_clip_file", { id: clip.id }) : invoke("open_from_pad", clip ? { quickCropId: clip.id } : {}));
+  const showFile = () => act(() => clip ? invoke("show_clip_file", { id: clip.id }) : Promise.resolve());
   const saveAs = () => {
     if (!clip || busyRef.current) return;
     busyRef.current = true;
@@ -132,10 +135,11 @@ export function CaptureToast() {
 
   const hidden = !!preferences?.padPrivacy;
   const pdf = clip?.clip_type === "file";
+  const video = clip?.clip_type === "video";
   const text = deleted
     ? { icon: "del" as IconName, title: "Moved to Trash", sub: "Undo brings it back" }
     : toastText(clip, arrival, unread, !!preferences?.capturePaused, preferences?.snipShortcut);
-  const placeholder = <span className="placeholder"><Icon name={pdf ? "doc" : "image"} /><span>{hidden ? "Capture saved" : "No preview"}</span></span>;
+  const placeholder = <span className="placeholder"><Icon name={pdf ? "doc" : video ? "video" : "image"} /><span>{hidden ? "Capture saved" : "No preview"}</span></span>;
   return (
     <main
       className={"toast" + (fresh ? " fresh" : "")}
@@ -155,11 +159,12 @@ export function CaptureToast() {
         {!hidden && <ClipThumb clip={deleted} size="md" alt="" fallback={placeholder} />}
       </div> :
       <button className="thumb" type="button" {...drag} disabled={busy || !clip}
-        aria-label={pdf ? "Open the PDF, or drag it into an app" : "Edit the capture, or drag it into an app"}
-        title={pdf ? "Click to open · drag into any app" : "Click to edit · drag into any app"}
+        aria-label={pdf ? "Open the PDF, or drag it into an app" : video ? "Play the recording, or drag it into an app" : "Edit the capture, or drag it into an app"}
+        title={pdf ? "Click to open · drag into any app" : video ? "Click to play · drag into any app" : "Click to edit · drag into any app"}
         onClick={() => { if (busy || Date.now() <= suppressClickUntil.current) return; edit(); }}>
-        {clip && !hidden ? <ClipThumb clip={clip} size="md" alt={pdf ? "Latest PDF capture" : "Latest capture"} fallback={placeholder} /> : placeholder}
+        {clip && !hidden ? <ClipThumb clip={clip} size="md" alt={pdf ? "Latest PDF capture" : video ? "Latest recording" : "Latest capture"} fallback={placeholder} /> : placeholder}
         {pdf && !hidden && <span className="tag">PDF</span>}
+        {video && <span className="tag dur">{duration(clip.duration_ms ?? 0)}</span>}
         {busy && <span className="tag busy" role="status">Working…</span>}
       </button>}
       <div className="tt">
@@ -174,10 +179,16 @@ export function CaptureToast() {
       {deleted ? <div className="ta">
         <button className="btn primary" type="button" disabled={busy} onClick={undo} autoFocus><Icon name="undo" />Undo</button>
       </div> : <div className="ta">
-        <button className="btn" type="button" disabled={busy || !clip} onClick={edit}><Icon name={pdf ? "open" : "edit"} />{pdf ? "Open" : "Edit"}</button>
-        <button className="btn" type="button" disabled={busy || !clip} onClick={saveAs}><Icon name="save" />Save as…</button>
+        {video ? <>
+          <button className="btn" type="button" disabled={busy} onClick={edit}><Icon name="play" />Play</button>
+          <button className="btn" type="button" disabled={busy} onClick={showFile}><Icon name="folder" />Show in folder</button>
+          <button className="btn sq" type="button" disabled={busy} onClick={saveAs} aria-label="Save a copy as" title="Save a copy as…"><Icon name="save" /></button>
+        </> : <>
+          <button className="btn" type="button" disabled={busy || !clip} onClick={edit}><Icon name={pdf ? "open" : "edit"} />{pdf ? "Open" : "Edit"}</button>
+          <button className="btn" type="button" disabled={busy || !clip} onClick={saveAs}><Icon name="save" />Save as…</button>
+        </>}
         <button className="btn sq danger" type="button" disabled={busy || !clip} onClick={remove}
-          aria-label={pdf ? "Move the PDF to Trash" : "Move the capture to Trash"} title="Move to Trash (Delete)"><Icon name="del" /></button>
+          aria-label={pdf ? "Move the PDF to Trash" : video ? "Move the recording to Trash" : "Move the capture to Trash"} title="Move to Trash (Delete)"><Icon name="del" /></button>
       </div>}
     </main>
   );

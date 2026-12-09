@@ -103,6 +103,7 @@ Settings opens inside the Library, with pages for General, Clipboard, Privacy, C
 | Start Screen snip | Ctrl+Shift+S or your custom key; Windows+Shift+S opens Windows snipping |
 | Open Quick Clipboard | Ctrl+Alt+V by default; configurable in Settings |
 | Copy the monitor under the pointer | Ctrl+Alt+S, then Ctrl+V in your destination; taskbar excluded by default |
+| Record the screen | Record on the snip screen, the tray's **Record screen**, or a shortcut you choose in Settings → Capture |
 | Copy the visible browser area as PNG | Alt+Shift+S; captures the current viewport without scrolling |
 | Copy a full scrolling webpage as PNG | Alt+Shift+L |
 | Capture a full scrolling webpage as PDF and copy its PNG | Alt+Shift+P |
@@ -150,9 +151,19 @@ In Companion, choose **PDF + PNG clipboard image** or press **Alt+Shift+P** for 
 
 Quick monitor capture hides SnipyNest surfaces first. **Settings → Shortcuts → Exclude taskbar** is on by default; turn it off to include the entire monitor. It uses Windows work-area coordinates and trims a revealed auto-hide taskbar. When monitoring is paused it copies only to the clipboard, without adding history or playing capture feedback. Protected content may appear blank.
 
+### Record your screen
+
+Open Screen snip and choose **Record** at the top (or the tray's **Record screen**, or the Record screen shortcut you set in **Settings → Capture → Screen recording**). Drag to choose an area, or choose **Full screen** on the display you want. The bar beside the area shows its size and two switches: **System sound** (what your PC plays) and **Microphone**. Both start off, and SnipyNest remembers how you left them. Press **Start** or Enter.
+
+After a 3, 2, 1 countdown (you can turn it off in Settings), recording starts. A thin red frame marks the area, and the **recording bar** sits beside it with the time, **Pause**, **Stop**, the sound switches and **Discard**, which asks before deleting. Neither the frame nor the bar appears in the video. Press the shortcut again, or choose **Stop recording** in the tray, to stop.
+
+The video is saved as an MP4 in **Videos\SnipyNest**, and the Capture toast shows it with **Play**, **Show in folder** and **Save a copy**. The Library lists recordings under **Videos**, with a player in the preview. Copy puts the video file on the clipboard, ready to paste into a folder, chat or email; dragging it does the same. Moving a recording to Trash keeps the file; deleting it for good moves the file to the Windows Recycle Bin. If SnipyNest or the PC stops during a recording, what was recorded is saved the next time SnipyNest starts, as "Recovered recording".
+
+An area is recorded from one display: one that crosses two displays is cut to the display holding its centre. Pop-up notifications that appear in the area are recorded too, so turn on Do Not Disturb first if that matters. Protected video, such as streaming services, records as black. **Settings → Capture → Screen recording** also sets the frame rate (30 or 60), quality and folder.
+
 ### Use spare keys
 
-In **Settings → Shortcuts → Single-key capture**, choose a key beside each action, or use **Record**. For example, assign Page Up to Screen snip and Page Down to Quick snapshot. Enable single-key mode; changes apply at once. Only assigned keys are reserved while the app runs, including in the tray; modifier combinations keep their normal behavior. Recording temporarily releases assignments and restores them afterward, including when cancelled or Settings closes. It preserves the Enable single-key mode setting. The status below the switch shows whether keys are actually active in Windows. Conflicts are reported instead of silently replacing another app’s reservation.
+In **Settings → Shortcuts → Single-key capture**, choose a key beside each action, or use **Record** to press it. Record screen can have a key too. For example, assign Page Up to Screen snip and Page Down to Quick snapshot. Enable single-key mode; changes apply at once. Only assigned keys are reserved while the app runs, including in the tray; modifier combinations keep their normal behavior. Recording temporarily releases assignments and restores them afterward, including when cancelled or Settings closes. It preserves the Enable single-key mode setting. The status below the switch shows whether keys are actually active in Windows. Conflicts are reported instead of silently replacing another app’s reservation.
 
 Use **Release keys now**, the tray’s **Disable single-key mode**, or Exit to restore those keys. Mappings and the on/off state are remembered across restarts and updates. Navigation keys, F1–F11, Print Screen, Pause, Menu/Application and the physical key beside 1 are supported. Fn is handled by keyboard firmware; F12 is reserved by Windows. Print Screen can conflict with Windows snipping. No vendor keyboard utility or hardware identity is required.
 

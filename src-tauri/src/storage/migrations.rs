@@ -95,7 +95,16 @@ pub const MIGRATIONS: &[Migration] = &[
     Migration { version: 1, name: "baseline", sql: BASELINE },
     Migration { version: 2, name: "trigram search index", sql: SEARCH_INDEX },
     Migration { version: 3, name: "pictures of saved PDFs", sql: PDF_PICTURES },
+    Migration { version: 4, name: "screen recordings", sql: RECORDINGS },
 ];
+
+/// Screen recordings stay where they were saved (`Videos\SnipyNest` by default); a video Clip
+/// names its file and length. Other Clips leave both empty.
+const RECORDINGS: &str = "
+    ALTER TABLE clips ADD COLUMN media_path TEXT;
+    ALTER TABLE clips ADD COLUMN duration_ms INTEGER;
+    CREATE INDEX idx_clips_media_path ON clips(media_path) WHERE media_path IS NOT NULL;
+";
 
 /// The picture that came with a Companion PDF capture, by the hash its normalized PNG would
 /// have. When an app copies that picture again (a terminal pasting it re-copies it), the PDF

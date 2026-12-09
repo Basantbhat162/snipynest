@@ -7,9 +7,13 @@ import type {Rectangle} from "../annotation/geometry";
 import "../App.css";
 import {perfMark} from "../lib/perf";
 
-type Snapshot = {id: string; image: string; screens?: Rectangle[]; sourceDecoded?:()=>void};
+type Sound = {systemAudio: boolean; mic: boolean};
+/** The snip screen's frame. `mode` is what it opened for (the Record shortcut opens Record). */
+type Snapshot = {id: string; image: string; screens?: Rectangle[]; mode?: "snip" | "record"; recording?: boolean; sound?: Sound; sourceDecoded?:()=>void};
 export function RegionCapture() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [recordMode, setRecordMode] = useState(false);
+  const [sound, setSound] = useState<Sound>({systemAudio: false, mic: false});
   const [error, setError] = useState("");
   const generation = useRef(0);
   useEffect(() => {
@@ -32,6 +36,8 @@ export function RegionCapture() {
         imageUrl = URL.createObjectURL(new Blob([pixels], {type: "image/bmp"}));
         const source=imageUrl;
         setSnapshot({...next, image: source, sourceDecoded:()=>{URL.revokeObjectURL(source);if(imageUrl===source)imageUrl=null;}}); setError("");
+        setRecordMode(next.mode === "record" && !next.recording);
+        if (next.sound) setSound(next.sound);
       } catch (error) { if (active && revision===generation.current) setError(String(error)); }
     };
     const started = listen<Omit<Snapshot, "image">>("region-start", event => {perfMark("snip", "event_received");requestedId=event.payload.id;void refresh(event.payload);});
@@ -49,7 +55,19 @@ export function RegionCapture() {
     await invoke("finish_region_capture", {id: snapshot.id, clipId: clip?.id ?? null});
     setSnapshot(current=>current?.id===snapshot.id?null:current);
   };
-  return <AnnotatorModal key={snapshot.id} regionCapture={snapshot} quickCrop clip={clip}
+  const record = {
+    active: recordMode,
+    onMode: setRecordMode,
+    recording: !!snapshot.recording,
+    ...sound,
+    onSound: setSound,
+    onStart: async (area: Rectangle) => {
+      // The snip screen closes and the live screen is recorded (after the countdown).
+      await invoke("start_recording", {id: snapshot.id, selection: area, systemAudio: sound.systemAudio, mic: sound.mic});
+      setSnapshot(current=>current?.id===snapshot.id?null:current);
+    },
+  };
+  return <AnnotatorModal key={snapshot.id} regionCapture={snapshot} quickCrop clip={clip} record={record}
     onClose={() => setSnapshot(current=>current?.id===snapshot.id?null:current)}
     onCopyResult={async dataBase64 => {
       await invoke("copy_region_capture", {id: snapshot.id, dataBase64});

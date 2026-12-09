@@ -316,7 +316,7 @@ pub fn image_arrived(app: &AppHandle, clip: &crate::storage::Clip, monitor: supe
     let state = app.state::<crate::AppState>();
     if !matches!(
         clip.clip_type,
-        crate::storage::ClipType::Image | crate::storage::ClipType::File
+        crate::storage::ClipType::Image | crate::storage::ClipType::File | crate::storage::ClipType::Video
     ) {
         return;
     }

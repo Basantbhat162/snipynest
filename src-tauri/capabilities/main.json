@@ -50,6 +50,7 @@
     "allow-set-library-as-window",
     "allow-set-panel-options",
     "allow-set-window-appearance",
+    "allow-show-clip-file",
     "allow-show-region-capture",
     "allow-single-key-status",
     "allow-start-native-drag",

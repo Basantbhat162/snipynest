@@ -11,23 +11,25 @@ export const NAV: { id: LibraryView; label: string; icon: IconName }[] = [
   { id: "recent", label: "Recent", icon: "history" },
   { id: "pinned", label: "Pinned", icon: "pin" },
   { id: "image", label: "Images", icon: "image" },
+  { id: "video", label: "Videos", icon: "video" },
   { id: "text", label: "Text", icon: "font" },
   { id: "link", label: "Links", icon: "link" },
   { id: "file", label: "Files", icon: "doc" },
 ];
 
 export const TITLES: Record<Section, string> = {
-  recent: "Recent", pinned: "Pinned", image: "Images", text: "Text", link: "Links", file: "Files", trash: "Trash", settings: "Settings",
+  recent: "Recent", pinned: "Pinned", image: "Images", video: "Videos", text: "Text", link: "Links", file: "Files", trash: "Trash", settings: "Settings",
 };
 
 /** How many clips each section holds, for the navigation. Text counts text and code. */
 export function navCounts(stats: StorageStats | null): Record<LibraryView, number | null> {
-  if (!stats) return { recent: null, pinned: null, image: null, text: null, link: null, file: null, trash: null };
+  if (!stats) return { recent: null, pinned: null, image: null, video: null, text: null, link: null, file: null, trash: null };
   const links = stats.link_clips ?? 0;
   return {
     recent: stats.total_clips,
     pinned: stats.pinned_clips,
     image: stats.image_clips,
+    video: stats.video_clips ?? 0,
     text: Math.max(0, stats.text_clips - links),
     link: links,
     file: stats.file_clips,

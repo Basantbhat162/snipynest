@@ -5,10 +5,21 @@ use tauri::{Emitter, Manager};
 use std::sync::Arc;
 use crate::{screen_capture::{CaptureGuard, CaptureFrame, capture_frame, desktop_rect, desktop_monitors, ScreenRect}, AppState};
 
+/// What the snip screen is for: a picture, or choosing the area of a recording.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    Snip,
+    Record,
+}
+
 struct Session {
     id: String,
     frame: Arc<CaptureFrame>,
     screens: Vec<ScreenRect>,
+    /// The desktop position of the frame's top-left pixel.
+    origin: (i32, i32),
+    mode: Mode,
     active: Arc<std::sync::atomic::AtomicBool>,
     copying: Arc<std::sync::atomic::AtomicBool>,
     _guard: CaptureGuard,
@@ -16,7 +27,16 @@ struct Session {
 #[derive(Default)]
 pub struct RegionState(Mutex<Option<Session>>, std::sync::atomic::AtomicUsize);
 #[derive(serde::Serialize)]
-pub struct Snapshot { id: String, screens: Vec<ScreenRect> }
+#[serde(rename_all = "camelCase")]
+pub struct Snapshot { id: String, screens: Vec<ScreenRect>, mode: Mode, recording: bool, sound: Sound }
+/// The Record bar's sound switches as they were last left.
+#[derive(Clone, Copy, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Sound { system_audio: bool, mic: bool }
+fn last_sound(app: &tauri::AppHandle) -> Sound {
+    let preferences = app.state::<crate::AppState>().inner().preferences.read();
+    Sound { system_audio: preferences.record_system_audio, mic: preferences.record_mic }
+}
 
 /// True while a snip is on screen (from the frozen screen until it is copied or cancelled).
 pub fn active(app: &tauri::AppHandle) -> bool {
@@ -35,6 +55,14 @@ pub fn cancel(app: &tauri::AppHandle) {
 }
 
 pub async fn start(app: tauri::AppHandle) -> Result<(), String> {
+    start_mode(app, Mode::Snip).await
+}
+
+/// Opens the snip screen, for a picture or to choose what to record.
+pub async fn start_mode(app: tauri::AppHandle, mode: Mode) -> Result<(), String> {
+    if mode == Mode::Record && crate::recording::session::busy(&app) {
+        return Err("A recording is already running. Stop it with the recording bar first.".into());
+    }
     let guard = CaptureGuard::begin()?;
     // A snip that fails before its session starts gives the Library back; after that,
     // cancel() does, however the session ends.
@@ -95,7 +123,7 @@ pub async fn start(app: tauri::AppHandle) -> Result<(), String> {
     let id = uuid::Uuid::new_v4().to_string();
     restore.disarm();
     let frame = Arc::new(frame);
-    *app.state::<RegionState>().0.lock() = Some(Session { id: id.clone(), frame: frame.clone(), screens: screens.clone(), active:Arc::new(std::sync::atomic::AtomicBool::new(true)), copying:Arc::new(std::sync::atomic::AtomicBool::new(false)), _guard: guard });
+    *app.state::<RegionState>().0.lock() = Some(Session { id: id.clone(), frame: frame.clone(), screens: screens.clone(), origin: (rect.x, rect.y), mode, active:Arc::new(std::sync::atomic::AtomicBool::new(true)), copying:Arc::new(std::sync::atomic::AtomicBool::new(false)), _guard: guard });
     // Freeze the screen now; the overlay replaces the freeze when it has drawn the frame.
     // A freeze that cannot show only costs the head start, never the snip.
     let (sent, shown) = std::sync::mpsc::channel();
@@ -107,7 +135,8 @@ pub async fn start(app: tauri::AppHandle) -> Result<(), String> {
     });
     let frozen = tauri::async_runtime::spawn_blocking(move || shown.recv_timeout(std::time::Duration::from_secs(2)).unwrap_or(false)).await.unwrap_or(false);
     crate::perf::mark_with("snip", "frozen", || format!("shown={frozen}"));
-    if let Err(error) = app.emit_to("capture-overlay", "region-start", &Snapshot { id: id.clone(), screens }) { cancel(&app); return Err(error.to_string()); }
+    let recording = crate::recording::session::busy(&app);
+    if let Err(error) = app.emit_to("capture-overlay", "region-start", &Snapshot { id: id.clone(), screens, mode, recording, sound: last_sound(&app) }) { cancel(&app); return Err(error.to_string()); }
     crate::perf::mark("snip", "event_sent");
     // A failed WebView load cannot retain the screenshot/capture reservation forever.
     std::thread::spawn(move || {
@@ -129,7 +158,8 @@ fn require_overlay(window: &tauri::WebviewWindow) -> Result<(), String> {
 #[tauri::command]
 pub fn get_region_capture_snapshot(window: tauri::WebviewWindow, state: tauri::State<'_, RegionState>) -> Result<Option<Snapshot>, String> {
     require_overlay(&window)?;
-    Ok(state.0.lock().as_ref().map(|session| Snapshot { id: session.id.clone(), screens:session.screens.clone() }))
+    let recording = crate::recording::session::busy(window.app_handle());
+    Ok(state.0.lock().as_ref().map(|session| Snapshot { id: session.id.clone(), screens:session.screens.clone(), mode: session.mode, recording, sound: last_sound(window.app_handle()) }))
 }
 
 #[tauri::command]
@@ -170,6 +200,22 @@ pub fn finish_region_capture(app: tauri::AppHandle, window: tauri::WebviewWindow
         }
     }
     Ok(())
+}
+
+/// Record mode's Start: the snip screen closes and the chosen area (frame pixels) is recorded.
+#[tauri::command]
+pub fn start_recording(app: tauri::AppHandle, window: tauri::WebviewWindow, id: String, selection: ScreenRect, system_audio: bool, mic: bool) -> Result<(), String> {
+    require_overlay(&window)?;
+    let origin = app.state::<RegionState>().0.lock().as_ref().filter(|session| session.id == id).map(|session| session.origin).ok_or("This area capture has ended")?;
+    if selection.width < crate::recording::plan::MIN_SIDE as i32 || selection.height < crate::recording::plan::MIN_SIDE as i32 {
+        return Err("Choose an area of at least 32 × 32 pixels to record.".into());
+    }
+    if crate::recording::session::busy(&app) {
+        return Err("A recording is already running.".into());
+    }
+    let region = ScreenRect { x: selection.x + origin.0, y: selection.y + origin.1, width: selection.width, height: selection.height };
+    cancel(&app);
+    crate::recording::session::begin(&app, region, system_audio, mic)
 }
 
 /// What Copy publishes: the selected frame pixels (no decode needed), or the editor's PNG.

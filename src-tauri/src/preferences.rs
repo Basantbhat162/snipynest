@@ -47,6 +47,20 @@ pub struct Preferences {
     pub panel_push_aside: bool,
     /// Panel width in logical pixels, 320 to 600.
     pub panel_width: u16,
+    /// Global shortcut that starts a screen recording (and stops one); empty when unset.
+    /// Unset by default: every common combination is taken by another app somewhere.
+    pub record_shortcut: String,
+    /// Recording frame rate: 30 or 60.
+    pub record_fps: u32,
+    /// Recording quality: "standard" or "high" (a higher bit rate).
+    pub record_quality: String,
+    /// Where recordings are saved; empty means `Videos\SnipyNest`.
+    pub record_folder: String,
+    /// A 3-2-1 countdown before recording starts.
+    pub record_countdown: bool,
+    /// The sound switches as they were last left on the recording bar.
+    pub record_system_audio: bool,
+    pub record_mic: bool,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -81,6 +95,13 @@ impl Default for Preferences {
             panel_keep_open: false,
             panel_push_aside: false,
             panel_width: crate::window::panel::DEFAULT_WIDTH,
+            record_shortcut: String::new(),
+            record_fps: 30,
+            record_quality: "standard".into(),
+            record_folder: String::new(),
+            record_countdown: true,
+            record_system_audio: false,
+            record_mic: false,
         }
     }
 }
@@ -109,6 +130,8 @@ fn setting_name(key: &str) -> String {
         "trashRetentionDays" => "Keep deleted clips",
         "soundVolume" => "Sound volume",
         "libraryLayout" | "panelSide" | "panelWidth" => "Library layout",
+        "recordShortcut" => "Record screen shortcut",
+        "recordFps" | "recordQuality" | "recordFolder" => "Recording",
         other => other,
     }
     .to_string()
@@ -215,6 +238,18 @@ impl Preferences {
             self.panel_width = self.panel_width.clamp(min, max);
             note("Library layout");
         }
+        if ![30, 60].contains(&self.record_fps) {
+            self.record_fps = defaults.record_fps;
+            note("Recording");
+        }
+        if !["standard", "high"].contains(&self.record_quality.as_str()) {
+            self.record_quality = defaults.record_quality.clone();
+            note("Recording");
+        }
+        if valid_record_folder(&self.record_folder).is_err() {
+            self.record_folder.clear();
+            note("Recording");
+        }
         for (name, list) in [
             ("Ignored apps", &mut self.ignored_apps),
             ("Ignored window words", &mut self.ignored_title_words),
@@ -250,6 +285,16 @@ impl Preferences {
                         taken.push(keys);
                     }
                     note(name);
+                }
+            }
+        }
+        // The Record screen shortcut is optional: an unreadable or taken one is unset.
+        if !self.record_shortcut.trim().is_empty() {
+            match parse_shortcut(&self.record_shortcut) {
+                Ok(keys) if !taken.contains(&keys) => taken.push(keys),
+                _ => {
+                    self.record_shortcut.clear();
+                    note("Record screen shortcut");
                 }
             }
         }
@@ -299,12 +344,22 @@ impl Preferences {
         if !["arrival", "always", "off"].contains(&self.pad_mode.as_str()) {
             return Err("Invalid Capture Pad mode".into());
         }
-        let shortcuts = [
+        if ![30, 60].contains(&self.record_fps) {
+            return Err("Recordings run at 30 or 60 frames a second".into());
+        }
+        if !["standard", "high"].contains(&self.record_quality.as_str()) {
+            return Err("Choose Standard or High recording quality".into());
+        }
+        valid_record_folder(&self.record_folder)?;
+        let mut shortcuts = vec![
             ("Screen snip", &self.snip_shortcut),
             ("History", &self.history_shortcut),
             ("Quick monitor capture", &self.quick_capture_shortcut),
             ("Quick Clipboard", &self.quick_clipboard_shortcut),
         ];
+        if !self.record_shortcut.trim().is_empty() {
+            shortcuts.push(("Record screen", &self.record_shortcut));
+        }
         let mut parsed = Vec::with_capacity(shortcuts.len());
         for (label, value) in shortcuts {
             let keys = crate::clipboard::listener::parse_shortcut(value).map_err(|error| format!("{label} shortcut: {error}"))?;
@@ -322,6 +377,37 @@ impl Preferences {
             }
         }
         Ok(())
+    }
+}
+
+/// An empty folder (the default, `Videos\SnipyNest`) or a full path of reasonable length.
+fn valid_record_folder(folder: &str) -> Result<(), String> {
+    if folder.is_empty() {
+        return Ok(());
+    }
+    if folder.chars().count() > 240 || !std::path::Path::new(folder).is_absolute() {
+        return Err("Choose a recordings folder with a full path, such as D:\\Videos".into());
+    }
+    Ok(())
+}
+
+impl Preferences {
+    /// The folder recordings are saved in.
+    pub fn recordings_folder(&self) -> Option<std::path::PathBuf> {
+        if self.record_folder.is_empty() {
+            crate::recording::default_folder()
+        } else {
+            Some(std::path::PathBuf::from(&self.record_folder))
+        }
+    }
+
+    /// Every global shortcut in use, for paste keys to stay clear of.
+    pub fn global_shortcuts(&self) -> Vec<&str> {
+        let mut keys = vec![self.snip_shortcut.as_str(), self.history_shortcut.as_str(), self.quick_capture_shortcut.as_str(), self.quick_clipboard_shortcut.as_str()];
+        if !self.record_shortcut.trim().is_empty() {
+            keys.push(self.record_shortcut.as_str());
+        }
+        keys
     }
 }
 
@@ -421,6 +507,46 @@ mod tests {
             assert!(loaded.repaired.iter().any(|r| r == name), "{name} missing from {:?}", loaded.repaired);
         }
         assert!(p.validate().is_ok());
+    }
+    #[test]
+    fn recording_settings_are_checked_and_repaired() {
+        let mut p = Preferences::default();
+        assert_eq!((p.record_shortcut.as_str(), p.record_fps, p.record_quality.as_str(), p.record_countdown, p.record_system_audio, p.record_mic), ("", 30, "standard", true, false, false));
+        assert!(p.validate().is_ok());
+        assert_eq!(p.global_shortcuts().len(), 4, "an unset Record shortcut is not a shortcut");
+        p.record_fps = 45;
+        assert!(p.validate().is_err());
+        p.record_fps = 60;
+        p.record_quality = "ultra".into();
+        assert!(p.validate().is_err());
+        p.record_quality = "high".into();
+        p.record_folder = r"relative\videos".into();
+        assert!(p.validate().is_err());
+        p.record_folder = r"D:\Videos".into();
+        assert!(p.validate().is_ok());
+        p.record_shortcut = p.snip_shortcut.clone();
+        assert!(p.validate().unwrap_err().contains("Record screen"));
+        p.record_shortcut = "Ctrl+Alt+R".into();
+        assert!(p.validate().is_ok());
+        assert!(p.global_shortcuts().contains(&"Ctrl+Alt+R"), "paste keys stay clear of it");
+        // Stored values that can't be used are reset, one notice for the group.
+        let loaded = Preferences::load_stored(r#"{"recordShortcut":"Ctrl+Shift+S","recordFps":24,"recordQuality":"best","recordFolder":"videos","recordCountdown":false,"recordMic":true}"#);
+        let p = &loaded.preferences;
+        assert_eq!((p.record_shortcut.as_str(), p.record_fps, p.record_quality.as_str(), p.record_folder.as_str()), ("", 30, "standard", ""));
+        assert!(!p.record_countdown && p.record_mic, "the usable ones are kept");
+        assert!(loaded.repaired.iter().any(|name| name == "Record screen shortcut"), "{:?}", loaded.repaired);
+        assert!(loaded.repaired.iter().any(|name| name == "Recording"), "{:?}", loaded.repaired);
+        assert!(p.validate().is_ok());
+    }
+    #[test]
+    fn a_recordings_folder_on_another_drive_is_kept() {
+        let loaded = Preferences::load_stored(r#"{"snipShortcut":"Ctrl+Alt+Shift+F9","historyShortcut":"Ctrl+Alt+Shift+F10","quickCaptureShortcut":"Ctrl+Alt+Shift+F11","quickClipboardShortcut":"Ctrl+Alt+Shift+F12","recordFolder":"F:\\Recordings\\SnipyNest","captureSound":false}"#);
+        assert_eq!(loaded.preferences.record_folder, r"F:\Recordings\SnipyNest", "{:?}", loaded.repaired);
+        assert!(loaded.repaired.is_empty(), "{:?}", loaded.repaired);
+        // A folder name holding a control character (here a tab) is not a usable path.
+        let broken = Preferences::load_stored(r#"{"recordFolder":"F:\tmp"}"#);
+        assert_eq!(broken.preferences.record_folder, "");
+        assert!(broken.repaired.iter().any(|name| name == "Recording"));
     }
     #[test]
     fn single_keys_survive_except_unreadable_or_shared_ones() {

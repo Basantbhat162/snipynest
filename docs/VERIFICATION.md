@@ -1,3 +1,55 @@
+# Verification: recording controls and video clips (2.2 plan, PR 2), December 10, 2026
+
+The Snip | Record switch, the recording bar, the frame around the area, the Record screen shortcut, tray item and single key, and recordings as video Clips (ADR 0036), on `feat/recording-ui`. Development PC as in PR 1 (three displays; the first one is portrait, 1080 × 1920).
+
+**Ran, all passing:**
+- `cargo test --locked --manifest-path src-tauri/Cargo.toml`: 185 passed, 16 ignored. New tests cover:
+  - **Video clips:** a video Clip's insert, dedup by file, filters, stats, search and missing file; a recording's file released only when no Clip names it.
+  - **Playback:** HTTP range parsing and a recording served in parts, only for video Clips.
+  - **Settings:** recording settings checked and repaired; a folder on another drive kept.
+  - **Shortcut:** the Record screen shortcut, where a taken shortcut keeps the previous one and an empty one releases it.
+  - **Placement:** the frame strips outside the area and inside it at a display edge; where the recording bar sits.
+  - **Save a copy:** a recording keeps its file type.
+- The ignored Recycle Bin test on the development PC: a file on a local drive went to the Recycle Bin.
+- `pnpm check`; `pnpm test` (261 tests); `pnpm build`. New tests cover:
+  - **Record mode:** no drawing keys or copying, Enter records one display's part, and a too-small area is refused.
+  - **Snip screen:** the Snip | Record switch and one Full screen per display.
+  - **Record bar:** size and sound switches.
+  - **Recording bar:** names, commands, Discard asking first, and the countdown.
+  - **Area maths:** recording area and bar placement.
+  - **Library and Settings:** Library counts; the optional Record screen shortcut in Settings.
+  - **Permissions:** each window's capability; the CSP allows media only from `snipy.localhost`.
+- **Headless Edge** with the UI harness and synthetic data, CPU slowed 4×: 61 of 61 checks, screenshots viewed.
+  - **Library, Videos section:** at 390, 1366, 1440 and 1920 px, light and dark. Count, named player (a synthetic WebM), Show in folder, no sideways overflow, every control named, length badges in the grid.
+  - **Capture toast:** with a recording at 1× and 1.5×. Labels fit.
+  - **Snip screen in Record mode:** at 1366, 1920 and 1440 px (1.5×). Prompt, Full screen, Record bar size and fit; P opens no tool; Enter starts with the whole display; back to Snip shows the tools.
+  - **Recording bar:** recording, paused, countdown, microphone failed and starting, at 1.5× in light and dark. The timer runs; Discard asks before deleting; reduced motion stops the pulse.
+  - No page errors.
+- **The real app, end to end, twice** (debug build with its own data folder and WebView2 profile, driven through WebView2's debugging port; the snip shortcut pressed as a real key):
+  - snip screen → Record → three prompts (one per display) → Full screen (1080 × 1920) → Start;
+  - the recording bar opened 340 ms after Start; recording began after the 3-2-1 countdown (4.1–4.3 s after Start);
+  - Pause, Resume, then Stop. The Capture toast said "Recording saved · 0:06 · 1.3 MB · in Videos" 22–235 ms after Stop. A video Clip was added (6299 ms and 5666 ms long, 1080x1920) and the Videos count followed.
+  - After Stop the recording bar's window was gone (the same four windows as before).
+  - 3 frames were dropped at the start of the first run.
+  - The test recordings were deleted afterwards.
+
+**Measured (debug build, whole app including WebView2 processes, private memory):** idle 394–423 MB in 10 processes; while recording 784–880 MB in 11 processes (the recording bar's WebView, the GPU device and the encoders); after Stop 431–543 MB (the second run returned to within 8 MB of its start, so nothing grew from one recording to the next). A release build was not measured.
+
+**Bugs found and fixed while testing:**
+- The bar's commands ran on the UI thread, where Stop would close the bar's WebView from inside its own message callback. They now run off the UI thread.
+- A start that failed after being cancelled could close the bar of a newer recording. Only the start that still owns the recording cleans up.
+- The tray item's text was set while holding a lock that the UI thread could also wait for.
+- Quit during a Stop could cut the file short. Quit now waits up to 5 s for it.
+
+**Not checked (needs the owner):**
+- Microphone and system sound in a real recording, and turning them on and off from the bar.
+- The red frame and the bar staying out of the video (the recordings were not watched).
+- Playing a recording in the Library inside the app (the player was checked in Edge with a synthetic WebM only).
+- Copy and drag of a recording into File Explorer or a chat app; Show in folder; Save a copy.
+- Deleting a recording for good through the app, ending in the Recycle Bin.
+- Recovery at start after a crash, through the app (the recorder's recovery was tested in PR 1).
+- Areas on the other two displays and mixed DPI; the Record screen shortcut and the single key pressed for real; the installer.
+
 # Verification: recording core (2.2 plan, PR 1), December 10, 2026
 
 The native recorder of ADR 0035 on `feat/recording-core`. No UI uses it yet. Development PC: Windows 11 23H2 (build 22631), AMD Radeon RX 6700 XT, 12 threads, three displays (main display 1920 × 1080 at 60 Hz).

@@ -4,6 +4,7 @@
 //! Routes (on Windows the WebView addresses them as `http://snipy.localhost/...`):
 //! - `thumb/<clip id>?s=sm|md`: bounded PNG preview of an image or PDF Clip.
 //! - `full/<clip id>`: the stored original PNG of an image Clip, for the editor.
+//! - `video/<clip id>`: a recording, in byte ranges for the Library's player (main window only).
 //!
 //! Requests name a Clip ID, never a path. Only image and PDF Clips resolve, only GET is
 //! served, and only SnipyNest's own windows may ask. Failures return a bare status code.
@@ -21,6 +22,38 @@ const WINDOWS: [&str; 4] = ["main", "capture-pad", "capture-overlay", crate::qui
 pub enum MediaRequest {
     Thumb { id: String, size: ThumbSize },
     Full { id: String },
+    Video { id: String },
+}
+
+/// The most a single video response carries; the player asks for the next part as it plays.
+const VIDEO_CHUNK: u64 = 4 * 1024 * 1024;
+
+/// The bytes to send for a `Range` header on a file of `total` bytes, at most `max` of them:
+/// `Some((first, last))` inclusive, or `None` when the range can't be served (416).
+pub fn byte_range(header: Option<&str>, total: u64, max: u64) -> Option<(u64, u64)> {
+    if total == 0 {
+        return None;
+    }
+    let Some(header) = header else { return Some((0, (max.min(total)) - 1)) };
+    let spec = header.trim().strip_prefix("bytes=")?;
+    // Only the first range of a list is served.
+    let spec = spec.split(',').next()?.trim();
+    let (start, end) = spec.split_once('-')?;
+    let (first, last) = if start.is_empty() {
+        let suffix: u64 = end.parse().ok()?;
+        if suffix == 0 {
+            return None;
+        }
+        (total.saturating_sub(suffix), total - 1)
+    } else {
+        let first: u64 = start.parse().ok()?;
+        let last = if end.is_empty() { total - 1 } else { end.parse::<u64>().ok()?.min(total - 1) };
+        (first, last)
+    };
+    if first >= total || last < first {
+        return None;
+    }
+    Some((first, last.min(first + max - 1)))
 }
 
 /// Decodes the percent-escapes `convertFileSrc` adds (`thumb%2F<id>`).
@@ -66,6 +99,7 @@ pub fn parse(path: &str, query: Option<&str>) -> Option<MediaRequest> {
             },
         }),
         "full" => Some(MediaRequest::Full { id: id.to_string() }),
+        "video" => Some(MediaRequest::Video { id: id.to_string() }),
         _ => None,
     }
 }
@@ -85,7 +119,7 @@ fn stored_thumbnail_png(db: &Database, id: &str) -> Option<Vec<u8>> {
 /// Resolves a request to PNG bytes, or the status to return.
 pub fn load(db: &Database, request: &MediaRequest) -> Result<Vec<u8>, StatusCode> {
     let id = match request {
-        MediaRequest::Thumb { id, .. } | MediaRequest::Full { id } => id,
+        MediaRequest::Thumb { id, .. } | MediaRequest::Full { id } | MediaRequest::Video { id } => id,
     };
     let (clip_type, hash) = db
         .media_source(id)
@@ -100,8 +134,8 @@ pub fn load(db: &Database, request: &MediaRequest) -> Result<Vec<u8>, StatusCode
             .thumbnail_png(&hash, *size)
             // A missing original can still show the preview stored at capture time.
             .or_else(|_| stored_thumbnail_png(db, id).ok_or(StatusCode::NOT_FOUND)),
-        // PDF Clips keep only the preview rendered at capture time.
-        (MediaRequest::Thumb { .. }, ClipType::File) => {
+        // PDF Clips and recordings keep only the preview made at capture time.
+        (MediaRequest::Thumb { .. }, ClipType::File | ClipType::Video) => {
             stored_thumbnail_png(db, id).ok_or(StatusCode::NOT_FOUND)
         }
         _ => Err(StatusCode::NOT_FOUND),
@@ -114,6 +148,35 @@ fn status(code: StatusCode) -> Response<Vec<u8>> {
     response
 }
 
+/// One part of a recording. Read from the file as asked, so a long video never sits in memory.
+fn video(db: &Database, id: &str, range: Option<&str>) -> Response<Vec<u8>> {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(Some(path)) = db.video_file(id) else { return status(StatusCode::NOT_FOUND) };
+    let Ok(mut file) = std::fs::File::open(&path) else { return status(StatusCode::NOT_FOUND) };
+    let total = file.metadata().map(|meta| meta.len()).unwrap_or(0);
+    let Some((first, last)) = byte_range(range, total, VIDEO_CHUNK) else {
+        let mut response = status(StatusCode::RANGE_NOT_SATISFIABLE);
+        if let Ok(value) = format!("bytes */{total}").parse() {
+            response.headers_mut().insert(header::CONTENT_RANGE, value);
+        }
+        return response;
+    };
+    let mut body = vec![0u8; (last - first + 1) as usize];
+    if file.seek(SeekFrom::Start(first)).is_err() || file.read_exact(&mut body).is_err() {
+        return status(StatusCode::INTERNAL_SERVER_ERROR);
+    }
+    let webm = path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("webm"));
+    Response::builder()
+        .status(StatusCode::PARTIAL_CONTENT)
+        .header(header::CONTENT_TYPE, if webm { "video/webm" } else { "video/mp4" })
+        .header(header::ACCEPT_RANGES, "bytes")
+        .header(header::CONTENT_RANGE, format!("bytes {first}-{last}/{total}"))
+        .header("X-Content-Type-Options", "nosniff")
+        .header(header::CACHE_CONTROL, "no-store")
+        .body(body)
+        .unwrap_or_else(|_| status(StatusCode::INTERNAL_SERVER_ERROR))
+}
+
 pub fn respond(db: &Database, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     if request.method() != Method::GET {
         return status(StatusCode::METHOD_NOT_ALLOWED);
@@ -121,6 +184,9 @@ pub fn respond(db: &Database, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     let Some(media) = parse(request.uri().path(), request.uri().query()) else {
         return status(StatusCode::NOT_FOUND);
     };
+    if let MediaRequest::Video { id } = &media {
+        return video(db, id, request.headers().get(header::RANGE).and_then(|value| value.to_str().ok()));
+    }
     let origin = request
         .headers()
         .get(header::ORIGIN)
@@ -152,6 +218,11 @@ pub fn register<R: tauri::Runtime>(
 ) -> tauri::Builder<R> {
     builder.register_asynchronous_uri_scheme_protocol(SCHEME, move |context, request, responder| {
         if !WINDOWS.contains(&context.webview_label()) {
+            responder.respond(status(StatusCode::FORBIDDEN));
+            return;
+        }
+        // Recordings play in the Library only.
+        if context.webview_label() != "main" && parse(request.uri().path(), None).is_some_and(|media| matches!(media, MediaRequest::Video { .. })) {
             responder.respond(status(StatusCode::FORBIDDEN));
             return;
         }
@@ -246,6 +317,54 @@ mod tests {
             assert!(load(&db, &MediaRequest::Thumb { id: image.id.clone(), size }).is_ok());
         }
         assert_eq!(load(&db, &MediaRequest::Full { id: image.id }), Err(StatusCode::NOT_FOUND));
+        drop(db);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn video_ranges_are_read_as_asked_and_capped() {
+        let max = 100;
+        assert_eq!(byte_range(Some("bytes=0-"), 1000, max), Some((0, 99)));
+        assert_eq!(byte_range(Some("bytes=10-19"), 1000, max), Some((10, 19)));
+        assert_eq!(byte_range(Some("bytes=990-2000"), 1000, max), Some((990, 999)));
+        assert_eq!(byte_range(Some("bytes=-30"), 1000, max), Some((970, 999)));
+        assert_eq!(byte_range(Some("bytes=0-4, 10-20"), 1000, max), Some((0, 4)));
+        assert_eq!(byte_range(None, 1000, max), Some((0, 99)));
+        assert_eq!(byte_range(None, 40, max), Some((0, 39)));
+        for refused in ["bytes=1000-", "bytes=20-10", "bytes=-0", "items=0-1", "bytes=a-b", "bytes="] {
+            assert_eq!(byte_range(Some(refused), 1000, max), None, "{refused}");
+        }
+        assert_eq!(byte_range(Some("bytes=0-"), 0, max), None);
+    }
+
+    #[test]
+    fn a_recording_is_served_in_parts_and_only_for_video_clips() {
+        let dir = std::env::temp_dir().join(format!("snipynest-media-{}", uuid::Uuid::new_v4()));
+        let db = Database::new(dir.join("clips.db"), dir.join("blobs")).unwrap();
+        let file = dir.join("SnipyNest 2026-12-10 10-00-00.mp4");
+        let bytes: Vec<u8> = (0..10_000u32).map(|n| n as u8).collect();
+        std::fs::write(&file, &bytes).unwrap();
+        let clip = db.insert_video(&crate::storage::db::NewVideo { path: &file, width: 640, height: 360, duration_ms: 1500, bytes: bytes.len() as u64, poster_png: None, source_app: Some("SnipyNest"), source_title: None }).unwrap();
+        let ask = |id: &str, range: Option<&str>| {
+            let mut request = Request::builder().uri(format!("http://snipy.localhost/video/{id}"));
+            if let Some(range) = range {
+                request = request.header(header::RANGE, range);
+            }
+            respond(&db, &request.body(Vec::new()).unwrap())
+        };
+        let part = ask(&clip.id, Some("bytes=100-199"));
+        assert_eq!(part.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(part.body().as_slice(), &bytes[100..200]);
+        assert_eq!(part.headers()[header::CONTENT_RANGE], "bytes 100-199/10000");
+        assert_eq!(part.headers()[header::CONTENT_TYPE], "video/mp4");
+        assert_eq!(ask(&clip.id, Some("bytes=20000-")).status(), StatusCode::RANGE_NOT_SATISFIABLE);
+        // Text and images never come out as video, and a recording's file is not an image.
+        let text = db.insert_text("secret", ClipType::Text, None, None).unwrap();
+        assert_eq!(ask(&text.id, None).status(), StatusCode::NOT_FOUND);
+        assert_eq!(load(&db, &MediaRequest::Full { id: clip.id.clone() }), Err(StatusCode::NOT_FOUND));
+        // A recording moved away is just missing.
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(ask(&clip.id, None).status(), StatusCode::NOT_FOUND);
         drop(db);
         let _ = std::fs::remove_dir_all(dir);
     }

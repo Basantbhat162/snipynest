@@ -14,6 +14,11 @@ export function clipThumbUrl(clip: Pick<Clip, "id" | "hash">, size: ThumbSize = 
   return mediaUrl("thumb", clip, `s=${size}&`);
 }
 
+/** A recording, played in parts (HTTP ranges) straight from its file. */
+export function clipVideoUrl(clip: Pick<Clip, "id" | "hash">) {
+  return mediaUrl("video", clip);
+}
+
 /** The stored original of an image Clip. Load it with `crossOrigin = "anonymous"` to draw it on a canvas. */
 export function clipImageUrl(clip: Pick<Clip, "id" | "hash">) {
   return mediaUrl("full", clip);

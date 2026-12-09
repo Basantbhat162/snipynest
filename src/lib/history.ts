@@ -5,7 +5,7 @@ export const PAGE_SIZE = 100;
 const MAX_QUERY = 200;
 
 /** The Library's sections that list clips. Settings is not one of them. */
-export type LibraryView = "recent" | "pinned" | "image" | "text" | "link" | "file" | "trash";
+export type LibraryView = "recent" | "pinned" | "image" | "video" | "text" | "link" | "file" | "trash";
 
 export interface HistorySnapshot {
   clips: Clip[];
@@ -19,7 +19,7 @@ export interface HistorySnapshot {
 
 /** The query for one Library view. Text includes code ("words"); Recent is everything. */
 export function filterFor(view: LibraryView, search: string): ClipFilter {
-  const kinds: Partial<Record<LibraryView, string>> = { image: "image", text: "words", link: "link", file: "file" };
+  const kinds: Partial<Record<LibraryView, string>> = { image: "image", video: "video", text: "words", link: "link", file: "file" };
   return {
     search: search.trim() || undefined,
     clip_type: kinds[view],

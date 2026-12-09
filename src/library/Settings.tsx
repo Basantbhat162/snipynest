@@ -9,6 +9,19 @@ import { PasteSettings } from "../components/PasteSettings";
 import { checkShortcuts, shortcutFromKey } from "../lib/shortcuts";
 import { version } from "../../package.json";
 
+/** The global shortcuts, checked together. Index order: Screen snip, Library, Quick monitor
+ * capture, Clipboard, and Record screen (only when it is set: it is optional). */
+export function shortcutEntries(value: Preferences): [string, string][] {
+  const entries: [string, string][] = [
+    ["Screen snip", value.snipShortcut ?? "Ctrl+Shift+S"],
+    ["Library", value.historyShortcut ?? "Ctrl+Shift+V"],
+    ["Quick monitor capture", value.quickCaptureShortcut ?? "Ctrl+Alt+S"],
+    ["Clipboard", value.quickClipboardShortcut ?? "Ctrl+Alt+V"],
+  ];
+  if (value.recordShortcut?.trim()) entries.push(["Record screen", value.recordShortcut]);
+  return entries;
+}
+
 export type Page = "general" | "clipboard" | "privacy" | "capture" | "shortcuts" | "storage" | "about";
 export const PAGES: { id: Page; label: string }[] = [
   { id: "general", label: "General" },
@@ -59,13 +72,7 @@ export function Settings({
   const [error, setError] = useState("");
   const saveRef = useRef<(value: Preferences) => void>(() => {});
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
-  // Index order: Screen snip, Library, Quick monitor capture, Clipboard.
-  const checks = draft ? checkShortcuts([
-    ["Screen snip", draft.snipShortcut ?? "Ctrl+Shift+S"],
-    ["Library", draft.historyShortcut ?? "Ctrl+Shift+V"],
-    ["Quick monitor capture", draft.quickCaptureShortcut ?? "Ctrl+Alt+S"],
-    ["Clipboard", draft.quickClipboardShortcut ?? "Ctrl+Alt+V"],
-  ]) : [];
+  const checks = draft ? checkShortcuts(shortcutEntries(draft)) : [];
   const note = (index: number) => {
     const check = checks[index];
     if (check?.error) return <small className="field-error" id={`shortcut-note-${index}`}>{check.error}</small>;
@@ -81,12 +88,7 @@ export function Settings({
     pending.current = null;
     // While a single key is being recorded, the keys are released; save once it ends.
     if (keyboardBusyRef.current) { schedule(value); return; }
-    const problems = checkShortcuts([
-      ["Screen snip", value.snipShortcut ?? "Ctrl+Shift+S"],
-      ["Library", value.historyShortcut ?? "Ctrl+Shift+V"],
-      ["Quick monitor capture", value.quickCaptureShortcut ?? "Ctrl+Alt+S"],
-      ["Clipboard", value.quickClipboardShortcut ?? "Ctrl+Alt+V"],
-    ]);
+    const problems = checkShortcuts(shortcutEntries(value));
     if (problems.some(check => check.error)) return;
     // A paste-keys row still waiting for its app name is saved once it has one.
     if ((value.pasteOverrides ?? []).some(entry => !entry.app.trim())) return;
@@ -250,6 +252,16 @@ export function Settings({
                   <label className="preference-toggle"><span>Screen snip shortcut{note(0)}</span><input aria-label="Screen snip shortcut" {...noteProps(0)} value={draft.snipShortcut ?? "Ctrl+Shift+S"} onChange={e => edit({ ...draft, snipShortcut: e.target.value })} {...recordKeys(value => edit({ ...draft, snipShortcut: value }))} /></label>
                   <label className="preference-toggle"><span>Quick monitor capture<small>Copies the monitor under your pointer.</small>{note(2)}</span><input aria-label="Quick monitor capture shortcut" {...noteProps(2)} value={draft.quickCaptureShortcut ?? "Ctrl+Alt+S"} onChange={e => edit({ ...draft, quickCaptureShortcut: e.target.value })} {...recordKeys(value => edit({ ...draft, quickCaptureShortcut: value }))} /></label>
                   <label className="preference-toggle"><span>Exclude taskbar<small>Quick monitor captures use the monitor’s usable work area.</small></span><input type="checkbox" role="switch" checked={draft.excludeTaskbar ?? true} onChange={e => edit({ ...draft, excludeTaskbar: e.target.checked })} /></label>
+                </fieldset>
+                <fieldset className="settings-section">
+                  <legend>Screen recording</legend>
+                  <p className="settings-description">Choose Record on the snip screen, or use the shortcut below. Recordings are MP4 videos saved in your folder and listed under Videos in the Library.</p>
+                  <label className="preference-toggle"><span>Record screen shortcut<small>Starts a recording, and stops it. Not set unless you choose one, such as Ctrl+Alt+R.</small>{note(4)}</span><input aria-label="Record screen shortcut" {...noteProps(4)} value={draft.recordShortcut ?? ""} onChange={e => edit({ ...draft, recordShortcut: e.target.value })} {...recordKeys(value => edit({ ...draft, recordShortcut: value }))} placeholder="Not set" /></label>
+                  {draft.recordShortcut ? <button type="button" className="text-button" onClick={() => edit({ ...draft, recordShortcut: "" })}>Clear the Record screen shortcut</button> : null}
+                  <label className="preference-toggle"><span>Frame rate<small>60 makes smoother video and bigger files.</small></span><select value={draft.recordFps ?? 30} onChange={e => edit({ ...draft, recordFps: Number(e.target.value) as 30 | 60 })}><option value={30}>30 frames a second</option><option value={60}>60 frames a second</option></select></label>
+                  <label className="preference-toggle"><span>Quality<small>High keeps fine text sharper and makes files about twice as big.</small></span><select value={draft.recordQuality ?? "standard"} onChange={e => edit({ ...draft, recordQuality: e.target.value as "standard" | "high" })}><option value="standard">Standard</option><option value="high">High</option></select></label>
+                  <label className="preference-toggle"><span>Recordings folder<small>Leave empty for Videos\SnipyNest. Type a full path to use another folder.</small></span><input aria-label="Recordings folder" placeholder="Videos\SnipyNest" spellCheck={false} value={draft.recordFolder ?? ""} onChange={e => edit({ ...draft, recordFolder: e.target.value.trim() })} /></label>
+                  <label className="preference-toggle"><span>Countdown<small>3, 2, 1 before recording starts.</small></span><input type="checkbox" role="switch" checked={draft.recordCountdown ?? true} onChange={e => edit({ ...draft, recordCountdown: e.target.checked })} /></label>
                 </fieldset>
                 <fieldset className="settings-section">
                   <legend>Capture toast</legend>

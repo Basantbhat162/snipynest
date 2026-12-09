@@ -52,7 +52,8 @@ test("grid columns follow the width, with 150 px tiles and an 8 px gap", () => {
 
 test("navigation counts: Text is text and code, Links are counted apart", () => {
   const counts = navCounts({ total_clips: 10, text_clips: 7, link_clips: 2, image_clips: 2, file_clips: 1, pinned_clips: 3, trash_clips: 4, total_bytes: 0 });
-  assert.deepEqual(counts, { recent: 10, pinned: 3, image: 2, text: 5, link: 2, file: 1, trash: 4 });
+  assert.deepEqual(counts, { recent: 10, pinned: 3, image: 2, video: 0, text: 5, link: 2, file: 1, trash: 4 });
+  assert.equal(navCounts({ total_clips: 12, text_clips: 7, link_clips: 2, image_clips: 2, file_clips: 1, video_clips: 2, pinned_clips: 3, trash_clips: 4, total_bytes: 0 }).video, 2, "recordings have their own section");
   assert.equal(navCounts(null).recent, null);
   assert.equal(clipsN(1), "1 clip");
   assert.equal(clipsN(1234), "1,234 clips");

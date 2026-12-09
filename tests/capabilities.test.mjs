@@ -53,7 +53,7 @@ const granted = (window) => new Set(capabilities[window].permissions.filter((p) 
 
 // The shell every window loads: theme, accent and timing marks.
 const shell = invoked([join(root, "src/lib/appearance.ts"), join(root, "src/lib/perf.ts")]);
-const windows = { main: "src/components/MainWorkspace.tsx", clipboard: "src/clipboard/main.tsx", "capture-pad": "src/components/CaptureToast.tsx", "capture-overlay": "src/components/RegionCapture.tsx" };
+const windows = { main: "src/components/MainWorkspace.tsx", clipboard: "src/clipboard/main.tsx", "capture-pad": "src/components/CaptureToast.tsx", "capture-overlay": "src/components/RegionCapture.tsx", "recording-bar": "src/components/RecordingBar.tsx" };
 
 test("the command manifest lists exactly the registered commands", () => {
   assert.deepEqual([...manifest].sort(), [...registered].sort());
@@ -81,6 +81,11 @@ test("the toast and the snip overlay cannot delete permanently, erase data or ch
   }
 });
 
+test("the recording bar only controls the recording", () => {
+  const sensitive = ["get_clips", "erase_all_data", "empty_trash", "delete_clip_permanently", "update_preferences", "capture_screen", "start_recording", "copy_clip_to_clipboard"];
+  assert.deepEqual(sensitive.filter((command) => granted("recording-bar").has(command)), []);
+});
+
 test("the clipboard popup cannot delete permanently, erase data, change settings or capture", () => {
   const sensitive = ["erase_all_data", "empty_trash", "delete_clip_permanently", "update_preferences", "capture_screen", "save_annotated_image"];
   assert.deepEqual(sensitive.filter((command) => granted("clipboard").has(command)), []);
@@ -96,8 +101,13 @@ test("the release CSP allows no localhost development server", () => {
   assert.match(security.devCsp, /localhost:1420/);
 });
 
+test("recordings play only from the app's own media route", () => {
+  const security = JSON.parse(read("src-tauri/tauri.conf.json")).app.security;
+  for (const csp of [security.csp, security.devCsp]) assert.match(csp, /media-src http:\/\/snipy\.localhost;/);
+});
+
 test("the browser-key connection is gone from every window", () => {
-  for (const window of ["main", "capture-pad", "capture-overlay", "clipboard"]) {
+  for (const window of ["main", "capture-pad", "capture-overlay", "clipboard", "recording-bar"]) {
     assert.deepEqual(["install_browser_control", "browser_control_status"].filter((command) => granted(window).has(command)), [], window);
   }
 });

@@ -7,8 +7,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { HistoryController, filterFor, type LibraryView } from "../lib/history";
-import { ICONS, ago, appName, oneLine, detail, highlight, leadIcon, type IconName } from "../lib/clipText";
-import { clipThumbUrl } from "../lib/media";
+import { ICONS, ago, appName, oneLine, detail, duration, size, highlight, leadIcon, type IconName } from "../lib/clipText";
+import { clipThumbUrl, clipVideoUrl } from "../lib/media";
 import { ClipThumb } from "../components/ClipThumb";
 import { AnnotatorModal } from "../components/AnnotatorModal";
 import { Dialog } from "../components/Dialog";
@@ -89,7 +89,7 @@ const Row = memo(function Row({ clip, index, active, checked, query, trash, tool
 }) {
   const dragged = useRef(false);
   const drag = useNativeDrag(() => { if (!trash) { dragged.current = true; actions.drag(clip.id); } });
-  const media = clip.clip_type === "image" || clip.clip_type === "file";
+  const media = clip.clip_type === "image" || clip.clip_type === "file" || clip.clip_type === "video";
   return (
     <div
       role="option"
@@ -134,7 +134,7 @@ const Tile = memo(function Tile({ clip, index, active, checked, actions }: {
 }) {
   const dragged = useRef(false);
   const drag = useNativeDrag(() => { dragged.current = true; actions.drag(clip.id); });
-  const media = clip.clip_type === "image" || clip.clip_type === "file";
+  const media = clip.clip_type === "image" || clip.clip_type === "file" || clip.clip_type === "video";
   return (
     <div
       role="option"
@@ -152,6 +152,7 @@ const Tile = memo(function Tile({ clip, index, active, checked, actions }: {
       <span className="cb" aria-hidden="true" onClick={event => { event.stopPropagation(); actions.check(index, event.shiftKey); }}><Ic name="check" /></span>
       <div className="tim">
         {media ? <ClipThumb clip={clip} size="md" alt="" fallback={<Ic name={leadIcon(clip)} />} /> : <span className="tic"><Ic name={leadIcon(clip)} /></span>}
+        {clip.clip_type === "video" && <span className="dur">{duration(clip.duration_ms ?? 0)}</span>}
       </div>
       <div className="meta"><span className="txt">{oneLine(clip) || "Empty clip"}</span><span>{appName(clip)} · {ago(clip.created_at)}</span></div>
     </div>
@@ -572,7 +573,7 @@ export function Library() {
   };
   const copy = (clip: Clip) => run(async () => {
     if (!(await invoke<boolean>("copy_clip_to_clipboard", { id: clip.id }))) throw new Error("The clipboard is busy. Try Copy again.");
-    say(clip.clip_type === "image" ? "Image copied." : "Copied. Paste it anywhere with Ctrl+V.");
+    say(clip.clip_type === "image" ? "Image copied." : clip.clip_type === "video" ? "Video file copied. Paste it in a folder, chat or email." : "Copied. Paste it anywhere with Ctrl+V.");
   });
   const checkedInOrder = () => clips.filter(clip => checked.has(clip.id));
   const copyChecked = () => run(async () => {
@@ -641,6 +642,7 @@ export function Library() {
     setEditing(clip);
   };
   const openFile = (clip: Clip) => run(async () => { await invoke("open_clip_file", { id: clip.id }); });
+  const showFile = (clip: Clip) => run(async () => { await invoke("show_clip_file", { id: clip.id }); });
   const openLink = (clip: Clip) => run(async () => { await invoke("open_clip_link", { id: clip.id }); });
   const startDrag = (ids: string[]) => {
     if (busy || dragPending.current || !ids.length) return;
@@ -691,7 +693,7 @@ export function Library() {
       const clip = clips[index];
       if (!clip || trash) return;
       if (clip.clip_type === "image") edit(clip);
-      else if (clip.clip_type === "file") void openFile(clip);
+      else if (clip.clip_type === "file" || clip.clip_type === "video") void openFile(clip);
       else void copy(clip);
     },
     drag: (id: string) => startDrag(checked.has(id) ? checkedInOrder().map(clip => clip.id) : [id]),
@@ -719,6 +721,7 @@ export function Library() {
     if (clip.clip_type === "image") items.push({ icon: "edit", label: "Edit", keys: "Ctrl+E", run: () => edit(clip) });
     if (clip.clip_type === "link") items.push({ icon: "open", label: "Open link", run: () => void openLink(clip) });
     if (clip.clip_type === "file") items.push({ icon: "open", label: "Open", run: () => void openFile(clip) });
+    if (clip.clip_type === "video") items.push({ icon: "play", label: "Play", run: () => void openFile(clip) }, { icon: "folder", label: "Show in folder", run: () => void showFile(clip) });
     items.push({ icon: clip.is_pinned ? "unpin" : "pin", label: clip.is_pinned ? "Unpin" : "Pin", keys: "Ctrl+P", run: () => void togglePin(clip) });
     if (panel) items.push({ icon: "library", label: "Show in the Library window", run: () => asWindow() });
     items.push("-", { icon: "del", label: "Move to Trash", keys: "Del", danger: true, run: () => { setPreviewOpen(false); void moveToTrash([clip.id]); } });
@@ -734,6 +737,7 @@ export function Library() {
     copy: (clip: Clip) => void copy(clip),
     edit: (clip: Clip) => edit(clip),
     open: (clip: Clip) => void (clip.clip_type === "link" ? openLink(clip) : openFile(clip)),
+    show: (clip: Clip) => void showFile(clip),
     pin: (clip: Clip) => void togglePin(clip),
     remove: (clip: Clip) => void moveToTrash([clip.id]),
     restore: (clip: Clip) => void restore([clip.id]),
@@ -1068,7 +1072,7 @@ export function Library() {
 }
 
 type PreviewActions = {
-  close: () => void; copy: (clip: Clip) => void; edit: (clip: Clip) => void; open: (clip: Clip) => void;
+  close: () => void; copy: (clip: Clip) => void; edit: (clip: Clip) => void; open: (clip: Clip) => void; show: (clip: Clip) => void;
   pin: (clip: Clip) => void; remove: (clip: Clip) => void; restore: (clip: Clip) => void; purge: (clip: Clip) => void;
 };
 
@@ -1092,16 +1096,27 @@ const Nav = memo(function Nav({ section, counts, busy, snipShortcut, actions }: 
   );
 });
 
+/** A recording, played from its own file. Nothing loads until it is played (poster only). */
+function VideoPreview({ clip }: { clip: Clip }) {
+  const [missing, setMissing] = useState(false);
+  if (missing) return <div className="pv media gone" role="status"><Ic name="warn" /><span>The video file was moved or deleted.</span></div>;
+  return <div className="pv media video">
+    <video controls preload="none" poster={clipThumbUrl(clip, "md")} src={clipVideoUrl(clip)} aria-label="Screen recording" onError={() => setMissing(true)} />
+  </div>;
+}
+
 /** The current clip in full, with its actions. */
 const Preview = memo(function Preview({ clip, trash, busy, narrow, actions }: {
   clip: Clip; trash: boolean; busy: boolean; narrow: boolean; actions: PreviewActions;
 }) {
   const onClose = actions.close, onCopy = () => actions.copy(clip), onEdit = () => actions.edit(clip), onOpen = () => actions.open(clip);
   const onPin = () => actions.pin(clip), onDelete = () => actions.remove(clip), onRestore = () => actions.restore(clip), onPurge = () => actions.purge(clip);
-  const kind = { text: "Text", code: "Code", link: "Link", image: "Image", file: "PDF file" }[clip.clip_type] ?? "Clip";
+  const kind = { text: "Text", code: "Code", link: "Link", image: "Image", file: "PDF file", video: "Screen recording" }[clip.clip_type] ?? "Clip";
   const when = new Date(clip.created_at);
   let body: ReactNode;
-  if (clip.clip_type === "image" || clip.clip_type === "file") {
+  if (clip.clip_type === "video") {
+    body = <VideoPreview key={clip.id} clip={clip} />;
+  } else if (clip.clip_type === "image" || clip.clip_type === "file") {
     body = <div className="pv media"><img alt={clip.clip_type === "image" ? "Preview of the image" : "First page of the PDF"} src={clipThumbUrl(clip, "md")} decoding="async" draggable={false} /></div>;
   } else if (clip.clip_type === "code") {
     body = <pre className="pv code" tabIndex={0} aria-label="Full text">{clip.text_content}</pre>;
@@ -1126,6 +1141,7 @@ const Preview = memo(function Preview({ clip, trash, busy, narrow, actions }: {
             <button className="btn primary" type="button" disabled={busy} onClick={onCopy}><Ic name="copy" />Copy</button>
             {clip.clip_type === "image" && <button className="btn" type="button" disabled={busy} onClick={onEdit} title="Crop and mark up (Ctrl+E)"><Ic name="edit" />Edit</button>}
             {(clip.clip_type === "link" || clip.clip_type === "file") && <button className="btn" type="button" disabled={busy} onClick={onOpen}><Ic name="open" />Open</button>}
+            {clip.clip_type === "video" && <button className="btn" type="button" disabled={busy} onClick={() => actions.show(clip)} title="Show the file in File Explorer"><Ic name="folder" />Show in folder</button>}
             <button className="btn" type="button" disabled={busy} onClick={onPin} aria-pressed={clip.is_pinned}><Ic name={clip.is_pinned ? "unpin" : "pin"} />{clip.is_pinned ? "Unpin" : "Pin"}</button>
             <button className="btn danger" type="button" disabled={busy} onClick={onDelete}><Ic name="del" />Delete</button>
           </>
@@ -1135,7 +1151,8 @@ const Preview = memo(function Preview({ clip, trash, busy, narrow, actions }: {
         <dt>From</dt><dd title={clip.source_title || undefined}>{appName(clip)}</dd>
         {clip.source_title && <><dt>Window</dt><dd title={clip.source_title}>{clip.source_title}</dd></>}
         <dt>Copied</dt><dd>{Number.isNaN(when.getTime()) ? "" : when.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</dd>
-        <dt>Size</dt><dd>{detail(clip)}</dd>
+        {clip.clip_type === "video" ? <><dt>Length</dt><dd>{duration(clip.duration_ms ?? 0)}</dd><dt>Size</dt><dd>{[clip.dimensions?.replace(/\s*[x×]\s*/i, " × "), size(clip.byte_size)].filter(Boolean).join(" · ")}</dd></>
+          : <><dt>Size</dt><dd>{detail(clip)}</dd></>}
         {clip.is_pinned && <><dt>Pinned</dt><dd>Never cleared</dd></>}
       </dl>
     </>

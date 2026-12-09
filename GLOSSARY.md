@@ -48,6 +48,18 @@ _Avoid_: Screencast, capture video
 The fragmented MP4 (`.recording-<id>.mp4`) a Recording is written to until Stop, when its streams are copied into the final MP4. One left by a crash is turned into an MP4 at the next start.
 _Avoid_: Temp file, partial
 
+**Record mode**:
+The snip screen with Record chosen in its Snip | Record switch: the selected area, or a whole display, is what a Recording will hold. Drawing tools, Copy and Save are off (ADR 0036).
+_Avoid_: Video mode, recording overlay
+
+**Recording bar**:
+The small window beside the recorded area while a Recording runs: timer, Pause, Stop, sound switches and Discard. It is never in the video (ADR 0036).
+_Avoid_: Recording toolbar, control strip
+
+**Video Clip**:
+A Clip for a Recording. Its file stays where it was saved; the Library holds its poster, length and path. Deleting it for good moves the file to the Windows Recycle Bin.
+_Avoid_: Movie, video item
+
 **Blob Store**:
 The content-addressable local filesystem storage holding binary image payloads indexed by their SHA-256 hash.
 _Avoid_: Cache, media directory, assets folder, file store

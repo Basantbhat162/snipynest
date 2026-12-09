@@ -1,5 +1,6 @@
 //! "Save as…" for one capture: the Windows Save dialog, then PNG (the stored original),
-//! JPEG or PDF for an image, or the stored PDF for a PDF capture. Originals never change.
+//! JPEG or PDF for an image, the stored PDF for a PDF capture, or a copy of a recording.
+//! Originals never change.
 use crate::storage::ClipType;
 use std::path::{Path, PathBuf};
 use tauri::{Manager, WebviewWindow};
@@ -52,15 +53,39 @@ fn wide(text: &str) -> Vec<u16> { text.encode_utf16().chain(std::iter::once(0)).
 
 /// Shows the Windows Save dialog. Runs on the UI thread. `None` when the person cancels.
 fn ask(owner: isize, suggested: &str, pdf_only: bool) -> Result<Option<(PathBuf, Format)>, String> {
-    use windows_sys::Win32::UI::Controls::Dialogs::*;
-    let filter: Vec<u16> = if pdf_only {
-        "PDF document (*.pdf)\0*.pdf\0\0".encode_utf16().collect()
+    let filter = if pdf_only {
+        "PDF document (*.pdf)\0*.pdf\0\0"
     } else {
-        "PNG image (*.png)\0*.png\0JPEG image (*.jpg)\0*.jpg;*.jpeg\0PDF document (*.pdf)\0*.pdf\0\0".encode_utf16().collect()
+        "PNG image (*.png)\0*.png\0JPEG image (*.jpg)\0*.jpg;*.jpeg\0PDF document (*.pdf)\0*.pdf\0\0"
     };
+    Ok(dialog(owner, suggested, filter, "Save capture as")?.map(|(typed, picked)| resolve(&typed, picked, pdf_only)))
+}
+
+/// The Save dialog for a recording, keeping its file type (`mp4` or `webm`).
+fn ask_video(owner: isize, suggested: &str, extension: &str) -> Result<Option<PathBuf>, String> {
+    let filter = if extension == "webm" { "WebM video (*.webm)\0*.webm\0\0" } else { "MP4 video (*.mp4)\0*.mp4\0\0" };
+    Ok(dialog(owner, suggested, filter, "Save recording as")?.map(|(typed, _)| video_path(&typed, extension)))
+}
+
+/// A recording keeps its own extension, typed or not.
+pub fn video_path(typed: &Path, extension: &str) -> PathBuf {
+    if typed.extension().is_some_and(|typed| typed.eq_ignore_ascii_case(extension)) {
+        return typed.to_path_buf();
+    }
+    let mut name = typed.as_os_str().to_owned();
+    name.push(".");
+    name.push(extension);
+    PathBuf::from(name)
+}
+
+/// The Windows Save dialog with `filter` (pairs of name and pattern, NUL-separated). Returns
+/// the typed path and the picked type's number.
+fn dialog(owner: isize, suggested: &str, filter: &str, title: &str) -> Result<Option<(PathBuf, u32)>, String> {
+    use windows_sys::Win32::UI::Controls::Dialogs::*;
+    let filter: Vec<u16> = filter.encode_utf16().collect();
     let mut file = [0u16; 1024];
     for (slot, unit) in file.iter_mut().zip(suggested.encode_utf16().take(1000)) { *slot = unit; }
-    let title = wide("Save capture as");
+    let title = wide(title);
     let mut dialog: OPENFILENAMEW = unsafe { std::mem::zeroed() };
     dialog.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
     dialog.hwndOwner = owner as _;
@@ -76,7 +101,7 @@ fn ask(owner: isize, suggested: &str, pdf_only: bool) -> Result<Option<(PathBuf,
     }
     let length = file.iter().position(|&unit| unit == 0).unwrap_or(file.len());
     let typed = PathBuf::from(String::from_utf16_lossy(&file[..length]));
-    Ok(Some(resolve(&typed, dialog.nFilterIndex, pdf_only)))
+    Ok(Some((typed, dialog.nFilterIndex)))
 }
 
 #[tauri::command]
@@ -84,8 +109,11 @@ pub async fn save_clip_as(window: WebviewWindow, id: String) -> Result<Option<St
     let app = window.app_handle().clone();
     let db = app.state::<crate::AppState>().db.clone();
     let clip = db.get_clip(&id).map_err(|e| e.to_string())?.filter(|clip| !clip.is_deleted).ok_or("This capture is no longer available")?;
-    let pdf_only = match clip.clip_type { ClipType::File => true, ClipType::Image => false, _ => return Err("Only images and PDF captures can be saved as files".into()) };
     let owner = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+    if clip.clip_type == ClipType::Video {
+        return save_video_as(app, owner, clip).await;
+    }
+    let pdf_only = match clip.clip_type { ClipType::File => true, ClipType::Image => false, _ => return Err("Only images, PDF captures and recordings can be saved as files".into()) };
     let suggested = format!("SnipyNest {}", chrono::Local::now().format("%Y-%m-%d %H.%M.%S"));
     let (send, receive) = std::sync::mpsc::channel();
     app.run_on_main_thread(move || { let _ = send.send(ask(owner, &suggested, pdf_only)); }).map_err(|e| e.to_string())?;
@@ -104,9 +132,34 @@ pub async fn save_clip_as(window: WebviewWindow, id: String) -> Result<Option<St
     }).await.map_err(|e| e.to_string())?
 }
 
+async fn save_video_as(app: tauri::AppHandle, owner: isize, clip: crate::storage::Clip) -> Result<Option<String>, String> {
+    let source = PathBuf::from(clip.file_path.ok_or("The recording's file was moved or deleted")?);
+    let extension = source.extension().and_then(|e| e.to_str()).unwrap_or("mp4").to_ascii_lowercase();
+    let suggested = source.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_else(|| "SnipyNest recording".into());
+    let (send, receive) = std::sync::mpsc::channel();
+    app.run_on_main_thread(move || { let _ = send.send(ask_video(owner, &suggested, &extension)); }).map_err(|e| e.to_string())?;
+    let choice = tauri::async_runtime::spawn_blocking(move || receive.recv()).await.map_err(|e| e.to_string())?.map_err(|_| "The Save dialog closed unexpectedly".to_string())??;
+    let Some(path) = choice else { return Ok(None) };
+    if path == source {
+        return Ok(Some(path.to_string_lossy().into_owned()));
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        std::fs::copy(&source, &path).map_err(|e| format!("Could not write {}: {e}", path.display()))?;
+        Ok(Some(path.to_string_lossy().into_owned()))
+    }).await.map_err(|e| e.to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_recording_keeps_its_own_file_type() {
+        assert_eq!(video_path(Path::new("C:/a/demo"), "mp4"), PathBuf::from("C:/a/demo.mp4"));
+        assert_eq!(video_path(Path::new("C:/a/demo.MP4"), "mp4"), PathBuf::from("C:/a/demo.MP4"));
+        assert_eq!(video_path(Path::new("C:/a/demo.png"), "mp4"), PathBuf::from("C:/a/demo.png.mp4"));
+        assert_eq!(video_path(Path::new("C:/a/tab"), "webm"), PathBuf::from("C:/a/tab.webm"));
+    }
 
     #[test]
     fn typed_extensions_win_and_missing_ones_follow_the_picked_type() {

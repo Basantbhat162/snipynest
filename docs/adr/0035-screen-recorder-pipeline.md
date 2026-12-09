@@ -1,6 +1,6 @@
 # ADR 0035: Screen recorder pipeline
 
-Date: 2026-12-10. Status: the native recorder core is implemented on `feat/recording-core`, with unit tests and live tests on the development PC. It has no UI yet: the Snip | Record switch, the recording bar, video clips in the Library and the editor follow in later changes of the 2.2 plan.
+Date: 2026-12-10. Status: the native recorder core is implemented on `feat/recording-core`, with unit tests and live tests on the development PC. The Snip | Record switch, the recording bar and video clips in the Library followed in ADR 0036; the editor follows later in the 2.2 plan.
 
 ## Context
 

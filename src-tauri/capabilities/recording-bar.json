@@ -1,0 +1,20 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "recording-bar",
+  "description": "The recording bar: shows the running recording and pauses, stops, discards it or turns its sound on and off. It cannot read history, capture, or change settings.",
+  "windows": [
+    "recording-bar"
+  ],
+  "permissions": [
+    "core:default",
+    "allow-discard-recording",
+    "allow-get-recording-status",
+    "allow-pause-recording",
+    "allow-perf-enabled",
+    "allow-perf-mark",
+    "allow-set-recording-sources",
+    "allow-set-window-appearance",
+    "allow-stop-recording",
+    "allow-system-accent-color"
+  ]
+}
