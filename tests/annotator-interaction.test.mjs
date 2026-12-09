@@ -8,6 +8,7 @@ import * as regionLayout from "../src/annotation/region-layout.ts";
 import * as markupStyle from "../src/annotation/markup-style.ts";
 import * as pixelRatio from "../src/lib/pixelRatio.ts";
 import * as hitTest from "../src/annotation/hit-test.ts";
+import * as recordingArea from "../src/recording/area.ts";
 
 // Run the production component, its production child components and its handlers.
 // Canvas drawing and native IPC are adapters; document pixel correctness has its own
@@ -23,7 +24,7 @@ const childSources = Object.fromEntries(["model", "AnnotatorHeader", "QuickBar",
 
 // The full editor opens with a drawing tool; most tests here start from Crop, as a person
 // choosing Crop would. `openCrop: false` keeps the editor as it opened.
-function editorHarness(quickCrop = false, regionCapture, {openCrop = true} = {}) {
+function editorHarness(quickCrop = false, regionCapture, {openCrop = true, record} = {}) {
   const slots = [];
   let cursor = 0, tree, loads = [], listeners = [];
   let copied = 0, closed = 0, saved = 0, exportedCrop;
@@ -73,6 +74,7 @@ function editorHarness(quickCrop = false, regionCapture, {openCrop = true} = {})
     "../annotation/markup-style": markupStyle,
     "../lib/pixelRatio": pixelRatio,
     "../annotation/hit-test": hitTest,
+    "../recording/area": recordingArea,
     "./RegionToolbar": {RegionToolbar: function RegionToolbar() {}},
     "lucide-react": new Proxy({}, {get: (_target, name) => name}),
     "./Annotator.css": {},
@@ -104,7 +106,7 @@ function editorHarness(quickCrop = false, regionCapture, {openCrop = true} = {})
   const render = () => {
     cursor = 0;
     listeners = [];
-    tree = exports.AnnotatorModal({quickCrop, regionCapture, clip: {id: "fixture"}, onClose: () => {closed++;}, onSave: async () => {saved++;}, onCopyResult: async () => {copied++;}});
+    tree = exports.AnnotatorModal({quickCrop, regionCapture, record, clip: {id: "fixture"}, onClose: () => {closed++;}, onSave: async () => {saved++;}, onCopyResult: async () => {copied++;}});
     return tree;
   };
   const nodes = () => {
@@ -406,6 +408,44 @@ test("area capture begins without a selection or clipboard write and Escape canc
   editor.key("Escape"); await new Promise(resolve => setImmediate(resolve));
   assert.equal(editor.closed, 1);
   assert.deepEqual(editor.nativeCalls.at(-1), {name: "cancel_region_capture", args: {id: "area-fixture"}});
+});
+
+test("Record mode only chooses an area: no drawing keys or copying, and Enter records one display's part", async () => {
+  const started = [];
+  const record = {active: true, onMode() {}, recording: false, systemAudio: true, mic: false, onSound() {}, onStart: async area => { started.push(area); }};
+  const screens = [{x: 0, y: 0, width: 60, height: 80}, {x: 60, y: 0, width: 40, height: 80}];
+  const editor = editorHarness(true, {id: "record-fixture", image: "data:fixture", screens}, {record});
+  await editor.load();
+  const controls = () => editor.find(node => node.props?.record)?.props;
+  assert.equal(controls().record.area, null, "nothing to record before an area is chosen");
+  editor.key("Enter");
+  assert.deepEqual(started, [], "Enter with no area records nothing");
+  controls().record.onFullScreen(1); editor.render();
+  assert.deepEqual(controls().record.area, {x: 60, y: 0, width: 40, height: 80});
+  editor.key("p"); editor.render();
+  assert.equal(controls().tool, "crop", "drawing tools stay off in Record mode");
+  editor.key("c", undefined, false, true);
+  assert.equal(editor.copied, 0, "Record mode never copies a picture");
+  editor.key("Enter"); await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(started, [{x: 60, y: 0, width: 40, height: 80}]);
+  editor.render();
+  assert.equal(controls().record.starting, true, "Record shows it is starting and cannot be pressed twice");
+  editor.key("Enter"); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(started.length, 1);
+});
+
+test("Record mode refuses an area too small to record", async () => {
+  const started = [];
+  const record = {active: true, onMode() {}, recording: false, systemAudio: false, mic: false, onSound() {}, onStart: async area => { started.push(area); }};
+  const editor = editorHarness(true, {id: "record-small", image: "data:fixture", screens: [{x: 0, y: 0, width: 30, height: 80}, {x: 30, y: 0, width: 70, height: 80}]}, {record});
+  await editor.load();
+  const controls = () => editor.find(node => node.props?.record).props.record;
+  controls().onFullScreen(0); editor.render();
+  assert.equal(controls().area, null, "a 30 pixel wide display part is under the 32 pixel minimum");
+  editor.key("Enter"); await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(started, []);
+  controls().onFullScreen(5); editor.render();
+  assert.equal(controls().area, null, "an unknown display changes nothing");
 });
 
 test("area capture does not render the full editor panel or footer", async () => {

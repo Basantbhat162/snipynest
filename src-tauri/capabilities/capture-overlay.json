@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "capture-overlay",
-  "description": "The Screen snip overlay: reads its frame, marks it up, copies or saves the selection. It cannot read history or change settings.",
+  "description": "The Screen snip overlay: reads its frame, marks it up, copies or saves the selection, or starts recording the chosen area. It cannot read history or change settings.",
   "windows": [
     "capture-overlay"
   ],
@@ -19,6 +19,7 @@
     "allow-set-editor-mode",
     "allow-set-window-appearance",
     "allow-show-region-capture",
+    "allow-start-recording",
     "allow-system-accent-color"
   ]
 }

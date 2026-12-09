@@ -17,6 +17,8 @@ import "./Annotator.css";
 import {perfMark} from "../lib/perf";
 import {clipImageUrl} from "../lib/media";
 import {RegionToolbar} from "./RegionToolbar";
+import type {RecordControls} from "./RegionToolbar";
+import {recordArea} from "../recording/area";
 import {captureScreen} from "../annotation/region-layout";
 import {messageOf, toolForKey, toolHint, tools, type CropMode, type EditorMode, type ExportAction} from "./annotator/model";
 import {AnnotatorHeader} from "./annotator/AnnotatorHeader";
@@ -53,6 +55,8 @@ interface AnnotatorModalProps {
   docked?: boolean;
   /** Moves a frameless docked editor window by its title bar (the host owns that command). */
   onMoveWindow?: () => Promise<void>;
+  /** The snip screen's Record mode: the selection becomes the area to record. */
+  record?: Pick<RecordControls, "active" | "onMode" | "recording" | "systemAudio" | "mic" | "onSound"> & {onStart: (area: Rectangle) => Promise<void>};
 }
 export function AnnotatorModal({
   regionCapture,
@@ -64,6 +68,7 @@ export function AnnotatorModal({
   onCopySelection,
   docked = false,
   onMoveWindow,
+  record,
 }: AnnotatorModalProps) {
   const [mode, setMode] = useState<EditorMode>("inline");
   const [closePrompt, setClosePrompt] = useState(false);
@@ -122,6 +127,15 @@ export function AnnotatorModal({
   const [cropMode, setCropMode] = useState<CropMode>("adjust");
   const cropRef = useRef<HTMLDivElement>(null);
   const [crop, setCrop] = useState<Rectangle | null>(null);
+  const recordActive = !!record?.active;
+  const [starting, setStarting] = useState(false);
+  const recordAreaPixels = recordActive && crop ? recordArea(crop, regionCapture?.screens ?? []) : null;
+  const startRecording = async () => {
+    if (!record || !recordAreaPixels || starting || busyRef.current || gestureRef.current || cropDrag.current) return;
+    setStarting(true);
+    try { await record.onStart(recordAreaPixels); }
+    catch (e) { setError(messageOf(e)); setStarting(false); }
+  };
   // null means Fit; otherwise zoom is absolute image scale and survives host resizing.
   const [zoom, setZoom] = useState<number | null>(null);
   const [viewport, setViewport] = useState({ width: 1, height: 1 });
@@ -576,9 +590,11 @@ export function AnnotatorModal({
       }
       if (!editing && event.code === "Space") { spaceHeld.current = true; event.preventDefault(); }
       if (event.key === "F11") { event.preventDefault(); if (!regionCapture) void switchMode(mode === "fullscreen" ? "window" : "fullscreen"); }
-      if (!editing && event.ctrlKey && event.key === "s") { event.preventDefault(); void exportImage("save"); }
-      if (!editing && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "p") { event.preventDefault(); event.stopImmediatePropagation(); void exportImage("pdf"); }
-      if (!editing && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "c") { event.preventDefault(); event.stopImmediatePropagation(); void exportImage("copy"); }
+      // Record mode only chooses an area: no drawing, copying or saving.
+      if (recordActive && !editing && event.key === "Enter" && !(event.target instanceof HTMLElement && event.target.closest("button"))) { event.preventDefault(); void startRecording(); }
+      if (!editing && !recordActive && event.ctrlKey && event.key === "s") { event.preventDefault(); void exportImage("save"); }
+      if (!editing && !recordActive && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "p") { event.preventDefault(); event.stopImmediatePropagation(); void exportImage("pdf"); }
+      if (!editing && !recordActive && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "c") { event.preventDefault(); event.stopImmediatePropagation(); void exportImage("copy"); }
       if (!editing && event.ctrlKey && ["0","1"].includes(event.key) && !busyRef.current && !gestureRef.current && !cropDrag.current && !closePrompt) { event.preventDefault(); setZoom(event.key === "0" ? null : 1); }
       if (!editing && tool === "select" && selected !== null && !event.ctrlKey && !event.altKey && !event.metaKey) {
         if (event.key === "Delete" || event.key === "Backspace") {
@@ -595,7 +611,7 @@ export function AnnotatorModal({
           return;
         }
       }
-      const shortcut = editing || event.repeat ? null : toolForKey(event);
+      const shortcut = editing || event.repeat || recordActive ? null : toolForKey(event);
       if (shortcut && image && !closePrompt && !busyRef.current && !gestureRef.current && !cropDrag.current && (!regionCapture || crop)) {
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -834,8 +850,29 @@ export function AnnotatorModal({
     }
   };
 
+  // Record mode chooses an area with the crop frame; drawing tools and menus close.
+  useEffect(() => {
+    if (!recordActive) return;
+    commitText();
+    setTool("crop");
+    setSelected(null);
+    setMenu(null);
+    setStatus("");
+  }, [recordActive]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!clip) return null;
   const ready = !loading && !!image;
+  const recordControls: RecordControls | undefined = record && {
+    ...record,
+    area: recordAreaPixels,
+    starting,
+    onStart: () => void startRecording(),
+    onFullScreen: index => {
+      const screen = regionCapture?.screens?.[index];
+      if (!screen || busyRef.current || gestureRef.current || cropDrag.current) return;
+      setCrop({...screen});
+      setCropMode("adjust");
+    },
+  };
   const locked = !!busy || drawing;
   const changeCropMode = (next: CropMode) => {
     setCropMode(next);
@@ -1017,7 +1054,7 @@ export function AnnotatorModal({
         color={color} onColor={chooseColor} width={width} onWidth={chooseWidth} text={text} onText={setText}
         disabled={!ready || !!busy || drawing} canUndo={!!documentRef.current?.canUndo} canRedo={!!documentRef.current?.canRedo}
         onUndo={undo} onRedo={redo}
-        onZoom={changeZoom} onFit={() => setZoom(null)} onExport={action => {void exportImage(action);}} onClose={close}/>}
+        onZoom={changeZoom} onFit={() => setZoom(null)} onExport={action => {void exportImage(action);}} onClose={close} record={recordControls}/>}
     </div>
   );
 }

@@ -109,8 +109,13 @@ pub async fn open_clip_file(
             .get_clip(&id)
             .map_err(|e| e.to_string())?
             .ok_or("Capture no longer exists")?;
-        if clip.is_deleted || clip.clip_type != ClipType::File {
-            return Err("Only an available PDF capture can be opened".into());
+        if clip.is_deleted || !matches!(clip.clip_type, ClipType::File | ClipType::Video) {
+            return Err("Only an available PDF capture or recording can be opened".into());
+        }
+        // A recording opens as it is, in the person's video player.
+        if clip.clip_type == ClipType::Video {
+            let path = clip.file_path.ok_or("The recording's file was moved or deleted")?;
+            return app.opener().open_path(path, None::<&str>).map_err(|e| e.to_string());
         }
         // Open an independent staged copy: PDF applications must never edit the original blob.
         let state = app.state::<AppState>();
@@ -121,6 +126,21 @@ pub async fn open_clip_file(
         app.opener()
             .open_path(paths[0].to_string_lossy().as_ref(), None::<&str>)
             .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Shows a recording's file selected in File Explorer.
+#[tauri::command]
+pub async fn show_clip_file(app: AppHandle, state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = db.video_file(&id).map_err(|e| e.to_string())?.ok_or("Only a recording can be shown in its folder")?;
+        if !path.is_file() {
+            return Err("The recording's file was moved or deleted".into());
+        }
+        app.opener().reveal_item_in_dir(&path).map_err(|e| e.to_string())
     })
     .await
     .map_err(|e| e.to_string())?
@@ -202,6 +222,11 @@ pub(crate) fn copy_stored_clip_if(db: &crate::storage::Database, stager: &crate:
                         paths.first().ok_or("The PDF is missing")?,
                         allowed,
                     ));
+                }
+                // The recording's own file, as File Explorer copies it.
+                ClipType::Video => {
+                    let path = clip.file_path.ok_or("The recording's file was moved or deleted")?;
+                    return Ok(crate::clipboard::win32::set_clipboard_file_if(std::path::Path::new(&path), allowed));
                 }
                 ClipType::Image => {
                     let path = db.get_blob_store().get_blob_path(&clip.hash);
@@ -547,13 +572,37 @@ fn update_preferences_core(
     let bindings_changed = current.snip_shortcut != preferences.snip_shortcut
         || current.history_shortcut != preferences.history_shortcut
         || current.quick_capture_shortcut != preferences.quick_capture_shortcut;
+    // The Record screen shortcut is released first, so it can swap with another shortcut.
+    let record_changed = current.record_shortcut != preferences.record_shortcut;
+    if record_changed {
+        state.record_keys.apply("")?;
+    }
+    let restore_record = |current: &crate::preferences::Preferences| {
+        if record_changed {
+            let _ = state.record_keys.apply(&current.record_shortcut);
+        }
+    };
     if bindings_changed {
         if let Some(listener) = state._listener.read().as_ref() {
-            listener.update_shortcuts(
+            if let Err(error) = listener.update_shortcuts(
                 preferences.snip_shortcut.clone(),
                 preferences.history_shortcut.clone(),
                 preferences.quick_capture_shortcut.clone(),
-            )?;
+            ) {
+                restore_record(&current);
+                return Err(error);
+            }
+        }
+    }
+    if record_changed {
+        if let Err(error) = state.record_keys.apply(&preferences.record_shortcut) {
+            if bindings_changed {
+                if let Some(listener) = state._listener.read().as_ref() {
+                    let _ = listener.update_shortcuts(current.snip_shortcut.clone(), current.history_shortcut.clone(), current.quick_capture_shortcut.clone());
+                }
+            }
+            restore_record(&current);
+            return Err(error);
         }
     }
     let keys_changed = current.single_key_enabled != preferences.single_key_enabled
@@ -573,6 +622,7 @@ fn update_preferences_core(
                     );
                 }
             }
+            restore_record(&current);
             return Err(error);
         }
     }
@@ -590,6 +640,7 @@ fn update_preferences_core(
                     );
                 }
             }
+            restore_record(&current);
             return Err(error);
         }
     }
@@ -609,6 +660,7 @@ fn update_preferences_core(
         if current.start_at_login != preferences.start_at_login {
             let _ = crate::preferences::set_start_at_login(current.start_at_login);
         }
+        restore_record(&current);
         return Err(error.to_string());
     }
     state

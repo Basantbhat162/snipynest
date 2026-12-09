@@ -1,0 +1,69 @@
+# ADR 0036: Recording controls and video clips
+
+Date: 2026-12-10. Status: implemented on `feat/recording-ui` (2.2 plan, PR 2). The recorder itself is ADR 0035. Clicks and keys, the video editor and browser recording follow in later changes.
+
+## Context
+
+ADR 0035 added a recorder with no way to use it. The owner's choices (2026-12-09):
+
+- recording starts from the snip screen, like the Snipping Tool's Snip | Record switch;
+- mic and system sound are two switches;
+- pause and resume;
+- the file goes to `Videos\SnipyNest` and also appears in the Library.
+
+Three things constrained the design:
+
+- **Nothing may load while idle.** SnipyNest runs all day.
+- **The toast window can't double as the recording bar.** The Capture toast (`capture-pad`) follows the pointer between displays and hides on a timer (ADR 0031). A recording bar must stay beside the recorded area for the whole recording.
+- **Recordings are large and belong to the person.** Unlike images, they can't live in SnipyNest's blob store.
+
+## Decision
+
+### Starting
+
+- **Snip | Record.** The snip screen (`capture-overlay`) gains a Snip | Record switch.
+- **Record mode** reuses the crop selection of the area editor. It turns off the drawing tools and their keys, and Copy, Save and PDF.
+  - **Without an area:** every display shows a prompt with **Full screen**, which selects that display.
+  - **With an area:** a Record bar sits by the area. It shows the size, the system sound and microphone switches, **Start** (also Enter) and Close.
+- **Same coordinates.** The area is chosen in the frozen frame's pixels, so the recorded area is exactly what was selected. Rust adds the desktop origin it stored with the frame (`Session.origin`).
+- **One display.** The area is cut to the display that holds its centre, in even pixels (`src/recording/area.ts`). The recorder picks the same display.
+- **Shortcut.** An optional **Record screen** shortcut (unset by default, ID 803, `record_key.rs`) opens the snip screen in Record mode. The `record` single key and the tray's **Record screen** do the same. While recording, all three stop it, and the tray item reads **Stop recording**.
+- **Remembered sound.** The sound switches are remembered from the last Start (`recordSystemAudio`, `recordMic`).
+
+### While recording
+
+`recording/session.rs` owns the one recording. Its phases are countdown, starting, recording and stopping.
+
+- **Countdown.** It runs on its own thread (3, 2, 1, on by default). Without it, the recorder waits 200 ms so the closing snip screen isn't the first frame.
+- **Recording bar.** A dedicated WebView window (`recording-bar`) shows the timer, Pause/Resume, Stop, the sound switches and Discard (which asks first).
+  - **Lifetime:** made at Start and destroyed at Stop, so no WebView stays loaded while idle.
+  - **Placement:** under the area, else above it, else at the top of its display.
+  - **Capture:** it is a tool window and is excluded from capture (`WDA_EXCLUDEFROMCAPTURE`).
+  - **Status:** it reads status once a second and on each change event. Sound-source failures have no event, so the slow poll catches them.
+- **Frame.** A 2 px red frame marks the area: four native click-through windows outside the area, or inside it at a display edge (`recording/border.rs`). They are excluded from capture.
+- **Commands.** Only the recording bar may pause, stop, discard or change sound. Only the snip screen may start a recording, with its own session ID. Each window's capability grants exactly these commands (ADR 0024).
+- **Quitting.** Quit from the tray finishes and keeps a running recording first. A crash leaves the working file, which ADR 0035's recovery finishes and adds at the next start, 8 s after launch, as "Recovered recording".
+
+### Saved recordings: the `video` clip type
+
+- **Database.** Migration 4 adds `media_path` (the file) and `duration_ms` to `clips`, and an index on `media_path`.
+  - **Poster:** the poster frame becomes the stored thumbnail (384 px PNG).
+  - **Dedup:** the hash is SHA-256 of the path, size and length, so adding the same file again brings its clip to the top instead of duplicating it.
+- **Where videos show.**
+  - **Library:** a **Videos** section, also counted under captures, with the length on tiles. The preview has a `<video>` player with `preload="none"`, so nothing loads until Play, plus Show in folder and Copy.
+  - **Capture toast:** "Recording saved", with the length and size, Play, Show in folder, Save a copy and Trash.
+  - **Not shown in:** Quick Clipboard, which pastes, and has nothing to paste for a video.
+- **Playback.** `snipy:video/<id>` serves the file in parts with HTTP ranges: at most 4 MiB a request, 206 and 416 as HTTP defines them. It serves the Library window only. The CSP allows `media-src http://snipy.localhost`.
+- **Files.**
+  - **Drag, Copy (CF_HDROP), Open and Save a copy** use the original file. It is never staged, because it can be gigabytes and drags only ever copy.
+  - **Show in folder** selects the file in File Explorer.
+  - **Trash** keeps the file.
+  - **Deleting for good** moves the file to the **Windows Recycle Bin** (`storage/recycle.rs`, `SHFileOperationW` with undo, local drives only). This covers Delete for good, Empty Trash, Trash expiry and Erase all, and only when no other clip names the same file. Recordings live in the person's own Videos folder, so they are never shredded.
+- **Settings → Capture → Screen recording:** the shortcut, frame rate (30/60), quality (Standard/High), folder (empty is `Videos\SnipyNest`), and the countdown.
+
+## Consequences
+
+- **Idle cost.** While idle, recording costs one sleeping hotkey thread. The recording bar, frame windows, recorder and sound threads exist only while a recording runs.
+- **Moved files.** A recording moved or deleted outside SnipyNest leaves its clip without a file. The preview says "The video file was moved or deleted", and Copy, Play and Show in folder report it.
+- **Browser recordings** (PR 5) will arrive as video clips through the same type. The Downloads watcher planned for this change moved to that PR, where the files come from.
+- **Spanning displays.** The recording bar and frame follow the area's display. An area spanning displays is cut to one, as ADR 0035 requires.

@@ -142,7 +142,7 @@ impl DragDropStager {
             }
             if matches!(
                 clip.clip_type,
-                crate::storage::ClipType::Image | crate::storage::ClipType::File
+                crate::storage::ClipType::Image | crate::storage::ClipType::File | crate::storage::ClipType::Video
             ) {
                 images.push(id.clone());
             } else {
@@ -199,6 +199,17 @@ impl DragDropStager {
                 ));
             }
             match clip.clip_type {
+                // A recording is the person's own file in their Videos folder, often large:
+                // it is offered as it is (drags only ever copy), never staged.
+                crate::storage::ClipType::Video => match clip.file_path {
+                    Some(path) => staged_paths.push(PathBuf::from(path)),
+                    None => {
+                        return Err(std::io::Error::new(
+                            std::io::ErrorKind::NotFound,
+                            "The recording's file was moved or deleted",
+                        ))
+                    }
+                },
                 crate::storage::ClipType::Image | crate::storage::ClipType::File => {
                     let extension = if clip.clip_type == crate::storage::ClipType::File {
                         "pdf"
@@ -273,16 +284,18 @@ impl DragDropStager {
         result
     }
 
+    /// Shreds the staged session holding `paths`. Paths outside staging (a recording's own
+    /// file) are never touched.
     pub fn discard_session(&self, paths: &[PathBuf]) {
-        if let Some(session) = paths.first().and_then(|p| p.parent()) {
-            if session.parent() == Some(self.temp_root.as_path())
+        let session = paths.iter().filter_map(|p| p.parent()).find(|session| {
+            session.parent() == Some(self.temp_root.as_path())
                 && session
                     .file_name()
                     .and_then(|n| n.to_str())
                     .is_some_and(|name| Uuid::parse_str(name).is_ok())
-            {
-                let _ = crate::storage::erase::shred_tree(session);
-            }
+        });
+        if let Some(session) = session {
+            let _ = crate::storage::erase::shred_tree(session);
         }
     }
 

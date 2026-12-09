@@ -1,4 +1,4 @@
-export type ClipType = "text" | "image" | "link" | "code" | "file";
+export type ClipType = "text" | "image" | "link" | "code" | "file" | "video";
 
 export interface Clip {
   id: string;
@@ -15,7 +15,9 @@ export interface Clip {
   is_deleted: boolean;
   deleted_at?: string;
   thumbnail?: string; // Base64 data URL
-  file_path?: string; // Absolute on-disk path for images/files
+  file_path?: string; // Absolute on-disk path for images/files; a recording's own file
+  /** A recording's length. */
+  duration_ms?: number;
 }
 
 export interface ClipFilter {
@@ -34,6 +36,7 @@ export interface StorageStats {
   link_clips?: number;
   image_clips: number;
   file_clips: number;
+  video_clips?: number;
   pinned_clips: number;
   trash_clips: number;
   total_bytes: number;
@@ -46,7 +49,7 @@ export interface Preferences {
   excludeTaskbar?: boolean;
   singleKeyEnabled?: boolean;
   singleKeyResume?: boolean;
-  singleKeyBindings?: {key:string; action:"snip"|"snapshot"|"history"}[];
+  singleKeyBindings?: {key:string; action:"snip"|"snapshot"|"history"|"record"}[];
   capturePaused: boolean;
   trashRetentionDays: number;
   startAtLogin: boolean;
@@ -73,4 +76,13 @@ export interface Preferences {
   panelKeepOpen?: boolean;
   panelPushAside?: boolean;
   panelWidth?: number;
+  /** Starts and stops a screen recording; empty when unset. */
+  recordShortcut?: string;
+  recordFps?: 30 | 60;
+  recordQuality?: "standard" | "high";
+  /** Empty means Videos\SnipyNest. */
+  recordFolder?: string;
+  recordCountdown?: boolean;
+  recordSystemAudio?: boolean;
+  recordMic?: boolean;
 }

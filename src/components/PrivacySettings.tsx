@@ -62,7 +62,7 @@ function EraseAll({ onErase }: { onErase: () => Promise<string> }) {
     <fieldset className="settings-section">
       <legend>Erase all data</legend>
       <p className="settings-description" id="erase-all-hint">
-        Deletes every clip, Trash, stored images, unfinished edits and the app’s web cache from this computer. Settings are kept. This can’t be undone.
+        Deletes every clip, Trash, stored images, unfinished edits and the app’s web cache from this computer, and moves your screen recordings to the Recycle Bin. Settings are kept. This can’t be undone.
       </p>
       <button
         type="button"

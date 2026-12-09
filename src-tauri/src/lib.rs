@@ -9,6 +9,7 @@ pub mod media;
 pub mod preferences;
 pub mod privacy;
 pub mod quick_keys;
+pub mod record_key;
 pub mod win_v;
 pub mod quick_clipboard;
 pub mod paste;
@@ -53,6 +54,7 @@ pub struct AppState {
     pub _listener: Arc<RwLock<Option<ClipboardListener>>>,
     pub single_keys: keyboard::Service,
     pub quick_keys: quick_keys::Service,
+    pub record_keys: record_key::Service,
     /// Messages from startup (repaired settings, refused keys) shown once in the Library.
     pub startup_notices: parking_lot::Mutex<Vec<String>>,
 }
@@ -350,6 +352,10 @@ pub fn run() {
                     keyboard::Action::Snapshot => {
                         screen_capture::capture_monitor(app.clone()).await
                     }
+                    keyboard::Action::Record => {
+                        recording::session::toggle(&app);
+                        Ok(())
+                    }
                     keyboard::Action::History => {
                         let app2 = app.clone();
                         app.run_on_main_thread(move || {
@@ -393,10 +399,22 @@ pub fn run() {
         *quick_keys.error.lock()=Some(error.clone());
         eprintln!("Quick Clipboard shortcut: {error}");
     }
+    let app_for_record = app_handle_holder.clone();
+    let record_keys = record_key::Service::start(move || {
+        if let Some(app) = app_for_record.read().as_ref() {
+            recording::session::toggle(app);
+        }
+    }).expect("Record screen shortcut service unavailable");
+    // Kept as the person set it; if another app holds it now, they are told.
+    if let Err(error) = record_keys.apply(&preferences.record_shortcut) {
+        eprintln!("Record screen shortcut: {error}");
+        startup_notices.push(format!("The Record screen shortcut isn’t active: {error}"));
+    }
     let media_db = db.clone();
     let state = AppState {
         startup_notices: parking_lot::Mutex::new(startup_notices),
         quick_keys,
+        record_keys,
         single_keys,
         data_dir,
         editor_expanded: Arc::new(AtomicBool::new(false)),
@@ -421,6 +439,7 @@ pub fn run() {
         .manage(state)
         .manage(region_capture::RegionState::default())
         .manage(quick_clipboard::State::default())
+        .manage(recording::session::State::default())
         .setup(move |app| {
             let app_handle = app.handle().clone();
             window::pad_timer::initialize(app_handle.clone());
@@ -437,6 +456,8 @@ pub fn run() {
             let toggle_item = MenuItem::with_id(app, "toggle", "Open Library", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit SnipyNest", true, None::<&str>)?;
             let snip_item = MenuItem::with_id(app, "snip", "Screen snip", true, None::<&str>)?;
+            let record_item = MenuItem::with_id(app, "record", "Record screen", true, None::<&str>)?;
+            recording::session::set_tray_item(app.handle(), record_item.clone());
             let quick_item = MenuItem::with_id(app, "quick", "Quick Clipboard", true, None::<&str>)?;
             let pad_item = MenuItem::with_id(app, "pad", "Show Capture Pad", true, None::<&str>)?;
             let ignore_item = MenuItem::with_id(app, "ignore-next", "Ignore next copy", true, None::<&str>)?;
@@ -455,6 +476,7 @@ pub fn run() {
                     &toggle_item,
                     &quick_item,
                     &snip_item,
+                    &record_item,
                     &ignore_item,
                     &pad_item,
                     &reset_item,
@@ -486,6 +508,7 @@ pub fn run() {
                             }
                         });
                     }
+                    "record" => recording::session::toggle(app),
                     "pad" => {
                         let _ = window::show_capture_pad(app.clone());
                     }
@@ -496,6 +519,8 @@ pub fn run() {
                         let _ = window::reset_capture_pad(app.clone());
                     }
                     "quit" => {
+                        // A recording running is finished and kept before SnipyNest closes.
+                        recording::session::finish_for_exit(app);
                         window::library::before_exit(app);
                         app.exit(0);
                     }
@@ -550,6 +575,13 @@ pub fn run() {
             if app.state::<AppState>().preferences.read().pad_mode == "always" {
                 let _ = window::show_capture_pad(app.handle().clone());
             }
+            // Recordings cut off by a crash or power loss are finished and added, once the
+            // app is up (like the rest of start-up housekeeping).
+            let recover = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(8));
+                recording::session::recover_leftovers(&recover);
+            });
             Ok(())
         })
         .on_window_event(move |window, event| {
@@ -619,6 +651,13 @@ pub fn run() {
             region_capture::cancel_region_capture,
             region_capture::copy_region_capture,
             region_capture::finish_region_capture,
+            region_capture::start_recording,
+            recording::session::get_recording_status,
+            recording::session::pause_recording,
+            recording::session::set_recording_sources,
+            recording::session::stop_recording,
+            recording::session::discard_recording,
+            commands::show_clip_file,
             keyboard::disarm,
             keyboard::single_key_status,
             keyboard::begin_key_recording,

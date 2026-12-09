@@ -1,0 +1,52 @@
+@import "../styles/tokens.css";
+/*
+ * Recording bar: a small card in its own transparent window, beside the recorded area. The
+ * window is a little larger than the card so the card keeps its shadow.
+ */
+html:has(.rec-bar), body:has(.rec-bar), #root:has(.rec-bar) { margin: 0; height: 100%; overflow: hidden; background: transparent !important; }
+.rec-bar {
+  --rec: #c42b1c;
+  box-sizing: border-box;
+  position: absolute;
+  inset: 8px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px 0 12px;
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 0 0 1px var(--border-strong), var(--shadow-2);
+  font: 13px/18px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+.rec-bar *, .rec-bar *::before, .rec-bar *::after { box-sizing: border-box; }
+.rec-bar button { display: inline-grid; place-items: center; height: 32px; margin: 0; padding: 0; border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; }
+.rec-bar button:hover:not(:disabled) { background: var(--hover-fill); }
+.rec-bar button:active:not(:disabled) { background: var(--press-fill); }
+.rec-bar button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.rec-state { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; }
+.rec-dot { width: 10px; height: 10px; flex: none; border-radius: 50%; background: var(--rec); animation: rec-pulse 1.6s ease-in-out infinite; }
+.rec-dot.is-waiting { animation: none; opacity: .6; }
+.is-paused .rec-dot { animation: none; background: var(--muted); }
+@keyframes rec-pulse { 50% { opacity: .35; } }
+.rec-label { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rec-time { font-weight: 600; font-variant-numeric: tabular-nums; }
+.rec-icon { width: 32px; flex: none; color: var(--muted); }
+.rec-icon:hover { color: var(--text); }
+.rec-icon[aria-pressed="true"] { color: var(--accent); }
+.rec-icon.failed { color: var(--danger); }
+.rec-stop { grid-auto-flow: column; gap: 6px; padding: 0 12px !important; background: var(--rec) !important; color: #fff !important; font-weight: 600 !important; }
+.rec-stop:hover { background: #b02516 !important; }
+.rec-sep { width: 1px; height: 20px; margin: 0 2px; background: var(--border); flex: none; }
+.rec-text { grid-auto-flow: column; gap: 6px; padding: 0 10px !important; border: 1px solid var(--border) !important; }
+.rec-text.danger { background: var(--rec) !important; border-color: var(--rec) !important; color: #fff; font-weight: 600; }
+.rec-ask { flex: 1; font-weight: 600; }
+.rec-error { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--danger); color: #fff; font-size: 12px; font-weight: 700; }
+@media (prefers-reduced-motion: reduce) { .rec-dot { animation: none; } }
+@media (forced-colors: active) {
+  .rec-bar { border: 1px solid CanvasText; }
+  .rec-dot { forced-color-adjust: none; background: Highlight; }
+  .rec-stop, .rec-text.danger { forced-color-adjust: none; background: Highlight !important; color: HighlightText !important; }
+}

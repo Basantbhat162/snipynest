@@ -141,6 +141,27 @@ test("shortcut problems show while typing and are never saved", async () => {
   assert.equal(saves.length, 1, "a warning does not block saving");
 });
 
+test("the Record screen shortcut is optional, checked against the others, and can be cleared", async () => {
+  const saves = [];
+  const form = fixture(async value => { saves.push(value); });
+  assert.equal(form.input("Record screen shortcut").props.value, "", "not set by default");
+  assert.equal(form.input("Record screen shortcut").props.placeholder, "Not set");
+  form.input("Record screen shortcut").props.onChange({ target: { value: "Ctrl+Alt+A" } });
+  form.render();
+  assert.equal(form.input("Record screen shortcut").props["aria-invalid"], true);
+  assert.ok(form.nodes().some(node => node.props?.className === "field-error" && node.props.children === "Quick monitor capture already uses Ctrl+Alt+A."));
+  await wait(); await form.flush();
+  assert.equal(saves.length, 0, "a clashing shortcut is never sent");
+  form.input("Record screen shortcut").props.onChange({ target: { value: "Ctrl+Alt+R" } });
+  form.render();
+  await wait(); await form.flush();
+  assert.equal(saves.at(-1).recordShortcut, "Ctrl+Alt+R");
+  form.nodes().find(node => node.type === "button" && node.props.children === "Clear the Record screen shortcut").props.onClick();
+  form.render();
+  await wait(); await form.flush();
+  assert.equal(saves.at(-1).recordShortcut, "", "cleared, so nothing is registered");
+});
+
 test("a paste-keys row waiting for its app name is not saved yet", async () => {
   const saves = [];
   const form = fixture(async value => { saves.push(value); });

@@ -55,6 +55,28 @@ const isQuickCrop = new URLSearchParams(location.search).get("surface") === "cro
 const isRegion = new URLSearchParams(location.search).get("surface") === "region";
 const isPdf = new URLSearchParams(location.search).get("surface") === "pdf";
 const isQuick = new URLSearchParams(location.search).get("surface") === "quick";
+// ?surface=record: the snip screen in Record mode; ?surface=bar&phase=…: the recording bar.
+const isRecord = new URLSearchParams(location.search).get("surface") === "record";
+const isBar = new URLSearchParams(location.search).get("surface") === "bar";
+// A one-second synthetic WebM, so the Library's player has something real to load.
+let sampleVideo = "";
+if (new URLSearchParams(location.search).get("videos") === "1" && typeof MediaRecorder !== "undefined") {
+  const source = document.createElement("canvas"); source.width = 320; source.height = 200;
+  const paint = source.getContext("2d")!; const stream = source.captureStream(15);
+  const recorder = new MediaRecorder(stream, { mimeType: "video/webm" }); const parts: Blob[] = [];
+  recorder.ondataavailable = event => parts.push(event.data);
+  const done = new Promise(resolve => { recorder.onstop = resolve; });
+  recorder.start(); const began = performance.now();
+  await new Promise<void>(resolve => { const frame = () => { const t = performance.now() - began; paint.fillStyle = "#223749"; paint.fillRect(0, 0, 320, 200); paint.fillStyle = "#e6edf2"; paint.fillRect(20 + t / 10, 80, 60, 40); if (t < 1000) requestAnimationFrame(frame); else resolve(); }; frame(); });
+  recorder.stop(); await done;
+  sampleVideo = URL.createObjectURL(new Blob(parts, { type: "video/webm" }));
+}
+// ?videos=1 adds synthetic recordings (the first clip is one), for the Library and the toast.
+if (new URLSearchParams(location.search).get("videos") === "1") {
+  for (const index of [0, 7, 15]) clips[index] = { ...clips[index], clip_type: "video", text_content: `SnipyNest 2026-12-10 10-0${index % 10}-12.mp4`, char_count: 0, duration_ms: 95_000 + index * 61_000, byte_size: 24_600_000 + index * 1_000_000, dimensions: "1920 × 1080", source_app: "SnipyNest", source_title: "Screen recording", thumbnail: image };
+}
+const harnessStart = performance.now();
+let recordingStatus: any = { phase: new URLSearchParams(location.search).get("phase") ?? "recording", countdown: 3, elapsedMs: 754_000, paused: new URLSearchParams(location.search).get("paused") === "1", software: false, systemAudio: true, mic: false, systemFailed: false, micFailed: new URLSearchParams(location.search).get("micFailed") === "1" };
 // ?surface=crop&full=1 opens the full editor (Edit from the toast or Library), not Quick crop.
 const isFullEditor = new URLSearchParams(location.search).get("full") === "1";
 let quickBatch: string[]=[];
@@ -76,7 +98,7 @@ function matching(f: any) {
     (c) =>
       c.is_deleted === !!f.trash_only &&
       (!f.pinned_only || c.is_pinned) &&
-      (!f.clip_type || c.clip_type === f.clip_type || (f.clip_type === "capture" && ["image", "file"].includes(c.clip_type)) || (f.clip_type === "words" && ["text", "code"].includes(c.clip_type))) &&
+      (!f.clip_type || c.clip_type === f.clip_type || (f.clip_type === "capture" && ["image", "file", "video"].includes(c.clip_type)) || (f.clip_type === "words" && ["text", "code"].includes(c.clip_type))) &&
       (!f.search || `${c.text_content ?? ""} ${c.source_app ?? ""}`.toLowerCase().includes(f.search.toLowerCase())),
   );
   return result.sort((a, b) => Number(b.is_pinned) - Number(a.is_pinned) || b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id));
@@ -85,7 +107,7 @@ mockWindows(isPad ? "capture-pad" : "main");
 // The media protocol is native; serve the fixture image instead. The fragment keeps the
 // URL's query (`?s=…&v=…`) out of the data URL's payload.
 (window as any).__TAURI_INTERNALS__ ??= {};
-(window as any).__TAURI_INTERNALS__.convertFileSrc = () => `${image}#`;
+(window as any).__TAURI_INTERNALS__.convertFileSrc = (path: string) => path.startsWith("video/") && sampleVideo ? `${sampleVideo}#` : `${image}#`;
 // ?demo=1: the synthetic showcase data used for the README screenshots (scripts/readme-screenshots.mjs).
 if (new URLSearchParams(location.search).get("demo") === "1") {
   const { showcaseClips, showcaseImage } = await import("./showcase-data");
@@ -117,6 +139,15 @@ mockIPC(
       case "trash_clip_batch": clips.forEach(c=>{if(quickBatch.includes(c.id))c.is_deleted=true;});return quickBatch.length;
       case "undo_clip_batch": clips.forEach(c=>{if(quickBatch.includes(c.id))c.is_deleted=false;});return quickBatch.length;
       case "get_pad_unread": return 3;
+      // The timer keeps time like the recorder: elapsed grows unless paused.
+      case "get_recording_status": return { ...recordingStatus, elapsedMs: recordingStatus.elapsedMs + (recordingStatus.paused ? 0 : performance.now() - harnessStart) };
+      case "pause_recording": recordingStatus = { ...recordingStatus, paused: payload.paused }; await emit("recording-changed", recordingStatus); return;
+      case "set_recording_sources": recordingStatus = { ...recordingStatus, ...payload }; return;
+      case "stop_recording": recordingStatus = { ...recordingStatus, phase: "stopping" }; await emit("recording-changed", recordingStatus); document.body.dataset.recording = "stopped"; return;
+      case "discard_recording": document.body.dataset.recording = "discarded"; return;
+      case "start_recording": document.body.dataset.recording = JSON.stringify(payload); return;
+      case "show_clip_file": document.body.dataset.shown = payload.id; return;
+      case "open_clip_file": document.body.dataset.opened = payload.id; return;
       case "get_library_layout": return panelLayout;
       case "set_panel_options": panelLayout={...panelLayout,...Object.fromEntries(Object.entries(payload).filter(([,v])=>v!==undefined))};if(payload.pushAside)panelLayout.keepOpen=true;panelLayout.pushAside=panelLayout.keepOpen&&panelLayout.pushAside;return panelLayout;
       case "set_library_as_window": panelLayout={...panelLayout,panel:!payload.asWindow};await emit("library-layout",panelLayout);return;
@@ -153,6 +184,7 @@ mockIPC(
           text_clips: clips.filter((c) => !c.is_deleted && ["text", "code", "link"].includes(c.clip_type)).length,
           link_clips: clips.filter((c) => !c.is_deleted && c.clip_type === "link").length,
           file_clips: 0,
+          video_clips: clips.filter((c) => !c.is_deleted && c.clip_type === "video").length,
           pinned_clips: clips.filter((c) => c.is_pinned).length,
           trash_clips: clips.filter((c) => c.is_deleted).length,
           total_bytes: 15728640,
@@ -210,6 +242,14 @@ const { Library } = await import("../src/library/Library");
 const { CaptureToast } = await import("../src/components/CaptureToast");
 const { AnnotatorModal } = await import("../src/components/AnnotatorModal");
 const { ClipboardPopup } = await import("../src/clipboard/Popup");
+const { RecordingBar } = await import("../src/components/RecordingBar");
+function RecordFixture() {
+  const [active, setActive] = React.useState(true);
+  const [sound, setSound] = React.useState({ systemAudio: false, mic: true });
+  const screens = [{ x: 0, y: 0, width: 960, height: 600 }];
+  return <AnnotatorModal regionCapture={{ id: "fixture-record", image, screens }} quickCrop clip={clips[0]} onClose={() => { document.body.dataset.closed = "true"; }} onSave={async () => {}} onCopyResult={async () => {}}
+    record={{ active, onMode: setActive, recording: false, ...sound, onSound: setSound, onStart: async area => { document.body.dataset.recording = JSON.stringify(area); } }} />;
+}
 const { PopupModel } = await import("../src/clipboard/model");
 if (isQuick) { await import("../src/clipboard/popup.css"); document.documentElement.dataset.frame = ""; }
 function QuickFixture(){
@@ -237,6 +277,6 @@ function PdfFixture() {
 }
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    {isQuick ? <QuickFixture/> : isPad ? <><div style={{ position:"relative", width:296, height:262 }}><CaptureToast /></div><p id="fixture-status" role="status">Toast fixture: native actions are simulated</p></> : isQuickCrop || isRegion ? <AnnotatorModal regionCapture={isRegion ? {id:"fixture-region", image} : undefined} quickCrop={!isFullEditor} clip={clips[0]} onClose={()=>{document.body.dataset.closed="true";}} onSave={async png=>{document.body.dataset.saved=png;}} onCopyResult={async png=>{copiedPng.src=png;document.body.append(copiedPng);}}/> : isPdf ? <PdfFixture/> : <Library />}
+    {isBar ? <div style={{ position: "relative", width: 420, height: 64 }}><RecordingBar /></div> : isRecord ? <RecordFixture /> : isQuick ? <QuickFixture/> : isPad ? <><div style={{ position:"relative", width:296, height:262 }}><CaptureToast /></div><p id="fixture-status" role="status">Toast fixture: native actions are simulated</p></> : isQuickCrop || isRegion ? <AnnotatorModal regionCapture={isRegion ? {id:"fixture-region", image} : undefined} quickCrop={!isFullEditor} clip={clips[0]} onClose={()=>{document.body.dataset.closed="true";}} onSave={async png=>{document.body.dataset.saved=png;}} onCopyResult={async png=>{copiedPng.src=png;document.body.append(copiedPng);}}/> : isPdf ? <PdfFixture/> : <Library />}
   </React.StrictMode>,
 );

@@ -1,6 +1,7 @@
 //! Screen recording (ADR 0035). Nothing here runs until a recording starts: no thread,
 //! Direct3D device, audio client or hook exists while SnipyNest is idle.
 mod audio;
+pub mod border;
 mod capture;
 pub mod clock;
 mod d3d;
@@ -8,6 +9,7 @@ pub mod encode;
 pub mod mixer;
 pub mod plan;
 mod recorder;
+pub mod session;
 
 pub use recorder::{recover, Finished, Options, Recorder, Status};
 

@@ -20,6 +20,7 @@
     "allow-save-clip-as",
     "allow-set-pad-interacting",
     "allow-set-window-appearance",
+    "allow-show-clip-file",
     "allow-start-native-drag",
     "allow-system-accent-color",
     "allow-trash-clip"

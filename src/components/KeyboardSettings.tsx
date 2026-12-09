@@ -3,7 +3,7 @@ import {invoke} from "@tauri-apps/api/core";
 import {listen} from "@tauri-apps/api/event";
 import type {Preferences} from "../types/clip";
 type Binding=NonNullable<Preferences["singleKeyBindings"]>[number];
-const actions:[Binding["action"],string][]=[["snip","Screen snip"],["snapshot","Quick snapshot"],["history","Open Library"]];
+const actions:[Binding["action"],string][]=[["snip","Screen snip"],["snapshot","Quick snapshot"],["history","Open Library"],["record","Record screen"]];
 const keys=["PageUp","PageDown","Home","End","Insert","PrintScreen","Pause","ContextMenu","Backquote",...Array.from({length:11},(_,index)=>`F${index+1}`)];
 const label=(key:string)=>({PageUp:"Page Up",PageDown:"Page Down",PrintScreen:"Print Screen",ContextMenu:"Menu / Application",Backquote:"Key beside 1 (`)"}[key]||key);
 export function KeyboardSettings({draft,onChange,busy,onBusyChange}:{draft:Preferences;onChange:(draft:Preferences)=>void;busy:boolean;onBusyChange:(value:boolean)=>void}) {

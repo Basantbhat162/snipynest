@@ -9,7 +9,7 @@ impl Database {
         let conn = self.conn.lock();
         let mut statement = conn.prepare(&format!(
             "SELECT id,hash,clip_type,substr(text_content,1,240),char_count,byte_size,dimensions,source_app,created_at,is_pinned
-             FROM clips WHERE is_deleted=0 AND (?1 IS NULL OR clip_type=?1 OR (?1='text' AND clip_type='code')) AND (?2=0 OR is_pinned=1)
+             FROM clips WHERE is_deleted=0 AND clip_type<>'video' AND (?1 IS NULL OR clip_type=?1 OR (?1='text' AND clip_type='code')) AND (?2=0 OR is_pinned=1)
              AND (?3='' OR {search})
              ORDER BY created_at DESC,id DESC LIMIT 40 OFFSET ?4",
             search = super::db::search_condition(3, &["text_content", "source_app"]),
@@ -17,7 +17,7 @@ impl Database {
         let rows = statement.query_map(params![kind, pinned, search.trim(), offset as i64], |r| Ok(Clip {
             id:r.get(0)?, hash:r.get(1)?, clip_type:ClipType::from_str(&r.get::<_,String>(2)?), text_content:r.get(3)?,
             char_count:r.get(4)?, byte_size:r.get(5)?, dimensions:r.get(6)?, source_app:r.get(7)?, created_at:r.get(8)?,
-            is_pinned:r.get(9)?, source_title:None, is_deleted:false, deleted_at:None, thumbnail:None, file_path:None,
+            is_pinned:r.get(9)?, source_title:None, is_deleted:false, deleted_at:None, thumbnail:None, file_path:None, duration_ms:None,
         }))?;
         rows.collect()
     }

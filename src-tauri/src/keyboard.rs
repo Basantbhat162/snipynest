@@ -17,6 +17,8 @@ pub enum Action {
     Snip,
     Snapshot,
     History,
+    /// Starts a screen recording, or stops the one running.
+    Record,
 }
 /// Browser captures were single keys before 2.1 (through the browser-key connection, now
 /// removed). Stored bindings for them are dropped quietly when settings load.

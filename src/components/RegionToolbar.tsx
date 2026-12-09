@@ -1,9 +1,29 @@
 import {useEffect, useRef, useState} from "react";
 import type {LucideIcon} from "lucide-react";
-import {Copy, Save, FileDown, X, RotateCcw, Redo2, Ellipsis, ZoomIn, ZoomOut} from "lucide-react";
+import {Copy, Save, FileDown, X, RotateCcw, Redo2, Ellipsis, ZoomIn, ZoomOut, Scissors, Video, Volume2, VolumeX, Mic, MicOff, Monitor} from "lucide-react";
 import type {AnnotationTool} from "../annotation/document";
 import type {Rectangle} from "../annotation/geometry";
 import {regionToolbarLayout, captureScreen} from "../annotation/region-layout";
+import {recordBarPosition, recordScreen} from "../recording/area";
+
+/** Record mode of the snip screen: choose an area, the sound, then Record. */
+export interface RecordControls {
+  active: boolean;
+  onMode: (record: boolean) => void;
+  /** A recording is already running: Record mode is unavailable. */
+  recording: boolean;
+  systemAudio: boolean;
+  mic: boolean;
+  onSound: (sound: {systemAudio: boolean; mic: boolean}) => void;
+  /** The pixels that will be recorded, or null when the selection is too small. */
+  area: Rectangle | null;
+  starting: boolean;
+  onStart: () => void;
+  /** Selects the whole display (index into `screens`). */
+  onFullScreen: (index: number) => void;
+}
+/** The Record bar's size in CSS pixels (fixed, so it can be placed before it renders). */
+export const RECORD_BAR = {width: 404, height: 40};
 
 interface Props {
   selection: Rectangle | null;
@@ -27,6 +47,28 @@ interface Props {
   onFit: () => void;
   onExport: (action: "copy" | "save" | "pdf") => void;
   onClose: () => void;
+  record?: RecordControls;
+}
+
+function ModeSwitch({record}: {record: RecordControls}) {
+  return <div className="region-mode" role="group" aria-label="Capture mode">
+    <button aria-pressed={!record.active} title="Snip a picture" onClick={() => record.onMode(false)}><Scissors size={14} aria-hidden/>Snip</button>
+    <button aria-pressed={record.active} disabled={record.recording && !record.active} title={record.recording ? "A recording is already running" : "Record a video"} onClick={() => record.onMode(true)}><Video size={14} aria-hidden/>Record</button>
+  </div>;
+}
+
+function RecordBar({record, selection, screens, viewport, onClose}: {record: RecordControls; selection: Rectangle; screens: readonly Rectangle[]; viewport: {width: number; height: number}; onClose: () => void}) {
+  const screen = recordScreen(selection, screens) ?? {x: 0, y: 0, ...viewport};
+  const at = recordBarPosition(selection, RECORD_BAR, screen);
+  const {area} = record;
+  return <div className="region-record-bar" role="group" aria-label="Record" style={{left: at.x, top: at.y, width: RECORD_BAR.width, height: RECORD_BAR.height}}>
+    <ModeSwitch record={record}/>
+    <span className="region-record-size" aria-live="polite">{area ? `${area.width} × ${area.height}` : "Too small"}</span>
+    <button className="region-record-toggle" aria-label="System sound" aria-pressed={record.systemAudio} title={record.systemAudio ? "System sound is recorded" : "System sound is off"} onClick={() => record.onSound({systemAudio: !record.systemAudio, mic: record.mic})}>{record.systemAudio ? <Volume2 size={16}/> : <VolumeX size={16}/>}</button>
+    <button className="region-record-toggle" aria-label="Microphone" aria-pressed={record.mic} title={record.mic ? "Your microphone is recorded" : "Microphone is off"} onClick={() => record.onSound({systemAudio: record.systemAudio, mic: !record.mic})}>{record.mic ? <Mic size={16}/> : <MicOff size={16}/>}</button>
+    <button className="region-record-start" disabled={!area || record.starting || record.recording} title={area ? "Start recording (Enter)" : "Choose an area of at least 32 × 32 pixels"} aria-keyshortcuts="Enter" onClick={record.onStart}><span className="region-record-dot" aria-hidden/>{record.starting ? "Starting" : "Start"}</button>
+    <button aria-label="Close area capture" title="Cancel (Escape)" onClick={onClose}><X size={16}/></button>
+  </div>;
 }
 const primary = new Set(["crop", "pen", "line", "arrow", "rect", "highlight", "text"]);
 const colors = [{value:"#ef4444",name:"Red"},{value:"#f59e0b",name:"Amber"},{value:"#22c55e",name:"Green"},{value:"#3b82f6",name:"Blue"},{value:"#ffffff",name:"White"}];
@@ -48,7 +90,19 @@ export function RegionToolbar(props: Props) {
   const toggle = (value: typeof open, button: HTMLButtonElement) => {trigger.current = button; setOpen(current => current === value ? null : value);};
   const selectTool = (tool: AnnotationTool) => {props.onTool(tool); setOpen(tool === "text" ? "text" : null);};
   const screen=captureScreen(props.selection,props.screens ?? []);
-  if (!props.selection) return <div className="region-prompt" style={screen ? {left:screen.x+screen.width/2,top:screen.y+8} : undefined}><span>Select area <kbd>Esc</kbd></span><button aria-label="Close area capture" title="Cancel (Escape)" onClick={props.onClose}><X size={15}/></button></div>;
+  const {record} = props;
+  if (!props.selection && record?.active) {
+    // Every display gets its own prompt, so any of them can be recorded whole.
+    const screens = props.screens?.length ? props.screens : [{x: 0, y: 0, ...props.viewport}];
+    return <>{screens.map((each, index) => <div key={index} className="region-prompt" style={{left: each.x + each.width / 2, top: each.y + 8}}>
+      <ModeSwitch record={record}/>
+      <span>Select an area to record <kbd>Esc</kbd></span>
+      <button className="region-prompt-text" title="Record this whole display" onClick={() => record.onFullScreen(index)}><Monitor size={14} aria-hidden/>Full screen</button>
+      <button aria-label="Close area capture" title="Cancel (Escape)" onClick={props.onClose}><X size={15}/></button>
+    </div>)}</>;
+  }
+  if (!props.selection) return <div className="region-prompt" style={screen ? {left:screen.x+screen.width/2,top:screen.y+8} : undefined}>{record && <ModeSwitch record={record}/>}<span>Select area <kbd>Esc</kbd></span><button aria-label="Close area capture" title="Cancel (Escape)" onClick={props.onClose}><X size={15}/></button></div>;
+  if (record?.active) return <RecordBar record={record} selection={props.selection} screens={props.screens ?? []} viewport={props.viewport} onClose={props.onClose}/>;
   const layout = regionToolbarLayout(props.selection, props.viewport,screen);
   const toolButton = ({id, label, icon: Icon, key}: Props["tools"][number]) => <button key={id} aria-label={label} title={key ? `${label} (${key})` : label} aria-keyshortcuts={key} aria-pressed={props.tool === id} disabled={props.disabled} onClick={event => {trigger.current = event.currentTarget;selectTool(id);}}><Icon size={17}/></button>;
   return <div ref={root} className="region-toolbar">

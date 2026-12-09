@@ -6,7 +6,7 @@ The current desktop and Companion have no project-operated upload service, analy
 
 The desktop retains the legacy OmniCopy application-data location for upgrade compatibility. Settings provides storage information. Pause monitoring before copying sensitive information. Supported clipboard privacy flags are respected, but applications may omit those flags. Moving a clip to Trash is reversible. Deleting for good (or emptying Trash) zeroes the clip's text in the database, its log and the search index, and overwrites its image files before deleting them; images are not kept in the app's web cache. Dragged files are overwritten five minutes after the drop, and upgrade backups at the next start. On SSDs the drive itself may keep old blocks for a while, and Windows backups or File History copies are outside the app's control.
 
-**Erase all data** (Settings › Privacy, press and hold) deletes every clip including Trash, all stored images, previews and PDFs, upgrade backups, dragged files, unfinished edits and the app's web cache and storage, using the same overwrite-then-delete steps. Your settings and ignore rules are kept. Uninstalling with "Also delete my clipboard history and settings" ticked removes the whole data folder (`%APPDATA%\omnicopy\OmniCopy`) without overwriting it first.
+**Erase all data** (Settings › Privacy, press and hold) deletes every clip including Trash, all stored images, previews and PDFs, upgrade backups, dragged files, unfinished edits and the app's web cache and storage, using the same overwrite-then-delete steps. Screen recordings are moved to the Windows Recycle Bin rather than overwritten. Your settings and ignore rules are kept. Uninstalling with "Also delete my clipboard history and settings" ticked removes the whole data folder (`%APPDATA%\omnicopy\OmniCopy`) without overwriting it first.
 
 Before a copy is stored, SnipyNest checks it (Settings › Privacy):
 
@@ -15,6 +15,8 @@ Before a copy is stored, SnipyNest checks it (Settings › Privacy):
 - "Ignore next copy", in Settings and the tray menu, skips one copy.
 - Skipped copies are not written to disk or logged; the app shows only that a copy was not saved, never its content.
 - Window titles are stored only if you turn on "Save window titles". Turning it off removes the titles already stored. The app name is always stored.
+
+Screen recordings are made and kept on your PC: MP4 files in `Videos\SnipyNest` (or the folder you choose), listed in the Library with a poster picture, length and file path. The microphone and system sound are recorded only while their switch is on; the device is opened then and closed when it is switched off or the recording ends, so Windows' microphone indicator shows when it is in use. Nothing is uploaded. Unlike images, a recording's file is not overwritten when you delete it: deleting it for good moves it to the Windows Recycle Bin, and Trash keeps the file. Anything on screen in the recorded area is recorded, including notifications, so check the area before sharing a recording.
 
 The Capture Pad can expose previews on screen. Disable it or hide it when sharing a desktop. Browser diagnostics are downloaded only when requested and contain capture stages, coordinates and errors; review files before attaching them publicly. No automatic diagnostic upload is implemented.
 
