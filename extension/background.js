@@ -247,7 +247,7 @@ const recording = createRecordingControl({
   chrome, inject, offscreen, ensureOffscreen, closeOffscreenIfIdle,
   isCapturing: () => starting || controller.getStatus().busy,
   publish: status => {
-    trace({ stage: `record-${status.phase}`, message: status.error });
+    trace({ stage: `record-${status.phase}`, message: status.error, detail: status.detail });
     chrome.runtime.sendMessage({ target: 'popup', action: 'recording-status', status }).catch(() => {});
   },
 });

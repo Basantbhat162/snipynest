@@ -187,7 +187,7 @@ The Companion records the tab you're on, without the browser's own toolbar or ot
 - **Record full page** scrolls the page from top to bottom while it records, at the **Scroll speed** you choose, then stops by itself. Scroll, click or press a key on the page to stop it early. Afterwards the page goes back to where you were.
 - **Tab sound** records what the page plays. You still hear it while recording.
 
-The first time, the browser asks to allow SnipyNest to record tabs and save files. While recording, the toolbar button shows **REC**. Open the popup to see the time, and to **Pause**, **Stop and save** or **Discard**. Press Alt+Shift+R again to stop. Recordings stop by themselves after an hour, or when you close the tab.
+The first time, the browser asks to let SnipyNest manage downloads, so the video is saved to Downloads\SnipyNest by itself. Recording works either way: without it, choose **Save video** when you stop. While recording, the toolbar button shows **REC**. Open the popup to see the time, and to **Pause**, **Stop and save** or **Discard**. Press Alt+Shift+R again to stop. Recordings stop by themselves after an hour, or when you close the tab.
 
 The video is saved as an MP4 in **Downloads\SnipyNest**, and SnipyNest adds it to the Library under **Videos** with a "Browser recording added" notice. It can be played, copied and edited like a screen recording. To keep browser recordings out of the Library, turn off **Add browser recordings to the Library** in **Settings → Capture → Screen recording**. The browser can't record its own pages, extension stores or PDF viewers, and records protected video as black. If your browser asks where to save each download, or saves to another folder, SnipyNest won't see the file.
 

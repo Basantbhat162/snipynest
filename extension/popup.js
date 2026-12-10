@@ -4,7 +4,7 @@ const $ = id => document.getElementById(id);
 const cancelButton = $('cancelBtn');
 const statusText = $('status');
 const progress = $('progress');
-$('extensionVersion').textContent = `Companion · ${chrome.runtime.getManifest?.().version || 'development'}`;
+{ const manifest = chrome.runtime.getManifest?.() || {}; $('extensionVersion').textContent = `Companion · ${manifest.version_name || manifest.version || 'development'}`; }
 let loadedResult;
 let resultRequest = 0;
 let copying = false;
@@ -280,12 +280,19 @@ function renderLastRecording(last) {
   save.hidden = !(last.url && !last.saved);
   if (last.url) { save.href = last.url; save.download = last.name || 'SnipyNest tab.mp4'; }
 }
+/**
+ * Saving to Downloads\SnipyNest needs the optional downloads permission. The browser asks the
+ * first time and answers at once afterwards. It must be asked before any await, while the click
+ * still counts as the person's. The recording never waits for the answer: the browser's prompt
+ * can close the popup, and without the permission Save video keeps the file.
+ */
+function askToSave() {
+  try { return Promise.resolve(chrome.permissions.request({ permissions: ['downloads'] })).catch(() => false); }
+  catch { return Promise.resolve(false); }
+}
 async function startRecording(mode) {
   if (blocked || $('recordTab').disabled) return;
-  // Asked the first time only; the browser answers at once afterwards.
-  let granted = false;
-  try { granted = await chrome.permissions.request({ permissions: ['tabCapture', 'downloads'] }); } catch {}
-  if (!granted) { say('Recording needs permission to record this tab and save the video. Choose Record tab again and select Allow.', 'error'); return; }
+  const saving = askToSave();
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     activeTab = tab;
@@ -294,8 +301,11 @@ async function startRecording(mode) {
     if (!result?.success) { renderRecording({ phase: 'idle', error: result?.error || 'Recording did not start.' }); return; }
     renderRecording(result);
     $('recordStop').focus?.();
-    // The page should be in view while it scrolls.
+    const allowed = await saving;
+    // The page should be in view while it scrolls (after the browser's question, if it asked
+    // one). Without the permission, the finished recording offers Save video when the popup opens.
     if (mode === 'scroll' && typeof close === 'function') close();
+    else if (!allowed) say('Saving to Downloads isn\'t allowed, so the video won\'t be saved by itself. When you stop, choose Save video.', 'idle');
   } catch (error) { renderRecording({ phase: 'idle', error: String(error?.message || error) }); }
 }
 $('recordTab').addEventListener('click', () => void startRecording('tab'));
