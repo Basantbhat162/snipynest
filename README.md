@@ -1,8 +1,8 @@
 # SnipyNest
 
-A Windows clipboard workspace with searchable history, screenshot editing, a Capture toast, and a browser companion for webpage screenshots.
+A Windows clipboard workspace with searchable history, screenshot editing, screen recording, a Capture toast, and a browser companion for webpage screenshots and tab recording.
 
-**SnipyNest 2.0** is a ground-up redesign for Windows 11: a clipboard popup that opens at the text cursor and pastes into any app (terminals included), a Library side panel, a screen snip that freezes every display at once, a Capture toast with Edit and Save as, a faster editor with text typed in place, and a rebuilt browser Companion that renders full pages in one go. See [CHANGELOG.md](CHANGELOG.md).
+**SnipyNest 2.0** is a ground-up redesign for Windows 11: a clipboard popup that opens at the text cursor and pastes into any app (terminals included), a Library side panel, a screen snip that freezes every display at once, a Capture toast with Edit and Save as, a faster editor with text typed in place, and a rebuilt browser Companion that renders full pages in one go. **2.2** adds screen recording: record an area, a display or a browser tab with sound, show your clicks and shortcuts, and trim or crop the video in the built-in editor. See [CHANGELOG.md](CHANGELOG.md).
 
 <p align="center">
   <img src="docs/images/hero.webp" width="900" alt="SnipyNest on Windows 11: the editor with arrows and boxes on a screenshot, the clipboard popup, the Library side panel and the Capture toast">
@@ -10,19 +10,19 @@ A Windows clipboard workspace with searchable history, screenshot editing, a Cap
 
 ## Download for Windows
 
-**[Download Windows installer (.exe)](https://github.com/Basantbhat162/snipynest/releases/download/v2.0.0/SnipyNest_2.0.0_x64-setup.exe)**
+**[Download Windows installer (.exe)](https://github.com/Basantbhat162/snipynest/releases/download/v2.2.0/SnipyNest_2.2.0_x64-setup.exe)**
 
 Windows 10/11 **64-bit (x64)** desktop only. No macOS, Linux, mobile or native ARM64 installer is currently provided. The browser extension is optional and installed separately.
 
 | Download | What to do with it |
 | --- | --- |
-| [Windows installer — 2.0.0](https://github.com/Basantbhat162/snipynest/releases/download/v2.0.0/SnipyNest_2.0.0_x64-setup.exe) | Run the `.exe` to install the desktop app. |
-| [Browser extension — ZIP](https://github.com/Basantbhat162/snipynest/releases/download/v2.0.0/SnipyNest-Companion-2.0.0.zip) | Extract it, then follow the [Load unpacked guide](#install-the-browser-companion). |
-| [SHA-256 checksums](https://github.com/Basantbhat162/snipynest/releases/download/v2.0.0/SHA256SUMS-2.0.0.txt) | Verify the downloaded files. |
+| [Windows installer — 2.2.0](https://github.com/Basantbhat162/snipynest/releases/download/v2.2.0/SnipyNest_2.2.0_x64-setup.exe) | Run the `.exe` to install the desktop app. |
+| [Browser extension — ZIP](https://github.com/Basantbhat162/snipynest/releases/download/v2.2.0/SnipyNest-Companion-2.2.0.zip) | Extract it, then follow the [Load unpacked guide](#install-the-browser-companion). |
+| [SHA-256 checksums](https://github.com/Basantbhat162/snipynest/releases/download/v2.2.0/SHA256SUMS-2.2.0.txt) | Verify the downloaded files. |
 
-[Release notes and all files](https://github.com/Basantbhat162/snipynest/releases/tag/v2.0.0). You do not need Git, a GitHub account or the source-code ZIP to install the app.
+[Release notes and all files](https://github.com/Basantbhat162/snipynest/releases/tag/v2.2.0). You do not need Git, a GitHub account or the source-code ZIP to install the app.
 
-**Release 2.0.0.** Automated checks pass (frontend, Rust and simulated browser tests). The installer is not code-signed, so Windows SmartScreen may warn before it runs. Some hands-on checks are still open, such as every browser on real pages, three-display setups and terminal paste; read the [known limits](docs/VERIFICATION.md). Pages with unusual custom scrolling may need a smaller capture mode.
+**Release 2.2.0.** Automated checks pass (frontend, Rust and simulated browser tests). The installer is not code-signed, so Windows SmartScreen may warn before it runs. Some hands-on checks are still open, such as every browser on real pages, three-display setups and terminal paste; read the [known limits](docs/VERIFICATION.md). Pages with unusual custom scrolling may need a smaller capture mode.
 
 ## A quick look
 
@@ -36,6 +36,10 @@ Windows 10/11 **64-bit (x64)** desktop only. No macOS, Linux, mobile or native A
     <td width="50%"><img src="docs/images/toast.webp" alt="The Capture toast after a screen snip with the picture, Edit, Save as and Delete"><br><b>Capture toast.</b> After a snip: the picture, Edit, Save as and Delete. Drag the picture into any app.</td>
   </tr>
   <tr>
+    <td width="50%"><img src="docs/images/recording.webp" alt="Record mode on the snip screen with an area chosen, the Sound, Mic and Clicks switches and Start, and the recording bar with the time, Pause and Stop"><br><b>Screen recording.</b> Choose an area or a display, switch on sound, mic or clicks, and Start. A small bar shows the time, Pause and Stop.</td>
+    <td width="50%"><img src="docs/images/video-editor.webp" alt="The video editor with Split, Delete part, Crop and Remove sound above the video and a timeline of frames below"><br><b>Video editor.</b> Split, cut out parts, trim, crop and remove sound. The original stays as it was.</td>
+  </tr>
+  <tr>
     <td colspan="2"><img src="docs/images/companion.webp" alt="The browser Companion popup in dark and light themes with Visible area, Full page and Full page as PDF"><br><b>Browser Companion.</b> Capture the visible area, a full page in one image, or a full page as PDF in Brave, Chrome and Edge.</td>
   </tr>
 </table>
@@ -44,9 +48,9 @@ Screenshots come from the real app with made-up sample data (`scripts/readme-scr
 
 ## Download and install
 
-Use the Windows installer link above, or open the [2.0.0 release](https://github.com/Basantbhat162/snipynest/releases/tag/v2.0.0) and expand **Assets**. Choose the `.exe` for the desktop app; the Companion ZIP is a separate optional download. GitHub’s automatically generated “Source code” archives are for developers.
+Use the Windows installer link above, or open the [2.2.0 release](https://github.com/Basantbhat162/snipynest/releases/tag/v2.2.0) and expand **Assets**. Choose the `.exe` for the desktop app; the Companion ZIP is a separate optional download. GitHub’s automatically generated “Source code” archives are for developers.
 
-1. Run `SnipyNest_2.0.0_x64-setup.exe` on Windows 10/11 x64 with WebView2 installed. The installer is unsigned; verify its published SHA-256 checksum before deciding whether to run it. Do not disable antivirus protections.
+1. Run `SnipyNest_2.2.0_x64-setup.exe` on Windows 10/11 x64 with WebView2 installed. The installer is unsigned; verify its published SHA-256 checksum before deciding whether to run it. Do not disable antivirus protections.
 2. Launch SnipyNest. Its tray icon remains available when the window is closed. Press **Ctrl+Shift+V** to open the Library, **Ctrl+Alt+V** for the clipboard popup and **Ctrl+Shift+S** to snip the screen. Change any of them in Settings.
 3. Copy text or take a Windows screenshot. With monitoring enabled, it appears in the Library. Pause monitoring before handling sensitive clipboard data.
 
@@ -56,13 +60,13 @@ Use the Windows installer link above, or open the [2.0.0 release](https://github
 
 The extension is currently distributed unpacked, not through a browser store.
 
-1. [Download the extension ZIP](https://github.com/Basantbhat162/snipynest/releases/download/v2.0.0/SnipyNest-Companion-2.0.0.zip), right-click it in Windows Explorer, choose **Extract All**, and keep the extracted folder in a permanent location.
+1. [Download the extension ZIP](https://github.com/Basantbhat162/snipynest/releases/download/v2.2.0/SnipyNest-Companion-2.2.0.zip), right-click it in Windows Explorer, choose **Extract All**, and keep the extracted folder in a permanent location.
 2. Open `brave://extensions`, `chrome://extensions`, or `edge://extensions` in your browser.
 3. Enable **Developer mode**, choose **Load unpacked**, and select the extracted folder containing `manifest.json`.
 4. Pin SnipyNest Companion to the toolbar. Open a normal webpage and choose **Visible area**, **Full page** or **Full page as PDF** (or press V, F or P). **More ways to capture** has Area, Element, In 3 seconds, Scrolling panel and Loaded feed. The first Full page asks whether the browser may render the page in one go (it shows a "started debugging" bar while it works) or use the slower scroll-and-stitch way.
 5. Use **Copy image** or **Save PNG**. Keep the desktop app running with monitoring enabled if you want copied captures saved in the Library.
 
-For updates, extract the new ZIP into the existing extension folder (or remove the old unpacked entry and load the new folder). Click **Reload** in browser extension management, confirm version **2.0.0**, and refresh the page before capturing. Desktop installation does not update the extension. See the [Companion guide](extension/README.md) for modes, errors and limits.
+For updates, extract the new ZIP into the existing extension folder (or remove the old unpacked entry and load the new folder). Click **Reload** in browser extension management, confirm version **2.2.0**, and refresh the page before capturing. Desktop installation does not update the extension. See the [Companion guide](extension/README.md) for modes, errors and limits.
 
 ## Appearance
 
@@ -155,7 +159,7 @@ Quick monitor capture hides SnipyNest surfaces first. **Settings → Shortcuts �
 
 ### Record your screen
 
-Open Screen snip and choose **Record** at the top (or the tray's **Record screen**, or the Record screen shortcut you set in **Settings → Capture → Screen recording**). Drag to choose an area, or choose **Full screen** on the display you want. With more than one display, **Display** opens a list of your displays (numbered left to right, with their sizes, and a small map); pointing at one outlines it, and choosing one, or pressing its number, selects that whole display. The bar beside the area shows its size and three switches: **Sound** (what your PC plays), **Mic** and **Clicks** (below). Sound and Mic start off, and SnipyNest remembers how you left them. Press **Start** or Enter.
+Open Screen snip and choose **Record** at the top (or the tray's **Record screen**, or the Record screen shortcut you set in **Settings → Capture → Screen recording**). Drag to choose an area, or choose **Full screen** on the display you want. With more than one display, **Display** opens a list of your displays (numbered as in Windows Settings, with their sizes, and a small map); pointing at one outlines it, and choosing one, or pressing its number, selects that whole display. The bar beside the area shows its size and three switches: **Sound** (what your PC plays), **Mic** and **Clicks** (below). Sound and Mic start off, and SnipyNest remembers how you left them. Press **Start** or Enter.
 
 After a 3, 2, 1 countdown (you can turn it off in Settings), recording starts. A thin red frame marks the area, and the **recording bar** sits beside it with the time, **Pause**, **Stop**, the sound switches and **Discard**, which asks before deleting. Neither the frame nor the bar appears in the video. Press the shortcut again, or choose **Stop recording** in the tray, to stop.
 

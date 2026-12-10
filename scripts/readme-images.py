@@ -103,6 +103,16 @@ toast = backdrop(1000, 760).convert("RGBA")
 place(toast, "toast-dark", (1000 - 592) / 2, 110, radius=None)
 save(toast, "toast")
 
+# Screen recording: Record mode with an area chosen, and the recording bar while recording.
+recording = backdrop(2400, 1700).convert("RGBA")
+w, h = place(recording, "record-dark", (2400 - 1920 * 0.95) / 2, 110, scale=0.95)
+place(recording, "recording-bar-dark", (2400 - 912) / 2, 110 + h + 110, radius=None)
+save(recording, "recording")
+
+video = backdrop(2400, 1700).convert("RGBA")
+place(video, "video-editor-dark", (2400 - 2560 * 0.82) / 2, 120, scale=0.82)
+save(video, "video-editor")
+
 companion = backdrop(1800, 1060).convert("RGBA")
 w, _ = place(companion, "companion-dark", 170, 120)
 place(companion, "companion-light", 170 + w + 140, 120)

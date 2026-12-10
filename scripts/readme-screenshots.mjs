@@ -125,6 +125,22 @@ try {
   await sleep(300);
   await shot("editor-dark");
 
+  // Screen recording: Record mode on the snip screen with an area chosen, the recording bar,
+  // and the video editor (its video is recorded in the page from a synthetic canvas).
+  await open(harness("&surface=record"), 960, 600, "dark", "document.querySelector('.region-prompt') && document.querySelector('canvas')");
+  await drag([150, 120], [810, 470]);
+  await until("document.querySelector('.region-record-bar')");
+  // The magnifier follows the pointer; it isn't part of this picture.
+  await js("document.querySelector('.snip-loupe')?.setAttribute('hidden', ''), true");
+  await sleep(300);
+  await shot("record-dark");
+  await open(harness("&surface=bar&phase=recording"), 456, 64, "dark", "document.querySelector('[role=timer], .recording-bar, button')");
+  await shot("recording-bar-dark");
+  await open(`${origin}/tests/ui-harness.html?surface=video`, 1280, 760, "dark", "document.querySelector('.ve-frame')?.style.visibility === 'visible' && document.querySelector('video')?.readyState >= 2");
+  await until("document.querySelectorAll('.ve-thumbs canvas').length", 8000);
+  await sleep(2500);
+  await shot("video-editor-dark");
+
   await cdp("Page.addScriptToEvaluateOnNewDocument", { source: chromeStub });
   for (const scheme of ["dark", "light"]) {
     await open(`${origin}/extension/popup.html`, 360, 200, scheme, "document.querySelector('#quickFull') && document.querySelector('#readyView') && !document.querySelector('#readyView').hidden");

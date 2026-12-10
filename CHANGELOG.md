@@ -1,6 +1,20 @@
 # Changelog
 
-## 2.1.0 — unreleased
+## 2.2.0 — 2026-12-11
+
+Screen and browser recording.
+
+- **Record your screen.** The snip screen has **Snip | Record**. Choose an area, **Full screen**, or a whole display from **Display** (numbered as in Windows Settings), switch on **Sound**, **Mic** or **Clicks**, and press **Start**. After a 3-2-1 countdown a small recording bar shows the time, Pause, Stop, the sound switches and Discard; a red frame marks the area. Neither appears in the video. The tray's **Record screen** and an optional shortcut start and stop it too.
+- **Fast and light.** Windows.Graphics.Capture pictures are cut, scaled and converted on the graphics card and encoded to H.264 by the hardware encoder (software when there is none), at a steady 30 or 60 fps. System sound and the mic are mixed on the same clock. A recording cut short by a crash is recovered at the next start.
+- **Clicks and keys** (off by default) draws a ring where you click and a label for shortcuts such as Ctrl + C into the video only. Typed letters, numbers and symbols are never shown.
+- **Videos in the Library.** Recordings are saved as MP4 in Videos\SnipyNest and listed under **Videos** with a player. Copy and drag give the video file; deleting for good moves it to the Recycle Bin.
+- **Video editor.** Split, delete parts, trim, crop, remove sound, undo and redo, then **Save as new** or **Replace original**. Cuts are frame-exact, and the original is never changed unless you replace it. **Save frame** saves a picture.
+- **Record a browser tab** with the Companion: **Record tab** (Alt+Shift+R) or **Record full page**, which scrolls the page while it records. The video goes to Downloads\SnipyNest and SnipyNest adds it to the Library.
+- **Snip screen:** every display shows the bar with Full screen and Display; right-click has Snip/Record this display, Switch to Record/Snip and Cancel capture. Choosing a display no longer shifts the frozen picture, and a handle at the desktop's edge no longer scrolls it.
+
+Known limits: a recording covers one display (an area across two is cut to the display holding its centre); protected video records as black; the installer isn't code-signed. Start after choosing another display, on the owner's three displays, is not yet confirmed by hand. See docs/VERIFICATION.md.
+
+## 2.1.0 — 2026-12-09
 
 Fixes from the owner's report on 2.0.0 (a busy PC with three displays).
 
