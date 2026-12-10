@@ -285,7 +285,7 @@ function RecordFixture() {
   // the left, the main display, a small one on the right).
   const three = new URLSearchParams(location.search).get("displays") === "3";
   const screens = three ? desktopScreens : [{ x: 0, y: 0, width: 960, height: 600 }];
-  return <AnnotatorModal regionCapture={{ id: "fixture-record", image: three ? desktopImage() : image, screens, main: three ? { x: 1080, y: 420 } : undefined }} quickCrop clip={clips[0]} onClose={() => { document.body.dataset.closed = "true"; }} onSave={async () => {}} onCopyResult={async () => {}}
+  return <AnnotatorModal regionCapture={{ id: "fixture-record", image: three ? desktopImage() : image, screens, main: three ? { x: 1080, y: 420 } : undefined, numbers: three ? [3, 2, 1] : undefined }} quickCrop clip={clips[0]} onClose={() => { document.body.dataset.closed = "true"; }} onSave={async () => {}} onCopyResult={async () => {}}
     record={{ active, onMode: setActive, recording: false, ...sound, onSound: setSound, allDisplays: three, onStart: async area => { document.body.dataset.recording = JSON.stringify(area); } }} />;
 }
 const { PopupModel } = await import("../src/clipboard/model");

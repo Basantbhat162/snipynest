@@ -1,3 +1,26 @@
+# Verification: Display menu fixes, the prompt on every display, the right-click menu (2.2 fixes, PR 2 follow-up), December 10, 2026
+
+The owner's report on the first Display menu, tried on three real displays: choosing a display made the main display's picture jump a little to the left, "3" was not the display they meant, Snip mode showed its prompt on one display only, and the prompt bar and the right-click menu looked unfinished. On `feat/record-bar-displays` (ADR 0036, amended again).
+
+**Reproduced first, on the real displays** (debug app with its own data folder, driven through WebView2's DevTools port; DOM numbers and timings only, no screenshots of the desktop):
+- Before: after choosing the left display, the frozen desktop measured 4356 × 1916 at (0, 2) instead of 4366 × 1920 at (0, 0); after the right display, 4343 × 1910 at (12, 5). A scroll bar had appeared on the stage and the picture was rescaled. Snip mode had 1 prompt; Record mode 3. The menu read "1 Left, 2 Main, 3 Right", while Windows numbers them 3, 2, 1.
+- The menu itself was not slow: it opened in 5–69 ms and a choice took 8–148 ms (the first one, while the page warmed up). From Start, recording began 3.8–4.1 s later, of which 3 s is the countdown (Settings › Recording › Countdown turns it off).
+
+**After the fix, the same live run, four rounds in a row, each recording and saving:**
+- The frozen desktop stays 4366 × 1920 at (0, 0) after choosing any display.
+- Snip and Record mode both show 3 prompts. The menu reads "1 Right 1366 × 768, 2 Main 1920 × 1080, 3 Left · this display 1080 × 1920", as Windows numbers them.
+- All four recordings (right, main, left, right) started and saved; none failed on a second or later try. The test videos were deleted afterwards.
+
+**Also ran:**
+- Headless Edge through the UI harness, CPU slowed 4x, 87 of 87 checks, screenshots viewed. New: choosing a display doesn't move the frozen desktop; key 3 picks Windows display 3; in Snip mode a prompt on every display with 30 px controls and named buttons; the right-click menu's rows, 32 px tall with aligned labels, focus on the first row, arrows, Escape closing only the menu, and **Snip this display** selecting the display; the prompt inside the window at 390, 1366, 1440 and 1920 px in both modes with no label cut.
+- New unit tests: Windows numbers (and the fallbacks for missing, zero or repeated numbers), Snip mode's prompt on every display, the right-click menu, and Rust `display_number` parsing.
+- `pnpm check`; `pnpm test` (310 tests); `pnpm build`; `cargo test --locked` (205 passed, 23 ignored).
+
+**Not checked:**
+- Windows' device number usually matches the number in Settings › Display, but Windows doesn't promise it; on a PC where they differ the menu shows the device number.
+- The installed build on the owner's displays with a real mouse, and mixed display scaling on real hardware (this PC runs all three displays at 100%).
+- All displays recording is still not built.
+
 # Verification: Record bar and Display menu (2.2 fixes, PR 2), December 10, 2026
 
 The owner's report: the Record bar's Start button "looks very weird", and a request to pick any display (or all of them) from the snip screen. On `feat/record-bar-displays`, stacked on PR 1 (ADR 0036, amended).

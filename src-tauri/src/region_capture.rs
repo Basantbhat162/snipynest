@@ -19,6 +19,8 @@ struct Session {
     screens: Vec<ScreenRect>,
     /// The desktop position of the frame's top-left pixel.
     origin: (i32, i32),
+    /// Windows' number for each display, in `screens` order (0 when unknown).
+    numbers: Vec<u32>,
     mode: Mode,
     active: Arc<std::sync::atomic::AtomicBool>,
     copying: Arc<std::sync::atomic::AtomicBool>,
@@ -28,7 +30,7 @@ struct Session {
 pub struct RegionState(Mutex<Option<Session>>, std::sync::atomic::AtomicUsize);
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Snapshot { id: String, screens: Vec<ScreenRect>, mode: Mode, recording: bool, sound: Sound, main: MainDisplay }
+pub struct Snapshot { id: String, screens: Vec<ScreenRect>, mode: Mode, recording: bool, sound: Sound, main: MainDisplay, numbers: Vec<u32> }
 /// Where the Windows main display's top-left corner is in the frame (Windows puts it at 0,0 of
 /// the desktop), so the Display menu can name it "Main".
 #[derive(Clone, Copy, serde::Serialize)]
@@ -106,6 +108,7 @@ pub async fn start_mode(app: tauri::AppHandle, mode: Mode) -> Result<(), String>
         let _ = send.send(result);
     }).map_err(|e| e.to_string())?;
     let (rect,screens,displays,covered) = tauri::async_runtime::spawn_blocking(move || receive.recv()).await.map_err(|e| e.to_string())?.map_err(|_| "Area capture preparation stopped")??;
+    let numbers = crate::screen_capture::display_numbers(&displays);
     crate::perf::mark("snip", "prepared");
     let frame = tauri::async_runtime::spawn_blocking(move || {
         // A just-hidden SnipyNest window must leave the composed desktop before it freezes.
@@ -127,7 +130,7 @@ pub async fn start_mode(app: tauri::AppHandle, mode: Mode) -> Result<(), String>
     let id = uuid::Uuid::new_v4().to_string();
     restore.disarm();
     let frame = Arc::new(frame);
-    *app.state::<RegionState>().0.lock() = Some(Session { id: id.clone(), frame: frame.clone(), screens: screens.clone(), origin: (rect.x, rect.y), mode, active:Arc::new(std::sync::atomic::AtomicBool::new(true)), copying:Arc::new(std::sync::atomic::AtomicBool::new(false)), _guard: guard });
+    *app.state::<RegionState>().0.lock() = Some(Session { id: id.clone(), frame: frame.clone(), screens: screens.clone(), origin: (rect.x, rect.y), numbers: numbers.clone(), mode, active:Arc::new(std::sync::atomic::AtomicBool::new(true)), copying:Arc::new(std::sync::atomic::AtomicBool::new(false)), _guard: guard });
     // Freeze the screen now; the overlay replaces the freeze when it has drawn the frame.
     // A freeze that cannot show only costs the head start, never the snip.
     let (sent, shown) = std::sync::mpsc::channel();
@@ -140,7 +143,7 @@ pub async fn start_mode(app: tauri::AppHandle, mode: Mode) -> Result<(), String>
     let frozen = tauri::async_runtime::spawn_blocking(move || shown.recv_timeout(std::time::Duration::from_secs(2)).unwrap_or(false)).await.unwrap_or(false);
     crate::perf::mark_with("snip", "frozen", || format!("shown={frozen}"));
     let recording = crate::recording::session::busy(&app);
-    if let Err(error) = app.emit_to("capture-overlay", "region-start", &Snapshot { id: id.clone(), screens, mode, recording, sound: last_sound(&app), main: MainDisplay { x: -rect.x, y: -rect.y } }) { cancel(&app); return Err(error.to_string()); }
+    if let Err(error) = app.emit_to("capture-overlay", "region-start", &Snapshot { id: id.clone(), screens, mode, recording, sound: last_sound(&app), main: MainDisplay { x: -rect.x, y: -rect.y }, numbers: numbers.clone() }) { cancel(&app); return Err(error.to_string()); }
     crate::perf::mark("snip", "event_sent");
     // A failed WebView load cannot retain the screenshot/capture reservation forever.
     std::thread::spawn(move || {
@@ -163,7 +166,7 @@ fn require_overlay(window: &tauri::WebviewWindow) -> Result<(), String> {
 pub fn get_region_capture_snapshot(window: tauri::WebviewWindow, state: tauri::State<'_, RegionState>) -> Result<Option<Snapshot>, String> {
     require_overlay(&window)?;
     let recording = crate::recording::session::busy(window.app_handle());
-    Ok(state.0.lock().as_ref().map(|session| Snapshot { id: session.id.clone(), screens:session.screens.clone(), mode: session.mode, recording, sound: last_sound(window.app_handle()), main: MainDisplay { x: -session.origin.0, y: -session.origin.1 } }))
+    Ok(state.0.lock().as_ref().map(|session| Snapshot { id: session.id.clone(), screens:session.screens.clone(), mode: session.mode, recording, sound: last_sound(window.app_handle()), main: MainDisplay { x: -session.origin.0, y: -session.origin.1 }, numbers: session.numbers.clone() }))
 }
 
 #[tauri::command]

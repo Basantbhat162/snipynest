@@ -30,6 +30,8 @@ import {Loupe} from "./annotator/Loupe";
 import {CropActions} from "./annotator/CropActions";
 import {EditorFeedback, ZoomPill} from "./annotator/Feedback";
 import {ClosePrompt, RegionContextMenu} from "./annotator/Dialogs";
+import type {RegionMenuItem} from "./annotator/Dialogs";
+import {Monitor, Scissors, Video, X} from "lucide-react";
 
 /** A text label being typed or changed in place. `index` is the label being changed, or null. */
 type TextEdit = {x: number; y: number; index: number | null; value: string; color: string; width: number; background: boolean};
@@ -44,7 +46,7 @@ function textWidth(lines: string[], font: string, size: number) {
 }
 
 interface AnnotatorModalProps {
-  regionCapture?: {id: string; image: string; screens?: Rectangle[]; main?: {x: number; y: number}; sourceDecoded?:()=>void};
+  regionCapture?: {id: string; image: string; screens?: Rectangle[]; main?: {x: number; y: number}; numbers?: number[]; sourceDecoded?:()=>void};
   quickCrop?: boolean;
   clip: Clip | null;
   onClose: () => void;
@@ -140,7 +142,7 @@ export function AnnotatorModal({
   const [zoom, setZoom] = useState<number | null>(null);
   const [viewport, setViewport] = useState({ width: 1, height: 1 });
   const [regionBounds, setRegionBounds] = useState<Rectangle | null>(null);
-  const [contextMenu, setContextMenu] = useState<{x:number;y:number} | null>(null);
+  const [contextMenu, setContextMenu] = useState<{x:number;y:number;screen:number} | null>(null);
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -874,6 +876,7 @@ export function AnnotatorModal({
     },
     displays: regionCapture?.screens,
     main: regionCapture?.main,
+    numbers: regionCapture?.numbers,
     onAllDisplays: record.allDisplays ? () => {
       const all = allDisplaysArea(regionCapture?.screens ?? []);
       if (!all || busyRef.current || gestureRef.current || cropDrag.current) return;
@@ -882,6 +885,20 @@ export function AnnotatorModal({
     } : undefined,
   };
   const locked = !!busy || drawing;
+  /** The right-click menu's rows, for the display it opened on. */
+  const contextItems = (screen: number): RegionMenuItem[] => {
+    const done = (action: () => void) => () => { setContextMenu(null); modalRef.current?.focus({preventScroll: true}); action(); };
+    const items: RegionMenuItem[] = [];
+    if (recordControls && regionCapture?.screens?.[screen]) {
+      items.push({id: "display", label: recordActive ? "Record this display" : "Snip this display", icon: Monitor, disabled: !!busy, onSelect: done(() => recordControls.onFullScreen(screen))});
+      items.push(recordActive
+        ? {id: "mode", label: "Switch to Snip", icon: Scissors, disabled: !!busy || starting, onSelect: done(() => recordControls.onMode(false))}
+        : {id: "mode", label: "Switch to Record", icon: Video, disabled: !!busy || recordControls.recording, onSelect: done(() => recordControls.onMode(true))});
+    }
+    items.push({id: "cancel", label: "Cancel capture", icon: X, shortcut: "Esc", disabled: !!busy, separatorBefore: items.length > 0,
+      onSelect: () => {setContextMenu(null);cancelCropGesture();if(gestureRef.current)cancelGesture();void finishClose().catch(error=>setError(messageOf(error)));}});
+    return items;
+  };
   const changeCropMode = (next: CropMode) => {
     setCropMode(next);
     setCrop(next === "adjust" ? initialCrop(image!.width, image!.height, aspect) : null);
@@ -928,14 +945,15 @@ export function AnnotatorModal({
         if (!regionCapture) return;
         event.preventDefault();
         const screen=captureScreen({x:event.clientX,y:event.clientY,width:1,height:1},captureScreens ?? []) ?? {x:0,y:0,...viewport};
-        setContextMenu({x:Math.max(screen.x+8,Math.min(event.clientX,screen.x+screen.width-208)),y:Math.max(screen.y+8,Math.min(event.clientY,screen.y+screen.height-48))});
+        const index=Math.max(0,(captureScreens ?? []).indexOf(screen));
+        // The menu is 240 × 136 at most; keep it whole on the display it opened on.
+        setContextMenu({x:Math.max(screen.x+8,Math.min(event.clientX,screen.x+screen.width-248)),y:Math.max(screen.y+8,Math.min(event.clientY,screen.y+screen.height-144)),screen:index});
       }}
       onPointerDownCapture={event => {if (!(event.target as HTMLElement).closest("[data-region-context]")) setContextMenu(null);}}
     >
       {regionCapture && <h2 id="annotator-title" className="region-sr-only">Area capture</h2>}
-      {regionCapture && contextMenu && <RegionContextMenu position={contextMenu} disabled={!!busy}
-        onDismiss={() => {setContextMenu(null); modalRef.current?.focus();}}
-        onCancelCapture={() => {setContextMenu(null);cancelCropGesture();if(gestureRef.current)cancelGesture();void finishClose().catch(error=>setError(messageOf(error)));}}/>}
+      {regionCapture && contextMenu && <RegionContextMenu position={contextMenu} items={contextItems(contextMenu.screen)}
+        onDismiss={() => {setContextMenu(null); modalRef.current?.focus({preventScroll: true});}}/>}
       {!regionCapture && <div className="annotator-controls">
       <AnnotatorHeader title={quickCrop ? "Quick edit" : "Edit image"} size={image ?? null} mode={mode} docked={docked}
         locked={locked} closeLocked={!!busy} onMode={next => void switchMode(next)} onClose={close}
@@ -951,7 +969,7 @@ export function AnnotatorModal({
         onZoom={changeZoom} onZoomToggle={() => setZoom(zoom === null ? 1 : null)}/>
       </div>}
       <div
-        className={`annotator-stage ${tool === "pan" ? "is-pan" : tool === "select" ? "is-select" : ""}`}
+        className={`annotator-stage ${tool === "pan" ? "is-pan" : tool === "select" ? "is-select" : ""}${regionCapture && zoom === null ? " is-fixed" : ""}`}
         ref={stageRef}
         onScroll={() => {requestPaint(); if (regionCapture) updateRegionBounds();}}
       >

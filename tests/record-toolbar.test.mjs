@@ -68,10 +68,21 @@ test("the Display menu lists every display, marks this one, and offers All displ
   assert.deepEqual(all, [true]);
 });
 
-test("Snip mode keeps one prompt, with the switch to Record", () => {
-  const modes = [];
-  const {nodes, buttons, text} = toolbar({selection: null, screens, record: record({active: false, onMode: value => modes.push(value)})});
-  assert.equal(nodes.filter(n => n.props?.className === "region-prompt").length, 1);
+test("Snip mode has the same prompt on every display, with the switch to Record", () => {
+  const modes = [], chosen = [];
+  const {nodes, buttons, text} = toolbar({selection: null, screens, record: record({active: false, onMode: value => modes.push(value), onFullScreen: index => chosen.push(index)})});
+  const prompts = nodes.filter(n => n.props?.className === "region-prompt");
+  assert.equal(prompts.length, 2, "one prompt per display, as in Record mode");
+  assert.deepEqual(prompts.map(p => p.props.style.left), [960, 2560], "centred on its display");
+  assert.equal(buttons.filter(b => text(b) === "Full screen").length, 2);
+  assert.equal(buttons.filter(b => text(b) === "Display").length, 2);
+  assert.equal(buttons.find(b => text(b) === "Full screen").props.title, "Snip this whole display");
+  buttons.filter(b => text(b) === "Full screen")[1].props.onClick();
+  assert.deepEqual(chosen, [1]);
+  assert.equal(nodes.filter(n => n.type === "kbd").length, 0, "no key caps squeezed into the bar");
+  const plain = toolbar({selection: null, screens});
+  assert.equal(plain.nodes.filter(n => n.props?.className === "region-prompt").length, 2, "without recording too");
+  assert.ok(plain.buttons.every(b => b.props["aria-label"] || plain.text(b)));
   buttons.find(b => text(b) === "Record").props.onClick();
   assert.deepEqual(modes, [true]);
   const recording = toolbar({selection: null, screens, record: record({active: false, recording: true})});

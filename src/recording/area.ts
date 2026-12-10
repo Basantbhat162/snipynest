@@ -47,7 +47,11 @@ export function recordBarPosition(selection: Rectangle, bar: {width: number; hei
 export interface DisplayChoice {
   /** Index into the snip screen's display list. */
   index: number;
-  /** 1, 2, 3… from left to right (then top to bottom), as the menu and its keys number them. */
+  /**
+   * Windows' number for the display (the one Settings › Display shows) when Windows gave every
+   * display a different one; else 1, 2, 3… from left to right, then top to bottom. The menu
+   * lists displays by this number and its keys 1–9 choose them.
+   */
   number: number;
   /** "Main" for the Windows main display, else where it sits from it: "Left", "Right 2", "Above". */
   name: string;
@@ -60,8 +64,9 @@ export interface DisplayChoice {
  * Windows main display's top-left corner in the same pixels (Windows puts it at 0,0 of the
  * desktop), so it can be told apart when a display sits to its left or above it.
  */
-export function displayChoices(screens: readonly Rectangle[], main: {x: number; y: number} = {x: 0, y: 0}): DisplayChoice[] {
+export function displayChoices(screens: readonly Rectangle[], main: {x: number; y: number} = {x: 0, y: 0}, numbers?: readonly number[]): DisplayChoice[] {
   const order = screens.map((screen, index) => ({screen, index})).sort((a, b) => a.screen.x - b.screen.x || a.screen.y - b.screen.y);
+  const windows = numbers?.length === screens.length && numbers.every(number => Number.isInteger(number) && number > 0) && new Set(numbers).size === numbers.length ? numbers : null;
   const found = screens.findIndex(screen => screen.x === main.x && screen.y === main.y);
   // Without the main display (an older snip screen), the leftmost one is the reference.
   const mainIndex = found >= 0 ? found : order[0]?.index ?? -1;
@@ -82,7 +87,8 @@ export function displayChoices(screens: readonly Rectangle[], main: {x: number; 
     seen.set(base, count);
     named.set(index, count === 1 ? base : `${base} ${count}`);
   }
-  return order.map(({screen, index}, position) => ({index, number: position + 1, name: index === mainIndex ? "Main" : named.get(index) ?? "Display", width: Math.round(screen.width), height: Math.round(screen.height)}));
+  const choices = order.map(({screen, index}, position) => ({index, number: windows ? windows[index] : position + 1, name: index === mainIndex ? "Main" : named.get(index) ?? "Display", width: Math.round(screen.width), height: Math.round(screen.height)}));
+  return windows ? choices.sort((a, b) => a.number - b.number) : choices;
 }
 
 /** The rectangle around every display: what "All displays" records. */

@@ -32,6 +32,27 @@ pub fn desktop_rect() -> Result<ScreenRect, String> {
     pixel_length(rect.width, rect.height)?;
     Ok(rect)
 }
+/// Windows' own number for each display (`\\.\DISPLAY2` is 2), the number Settings › Display
+/// shows in most setups; 0 when Windows doesn't say.
+pub fn display_numbers(displays: &[ScreenRect]) -> Vec<u32> {
+    use windows_sys::Win32::Foundation::POINT;
+    displays.iter().map(|display| unsafe {
+        let centre = POINT { x: display.x + display.width / 2, y: display.y + display.height / 2 };
+        let monitor = MonitorFromPoint(centre, MONITOR_DEFAULTTONULL);
+        if monitor.is_null() { return 0; }
+        let mut info: MONITORINFOEXW = std::mem::zeroed();
+        info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+        if GetMonitorInfoW(monitor, &mut info as *mut MONITORINFOEXW as *mut MONITORINFO) == 0 { return 0; }
+        let end = info.szDevice.iter().position(|&unit| unit == 0).unwrap_or(info.szDevice.len());
+        display_number(&String::from_utf16_lossy(&info.szDevice[..end])).unwrap_or(0)
+    }).collect()
+}
+/// The number at the end of a display's device name, such as `\\.\DISPLAY3`.
+pub fn display_number(device: &str) -> Option<u32> {
+    let name = device.trim_start_matches(['\\', '.']);
+    let digits = name.strip_prefix("DISPLAY").or_else(|| name.strip_prefix("display"))?;
+    digits.parse().ok().filter(|number| *number > 0)
+}
 pub fn desktop_monitors(bounds: ScreenRect) -> Vec<ScreenRect> {
     unsafe extern "system" fn collect(_:HMONITOR,_:HDC,rect:*mut windows_sys::Win32::Foundation::RECT,data:isize)->i32 {
         if let Some(rect)=rect.as_ref(){
@@ -362,6 +383,16 @@ pub fn capture_frame(rect: ScreenRect) -> Result<CaptureFrame, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn display_numbers_come_from_windows_device_names() {
+        assert_eq!(display_number(r"\\.\DISPLAY3"), Some(3));
+        assert_eq!(display_number(r"\\.\DISPLAY12"), Some(12));
+        assert_eq!(display_number("DISPLAY1"), Some(1));
+        assert_eq!(display_number(r"\\.\DISPLAY0"), None);
+        assert_eq!(display_number(r"\\.\DISPLAY"), None);
+        assert_eq!(display_number(r"\\.\WinDisc"), None);
+        assert_eq!(display_number(""), None);
+    }
     #[test]
     fn binary_frame_and_native_crop_preserve_every_source_pixel() {
         let frame=CaptureFrame::from_bgra(3,2,vec![3,2,1,0, 6,5,4,0, 9,8,7,0, 12,11,10,0, 15,14,13,0, 18,17,16,0]).unwrap();

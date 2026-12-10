@@ -9,7 +9,7 @@ import {perfMark} from "../lib/perf";
 
 type Sound = {systemAudio: boolean; mic: boolean; input: boolean};
 /** The snip screen's frame. `mode` is what it opened for (the Record shortcut opens Record). */
-type Snapshot = {id: string; image: string; screens?: Rectangle[]; main?: {x: number; y: number}; mode?: "snip" | "record"; recording?: boolean; sound?: Sound; sourceDecoded?:()=>void};
+type Snapshot = {id: string; image: string; screens?: Rectangle[]; main?: {x: number; y: number}; numbers?: number[]; mode?: "snip" | "record"; recording?: boolean; sound?: Sound; sourceDecoded?:()=>void};
 export function RegionCapture() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [recordMode, setRecordMode] = useState(false);

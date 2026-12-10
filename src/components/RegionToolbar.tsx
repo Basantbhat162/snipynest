@@ -28,6 +28,8 @@ export interface RecordControls {
   displays?: readonly Rectangle[];
   /** The Windows main display's top-left corner in frame pixels. */
   main?: {x: number; y: number};
+  /** Windows' number for each display, in `displays` order (0 when unknown). */
+  numbers?: number[];
   /** Selects every display at once; absent where recording them together isn't available. */
   onAllDisplays?: () => void;
 }
@@ -96,16 +98,17 @@ function RecordBar({record, selection, screens, viewport, onClose}: {record: Rec
  */
 export function DisplayMenu({record, screens, here, shown, onShow, onClose}: {record: RecordControls; screens: readonly Rectangle[]; here: number; shown: number | "all"; onShow: (shown: number | "all") => void; onClose: (refocus: boolean) => void}) {
   const displays = record.displays?.length === screens.length ? record.displays : screens;
-  const choices = displayChoices(displays, record.main);
+  const choices = displayChoices(displays, record.main, record.numbers);
   const all = record.onAllDisplays && screens.length > 1 ? allDisplaysArea(displays) : null;
   const setShown = onShow;
   const list = useRef<HTMLDivElement>(null);
-  useEffect(() => { list.current?.querySelector<HTMLElement>(`[data-display="${here}"]`)?.focus(); }, [here]);
+  // preventScroll: focusing must never scroll the frozen desktop under the menu.
+  useEffect(() => { list.current?.querySelector<HTMLElement>(`[data-display="${here}"]`)?.focus({preventScroll: true}); }, [here]);
   const choose = (index: number | "all") => { onClose(false); if (index === "all") record.onAllDisplays?.(); else record.onFullScreen(index); };
   const rows = () => Array.from(list.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? []);
   const keydown = (event: ReactKeyboardEvent) => {
     const items = rows(), at = items.indexOf(document.activeElement as HTMLElement);
-    const move = (to: number) => { event.preventDefault(); items[(to + items.length) % items.length]?.focus(); };
+    const move = (to: number) => { event.preventDefault(); items[(to + items.length) % items.length]?.focus({preventScroll: true}); };
     if (event.key === "ArrowDown") move(at + 1);
     else if (event.key === "ArrowUp") move(at - 1);
     else if (event.key === "Home") move(0);
@@ -120,7 +123,7 @@ export function DisplayMenu({record, screens, here, shown, onShow, onClose}: {re
   // The small map: the displays' real arrangement, scaled into 200 × 72.
   const box = allDisplaysArea(displays)!;
   const fit = Math.min(200 / box.width, 72 / box.height);
-  return <div ref={list} className="region-display-menu" data-region-popover role="menu" aria-label="Record a display" onKeyDown={keydown}>
+  return <div ref={list} className="region-display-menu" data-region-popover role="menu" aria-label={record.active ? "Record a display" : "Snip a display"} onKeyDown={keydown}>
       <div className="region-display-map" aria-hidden style={{width: Math.round(box.width * fit), height: Math.round(box.height * fit)}}>
         {choices.map(choice => { const each = displays[choice.index]; return <span key={choice.index} data-shown={shown === choice.index || shown === "all" || undefined} data-here={choice.index === here || undefined} style={{left: (each.x - box.x) * fit, top: (each.y - box.y) * fit, width: each.width * fit, height: each.height * fit}} onPointerEnter={() => setShown(choice.index)} onClick={() => choose(choice.index)}>{choice.number}</span>; })}
       </div>
@@ -140,8 +143,11 @@ export function DisplayMenu({record, screens, here, shown, onShow, onClose}: {re
     </div>;
 }
 
-/** A Record prompt with its Display button and menu, one per display. */
-function RecordPrompt({record, screens, index, onClose}: {record: RecordControls; screens: readonly Rectangle[]; index: number; onClose: () => void}) {
+/**
+ * The bar at the top of each display before an area is chosen, in Snip and Record mode alike:
+ * Snip | Record, what to do, Full screen and Display (every display, as a menu), and Close.
+ */
+function CapturePrompt({record, screens, index, onClose}: {record?: RecordControls; screens: readonly Rectangle[]; index: number; onClose: () => void}) {
   const [menu, setMenu] = useState(false);
   const [shown, setShown] = useState<number | "all">(index);
   const button = useRef<HTMLButtonElement>(null);
@@ -158,16 +164,22 @@ function RecordPrompt({record, screens, index, onClose}: {record: RecordControls
     window.addEventListener("pointerdown", outside, true);
     return () => window.removeEventListener("pointerdown", outside, true);
   }, [menu]);
+  const recording = !!record?.active;
   // The outline sits outside the prompt: the prompt is moved with a transform, which would make
   // a fixed outline inside it relative to the prompt instead of the screen.
   const outline = menu ? (shown === "all" ? allDisplaysArea(screens) : screens[shown]) : null;
-  return <>{outline && <div className="region-display-outline" aria-hidden style={{left: outline.x, top: outline.y, width: outline.width, height: outline.height}}/>}<div ref={prompt} className="region-prompt" style={{left: each.x + each.width / 2, top: each.y + 8}}>
-    <ModeSwitch record={record}/>
-    <span>Select an area to record <kbd>Esc</kbd></span>
-    <button className="region-prompt-text" title="Record this whole display" onClick={() => record.onFullScreen(index)}><Monitor size={14} aria-hidden/>Full screen</button>
-    {screens.length > 1 && <button ref={button} className="region-prompt-text" aria-haspopup="menu" aria-expanded={menu} title="Choose a display to record" onClick={() => setMenu(open => !open)}>Display<ChevronDown size={14} aria-hidden/></button>}
-    <button aria-label="Close area capture" title="Cancel (Escape)" onClick={onClose}><X size={15}/></button>
-    {menu && <DisplayMenu record={record} screens={screens} here={index} shown={shown} onShow={setShown} onClose={refocus => { setMenu(false); setShown(index); if (refocus) button.current?.focus(); }}/>}
+  return <>{outline && <div className="region-display-outline" aria-hidden style={{left: outline.x, top: outline.y, width: outline.width, height: outline.height}}/>}<div ref={prompt} className="region-prompt" role="group" aria-label="Area capture" style={{left: each.x + each.width / 2, top: each.y + 12, maxWidth: Math.max(160, each.width - 16)}}>
+    {record && <><ModeSwitch record={record}/><span className="region-prompt-sep" aria-hidden/></>}
+    {/* A narrow display keeps the buttons whole and drops the hint rather than cut it. */}
+    {each.width >= 600 && <span className="region-prompt-hint">{recording ? "Drag to choose what to record" : "Drag to choose an area"}</span>}
+    {record && <>
+      {each.width >= 600 && <span className="region-prompt-sep" aria-hidden/>}
+      <button className="region-prompt-action" title={recording ? "Record this whole display" : "Snip this whole display"} onClick={() => record.onFullScreen(index)}><Monitor size={15} aria-hidden/>Full screen</button>
+      {screens.length > 1 && <button ref={button} className="region-prompt-action" aria-haspopup="menu" aria-expanded={menu} title={recording ? "Choose a display to record" : "Choose a display to snip"} onClick={() => setMenu(open => !open)}>Display<ChevronDown size={14} aria-hidden className="region-prompt-chevron"/></button>}
+    </>}
+    {(record || each.width >= 600) && <span className="region-prompt-sep" aria-hidden/>}
+    <button className="region-prompt-close" aria-label="Close area capture" title="Cancel (Escape)" onClick={onClose}><X size={16}/></button>
+    {menu && record && <DisplayMenu record={record} screens={screens} here={index} shown={shown} onShow={setShown} onClose={refocus => { setMenu(false); setShown(index); if (refocus) button.current?.focus({preventScroll: true}); }}/>}
   </div></>;
 }
 const primary = new Set(["crop", "pen", "line", "arrow", "rect", "highlight", "text"]);
@@ -191,12 +203,12 @@ export function RegionToolbar(props: Props) {
   const selectTool = (tool: AnnotationTool) => {props.onTool(tool); setOpen(tool === "text" ? "text" : null);};
   const screen=captureScreen(props.selection,props.screens ?? []);
   const {record} = props;
-  if (!props.selection && record?.active) {
-    // Every display gets its own prompt, so any of them can be recorded whole.
+  if (!props.selection) {
+    // Every display gets its own prompt, in Snip and Record mode, so it is in view wherever
+    // the snip started and any display can be taken whole.
     const screens = props.screens?.length ? props.screens : [{x: 0, y: 0, ...props.viewport}];
-    return <>{screens.map((_each, index) => <RecordPrompt key={index} record={record} screens={screens} index={index} onClose={props.onClose}/>)}</>;
+    return <>{screens.map((_each, index) => <CapturePrompt key={index} record={record} screens={screens} index={index} onClose={props.onClose}/>)}</>;
   }
-  if (!props.selection) return <div className="region-prompt" style={screen ? {left:screen.x+screen.width/2,top:screen.y+8} : undefined}>{record && <ModeSwitch record={record}/>}<span>Select area <kbd>Esc</kbd></span><button aria-label="Close area capture" title="Cancel (Escape)" onClick={props.onClose}><X size={15}/></button></div>;
   if (record?.active) return <RecordBar record={record} selection={props.selection} screens={props.screens ?? []} viewport={props.viewport} onClose={props.onClose}/>;
   const layout = regionToolbarLayout(props.selection, props.viewport,screen);
   const toolButton = ({id, label, icon: Icon, key}: Props["tools"][number]) => <button key={id} aria-label={label} title={key ? `${label} (${key})` : label} aria-keyshortcuts={key} aria-pressed={props.tool === id} disabled={props.disabled} onClick={event => {trigger.current = event.currentTarget;selectTool(id);}}><Icon size={17}/></button>;

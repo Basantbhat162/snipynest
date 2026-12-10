@@ -44,6 +44,15 @@ The owner said the Start button "looks very weird". `.annotator .region-record-b
   - **All displays** is listed only when the host says recording every display together is available (`record.allDisplays`). The recorder captures one display for now, so it is off in the app and shown only in the UI harness (`?surface=record&displays=3`).
   - To name the main display, the snip screen's snapshot now carries `main`, the main display's corner in frame pixels (Windows puts it at 0,0 of the desktop).
 
+### Amendment: one prompt on every display, Windows display numbers, the right-click menu (2026-12-10, `feat/record-bar-displays`)
+
+The owner tried the first version on three displays (main `\\.\DISPLAY2` 1920 × 1080, portrait `DISPLAY3` on its left, `DISPLAY1` 1366 × 768 on its right) and reported that choosing a display "glitched" the main display, which "moved a little to the left"; that "3" was not the display they meant; that Snip mode showed its prompt on one display only; and that the prompt bar and the right-click menu looked unfinished.
+
+- **The shift (cause measured live).** Choosing a whole display at the desktop's edge puts the selection's handles past the edge, so the stage (`overflow: auto`) grew a scroll bar. The scroll bar narrowed the stage, the frozen desktop was rescaled to fit (4366 → 4356 px wide, 12 px offset), and every display's picture moved. The stage now never scrolls while the frozen desktop is shown at its real size (`.annotator-stage.is-fixed`, `overflow: hidden`), and the menu focuses rows with `preventScroll`.
+- **Numbers.** The menu numbered displays left to right, so "3" was the right display while Windows calls the left one 3. The snapshot now carries `numbers`: each display's Windows number, read from its device name (`\\.\DISPLAYn`, `GetMonitorInfoW`). The menu lists displays by that number and keys 1–9 use it. If Windows gives no number or two displays the same one, it falls back to left to right.
+- **One prompt per display in both modes.** Snip mode now shows the prompt on every display too, with **Full screen** and **Display**, which select that display for a snip. The prompt uses the Record bar's sizes: 40 px tall, 30 px controls, separators, the hint "Drag to choose an area" (or "…what to record") in muted text, and no key caps. On a display under 600 px wide the hint is dropped so no button is cut.
+- **Right-click menu.** Windows 11 rows: an icon column, the label, the shortcut on the right, 32 px rows, a line before **Cancel capture**. It adds **Snip this display** (or **Record this display**) for the display under the pointer and **Switch to Record** (or **Snip**). Arrows, Home and End move; Escape and Tab close only the menu; focus starts on the first usable row.
+
 ### While recording
 
 `recording/session.rs` owns the one recording. Its phases are countdown, starting, recording and stopping.

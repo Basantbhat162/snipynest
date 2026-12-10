@@ -58,6 +58,16 @@ test("the Display menu numbers displays left to right and names them from the ma
   assert.deepEqual(displayChoices([]), []);
 });
 
+test("the Display menu uses Windows' display numbers when Windows gives every display its own", () => {
+  // As on a PC whose main display is \\.\DISPLAY2, with DISPLAY3 to its left and DISPLAY1 to its right.
+  const screens = [{x: 1080, y: 418, width: 1920, height: 1080}, {x: 0, y: 0, width: 1080, height: 1920}, {x: 3000, y: 591, width: 1366, height: 768}];
+  assert.deepEqual(displayChoices(screens, {x: 1080, y: 418}, [2, 3, 1]).map(each => `${each.number} ${each.name} ${each.index}`), ["1 Right 2", "2 Main 0", "3 Left 1"], "listed by Windows number");
+  // Unknown (0), repeated or missing numbers fall back to left to right.
+  for (const numbers of [[2, 0, 1], [1, 1, 2], [1, 2], undefined]) {
+    assert.deepEqual(displayChoices(screens, {x: 1080, y: 418}, numbers).map(each => `${each.number} ${each.name}`), ["1 Left", "2 Main", "3 Right"], String(numbers));
+  }
+});
+
 test("All displays is the rectangle around every display", () => {
   assert.deepEqual(allDisplaysArea([{x: 1080, y: 420, width: 1920, height: 1080}, {x: 0, y: 0, width: 1080, height: 1920}, {x: 3000, y: 420, width: 1366, height: 768}]), {x: 0, y: 0, width: 4366, height: 1920});
   assert.equal(allDisplaysArea([]), null);

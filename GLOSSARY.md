@@ -69,7 +69,7 @@ The small window beside the recorded area while a Recording runs: timer, Pause, 
 _Avoid_: Recording toolbar, control strip
 
 **Display menu**:
-The **Display** button of a Record prompt when more than one display is connected: it lists every display (Main, Left, Right…) with its size and selects one whole display to record.
+The **Display** button of the snip screen's prompt (Snip and Record mode) when more than one display is connected: it lists every display by its Windows number (as Settings › Display numbers them), with a name (Main, Left, Right…) and its size, and selects one whole display to snip or record.
 _Avoid_: Monitor picker, screen chooser
 
 **Clicks and keys**:
