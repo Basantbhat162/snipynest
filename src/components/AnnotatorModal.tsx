@@ -18,7 +18,7 @@ import {perfMark} from "../lib/perf";
 import {clipImageUrl} from "../lib/media";
 import {RegionToolbar} from "./RegionToolbar";
 import type {RecordControls} from "./RegionToolbar";
-import {recordArea} from "../recording/area";
+import {recordArea, allDisplaysArea} from "../recording/area";
 import {captureScreen} from "../annotation/region-layout";
 import {messageOf, toolForKey, toolHint, tools, type CropMode, type EditorMode, type ExportAction} from "./annotator/model";
 import {AnnotatorHeader} from "./annotator/AnnotatorHeader";
@@ -44,7 +44,7 @@ function textWidth(lines: string[], font: string, size: number) {
 }
 
 interface AnnotatorModalProps {
-  regionCapture?: {id: string; image: string; screens?: Rectangle[]; sourceDecoded?:()=>void};
+  regionCapture?: {id: string; image: string; screens?: Rectangle[]; main?: {x: number; y: number}; sourceDecoded?:()=>void};
   quickCrop?: boolean;
   clip: Clip | null;
   onClose: () => void;
@@ -56,7 +56,7 @@ interface AnnotatorModalProps {
   /** Moves a frameless docked editor window by its title bar (the host owns that command). */
   onMoveWindow?: () => Promise<void>;
   /** The snip screen's Record mode: the selection becomes the area to record. */
-  record?: Pick<RecordControls, "active" | "onMode" | "recording" | "systemAudio" | "mic" | "input" | "onSound"> & {onStart: (area: Rectangle) => Promise<void>};
+  record?: Pick<RecordControls, "active" | "onMode" | "recording" | "systemAudio" | "mic" | "input" | "onSound"> & {onStart: (area: Rectangle) => Promise<void>; /** Recording every display together is available. */ allDisplays?: boolean};
 }
 export function AnnotatorModal({
   regionCapture,
@@ -872,6 +872,14 @@ export function AnnotatorModal({
       setCrop({...screen});
       setCropMode("adjust");
     },
+    displays: regionCapture?.screens,
+    main: regionCapture?.main,
+    onAllDisplays: record.allDisplays ? () => {
+      const all = allDisplaysArea(regionCapture?.screens ?? []);
+      if (!all || busyRef.current || gestureRef.current || cropDrag.current) return;
+      setCrop(all);
+      setCropMode("adjust");
+    } : undefined,
   };
   const locked = !!busy || drawing;
   const changeCropMode = (next: CropMode) => {

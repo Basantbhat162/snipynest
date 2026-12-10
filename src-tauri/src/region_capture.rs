@@ -28,7 +28,11 @@ struct Session {
 pub struct RegionState(Mutex<Option<Session>>, std::sync::atomic::AtomicUsize);
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Snapshot { id: String, screens: Vec<ScreenRect>, mode: Mode, recording: bool, sound: Sound }
+pub struct Snapshot { id: String, screens: Vec<ScreenRect>, mode: Mode, recording: bool, sound: Sound, main: MainDisplay }
+/// Where the Windows main display's top-left corner is in the frame (Windows puts it at 0,0 of
+/// the desktop), so the Display menu can name it "Main".
+#[derive(Clone, Copy, serde::Serialize)]
+pub struct MainDisplay { x: i32, y: i32 }
 /// The Record bar's switches as they were last left (sound, and clicks and keys).
 #[derive(Clone, Copy, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -136,7 +140,7 @@ pub async fn start_mode(app: tauri::AppHandle, mode: Mode) -> Result<(), String>
     let frozen = tauri::async_runtime::spawn_blocking(move || shown.recv_timeout(std::time::Duration::from_secs(2)).unwrap_or(false)).await.unwrap_or(false);
     crate::perf::mark_with("snip", "frozen", || format!("shown={frozen}"));
     let recording = crate::recording::session::busy(&app);
-    if let Err(error) = app.emit_to("capture-overlay", "region-start", &Snapshot { id: id.clone(), screens, mode, recording, sound: last_sound(&app) }) { cancel(&app); return Err(error.to_string()); }
+    if let Err(error) = app.emit_to("capture-overlay", "region-start", &Snapshot { id: id.clone(), screens, mode, recording, sound: last_sound(&app), main: MainDisplay { x: -rect.x, y: -rect.y } }) { cancel(&app); return Err(error.to_string()); }
     crate::perf::mark("snip", "event_sent");
     // A failed WebView load cannot retain the screenshot/capture reservation forever.
     std::thread::spawn(move || {
@@ -159,7 +163,7 @@ fn require_overlay(window: &tauri::WebviewWindow) -> Result<(), String> {
 pub fn get_region_capture_snapshot(window: tauri::WebviewWindow, state: tauri::State<'_, RegionState>) -> Result<Option<Snapshot>, String> {
     require_overlay(&window)?;
     let recording = crate::recording::session::busy(window.app_handle());
-    Ok(state.0.lock().as_ref().map(|session| Snapshot { id: session.id.clone(), screens:session.screens.clone(), mode: session.mode, recording, sound: last_sound(window.app_handle()) }))
+    Ok(state.0.lock().as_ref().map(|session| Snapshot { id: session.id.clone(), screens:session.screens.clone(), mode: session.mode, recording, sound: last_sound(window.app_handle()), main: MainDisplay { x: -session.origin.0, y: -session.origin.1 } }))
 }
 
 #[tauri::command]

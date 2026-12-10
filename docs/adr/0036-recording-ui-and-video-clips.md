@@ -23,12 +23,26 @@ Three things constrained the design:
 
 - **Snip | Record.** The snip screen (`capture-overlay`) gains a Snip | Record switch.
 - **Record mode** reuses the crop selection of the area editor. It turns off the drawing tools and their keys, and Copy, Save and PDF.
-  - **Without an area:** every display shows a prompt with **Full screen**, which selects that display.
-  - **With an area:** a Record bar sits by the area. It shows the size, the system sound and microphone switches, **Start** (also Enter) and Close.
+  - **Without an area:** every display shows a prompt with **Full screen**, which selects that display. With more than one display, the prompt also has **Display**, a menu (amended below).
+  - **With an area:** a Record bar sits by the area. It shows the size, the **Sound**, **Mic** and **Clicks** switches, **Start** (also Enter) and Close.
 - **Same coordinates.** The area is chosen in the frozen frame's pixels, so the recorded area is exactly what was selected. Rust adds the desktop origin it stored with the frame (`Session.origin`).
 - **One display.** The area is cut to the display that holds its centre, in even pixels (`src/recording/area.ts`). The recorder picks the same display.
 - **Shortcut.** An optional **Record screen** shortcut (unset by default, ID 803, `record_key.rs`) opens the snip screen in Record mode. The `record` single key and the tray's **Record screen** do the same. While recording, all three stop it, and the tray item reads **Stop recording**.
 - **Remembered sound.** The sound switches are remembered from the last Start (`recordSystemAudio`, `recordMic`).
+
+### Amendment: the Record bar's layout and the Display menu (2026-12-10, `feat/record-bar-displays`)
+
+The owner said the Start button "looks very weird". `.annotator .region-record-bar > button { padding: 0 }` outranked the Start button's own padding, so its label touched the edge and was cut. The bar also had a fixed 440 px width, icon-only switches whose state was a pale tint, and a disabled Start that faded a red block to 40%.
+
+- **Sizing.** The bar is as wide as its contents (`width: max-content`). It measures itself in a layout effect before the first paint and is placed with that width, so it neither jumps nor cuts a label at any text size. `RECORD_BAR.width` is only the first guess.
+- **Controls.** Everything is 30 px tall with the same corners. The switches show an icon and a short label (**Sound**, **Mic**, **Clicks**). When on, they have an accent fill, an accent border and the "on" icon; when off, muted text and the crossed icon, so the state doesn't rest on colour alone. **Start** matches the recording bar's **Stop**. When the area is too small, Start is plain muted text in a frame, with the reason in its tooltip.
+- **Display menu.** With more than one display, each Record prompt has **Display**, a menu button next to **Full screen** (Full screen stays one click).
+  - It lists every display left to right with its number, a name and its real size. The name is **Main** for the Windows main display; the others are named by where they sit from it (**Left**, **Right 2**, **Above**). The display the prompt is on is marked "this display" and has focus.
+  - A small map shows the arrangement. The display a row names is outlined on the frozen screen while the row is pointed at or focused.
+  - Keys: arrows, Home and End move; 1–9 choose by number; A chooses All displays; Enter chooses; Escape or Tab closes only the menu and returns focus to Display.
+  - Choosing a row selects that whole display and shows the Record bar, so the sound switches are seen before Start.
+  - **All displays** is listed only when the host says recording every display together is available (`record.allDisplays`). The recorder captures one display for now, so it is off in the app and shown only in the UI harness (`?surface=record&displays=3`).
+  - To name the main display, the snip screen's snapshot now carries `main`, the main display's corner in frame pixels (Windows puts it at 0,0 of the desktop).
 
 ### While recording
 

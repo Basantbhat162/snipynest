@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {recordArea, recordScreen, recordBarPosition} from "../src/recording/area.ts";
+import {recordArea, recordScreen, recordBarPosition, displayChoices, allDisplaysArea} from "../src/recording/area.ts";
 import {duration, detail, oneLine, leadIcon} from "../src/lib/clipText.ts";
 
 const screens = [{x: 0, y: 0, width: 1920, height: 1080}, {x: 1920, y: -200, width: 2560, height: 1440}];
@@ -40,4 +40,25 @@ test("lengths read like a player's, and a recording reads as one", () => {
   assert.equal(oneLine(clip), "SnipyNest 2026-12-10 10-00-00.mp4");
   assert.equal(oneLine({...clip, text_content: ""}), "Screen recording");
   assert.equal(leadIcon(clip), "video");
+});
+
+test("the Display menu numbers displays left to right and names them from the main display", () => {
+  // The owner's layout in frame pixels: portrait on the left, main, a small one on the right.
+  const screens = [{x: 1080, y: 420, width: 1920, height: 1080}, {x: 0, y: 0, width: 1080, height: 1920}, {x: 3000, y: 420, width: 1366, height: 768}];
+  assert.deepEqual(displayChoices(screens, {x: 1080, y: 420}), [
+    {index: 1, number: 1, name: "Left", width: 1080, height: 1920},
+    {index: 0, number: 2, name: "Main", width: 1920, height: 1080},
+    {index: 2, number: 3, name: "Right", width: 1366, height: 768},
+  ]);
+  // Two on one side: the nearer is "Right", the next "Right 2"; one above is "Above".
+  const row = [{x: 0, y: 0, width: 1920, height: 1080}, {x: 3840, y: 0, width: 1920, height: 1080}, {x: 1920, y: 0, width: 1920, height: 1080}, {x: 0, y: -1440, width: 2560, height: 1440}];
+  assert.deepEqual(displayChoices(row).map(each => `${each.number} ${each.name}`), ["1 Above", "2 Main", "3 Right", "4 Right 2"]);
+  // Without a main display found (old data), the left one is the reference.
+  assert.equal(displayChoices([{x: 0, y: 0, width: 800, height: 600}], {x: 9, y: 9})[0].name, "Main");
+  assert.deepEqual(displayChoices([]), []);
+});
+
+test("All displays is the rectangle around every display", () => {
+  assert.deepEqual(allDisplaysArea([{x: 1080, y: 420, width: 1920, height: 1080}, {x: 0, y: 0, width: 1080, height: 1920}, {x: 3000, y: 420, width: 1366, height: 768}]), {x: 0, y: 0, width: 4366, height: 1920});
+  assert.equal(allDisplaysArea([]), null);
 });

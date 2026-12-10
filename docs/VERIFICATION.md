@@ -1,3 +1,24 @@
+# Verification: Record bar and Display menu (2.2 fixes, PR 2), December 10, 2026
+
+The owner's report: the Record bar's Start button "looks very weird", and a request to pick any display (or all of them) from the snip screen. On `feat/record-bar-displays`, stacked on PR 1 (ADR 0036, amended).
+
+**Cause of the Start button:** `.annotator .region-record-bar > button { padding: 0 }` outranked `.region-record-start`'s padding, so "Start" touched the edge and was cut (seen in the PR 2 screenshot `record-bar-1366.png`).
+
+**Ran:**
+- Headless Edge through the UI harness, CPU slowed 4x, 47 of 47 checks, screenshots viewed:
+  - One display at 1366 × 768, 1920 × 1080 and 1440 × 900 at 150%, light and dark: the bar inside the window, no label cut, Start 70 × 30 px, every control named, no Display button. The switches flip one at a time; the focus ring shows on Start; a 10 × 10 area disables Start, which reads as muted text in a frame.
+  - The owner's three displays drawn at real size (4366 × 1920 at 100%, and 2911 × 1280 CSS pixels at 150% dark): three prompts, each with Display.
+  - The menu lists "1 Left 1080 × 1920", "2 Main · this display 1920 × 1080", "3 Right 1366 × 768", and "A All displays 4366 × 1920" (harness only). This display has focus, and the menu stays inside the window.
+  - The pointed-at display is outlined; the arrows reach All displays, which outlines the whole desktop.
+  - Escape closes only the menu and returns focus to Display; a press on the frozen screen outside the menu closes it without starting an area; key 3 selects the right display, and the bar shows 1366 × 768 on it.
+- New unit tests: display numbering and names (Main, Left, Right, "Right 2", Above, the leftmost when the main display is unknown), the all-displays rectangle, Display only with more than one display, menu rows, choosing a row, All displays only when available, the switches' labels and states, Start's label, and no fixed bar width.
+- `pnpm check`; `pnpm test` (306 tests); `pnpm build`; `cargo test --locked` (204 passed, 23 ignored) with the snapshot's new `main` field; a Windows installer built from this branch (below).
+
+**Not checked:**
+- The installed app on the owner's three real displays (mixed scale), and the Display menu with a real mouse.
+- All displays recording: not built yet (the recorder captures one display), so the row is hidden in the app.
+- A display unplugged during a recording: the recorder already stops and saves on a resolution change, but an unplugged display only stops sending pictures, so the video holds its last picture until Stop (next step, with All displays).
+
 # Verification: Companion recording starts (2.2 fixes, PR 1), December 10, 2026
 
 The owner's report: in Brave, **Record tab** and **Record full page** always failed with "Click SnipyNest on this tab, then choose Record tab", also after doing that. Fix on `fix/companion-record-start`, stacked on PR 5 (ADR 0039, amended).
