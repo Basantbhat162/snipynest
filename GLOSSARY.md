@@ -52,6 +52,10 @@ _Avoid_: Temp file, partial
 The snip screen with Record chosen in its Snip | Record switch: the selected area, or a whole display, is what a Recording will hold. Drawing tools, Copy and Save are off (ADR 0036).
 _Avoid_: Video mode, recording overlay
 
+**Edit list**:
+What the video editor keeps while you edit a Recording: where it is split, which parts are deleted, the trim, the crop and whether the sound stays. The Recording itself doesn't change; saving makes a new video from the list (ADR 0038).
+_Avoid_: Project, timeline file
+
 **Recording bar**:
 The small window beside the recorded area while a Recording runs: timer, Pause, Stop, sound switches and Discard. It is never in the video (ADR 0036).
 _Avoid_: Recording toolbar, control strip

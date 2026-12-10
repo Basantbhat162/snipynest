@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "The main window: the Library (as a window or a side panel), Settings and the image editor.",
+  "description": "The main window: the Library (as a window or a side panel), Settings, the image editor and the video editor.",
   "windows": [
     "main"
   ],
@@ -9,6 +9,7 @@
     "core:default",
     "allow-begin-key-recording",
     "allow-cancel-region-capture",
+    "allow-cancel-video-export",
     "allow-capture-screen",
     "allow-copy-clip-to-clipboard",
     "allow-copy-image-base64-to-clipboard",
@@ -19,6 +20,7 @@
     "allow-empty-trash",
     "allow-erase-all-data",
     "allow-export-clips-with-picker",
+    "allow-export-video",
     "allow-finish-key-recording",
     "allow-finish-region-capture",
     "allow-get-clip-by-id",
@@ -28,6 +30,7 @@
     "allow-get-preferences",
     "allow-get-shortcut-error",
     "allow-get-storage-stats",
+    "allow-get-video-details",
     "allow-hide-library",
     "allow-ignore-next-copy",
     "allow-ignoring-next-copy",
@@ -44,6 +47,7 @@
     "allow-restore-clip",
     "allow-save-annotated-image",
     "allow-save-image-pdf",
+    "allow-save-video-frame",
     "allow-set-capture-paused",
     "allow-set-editor-mode",
     "allow-set-interaction-active",

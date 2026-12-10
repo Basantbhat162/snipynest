@@ -69,6 +69,11 @@ pub struct Converter {
 
 impl Converter {
     pub fn new(gpu: &Gpu, input: (u32, u32), output: (u32, u32), fps: u32) -> Result<Self> {
+        Self::with_input(gpu, input, output, fps, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709)
+    }
+
+    /// `input_space`: screen pictures are full-range sRGB; decoded video is BT.709 limited range.
+    pub fn with_input(gpu: &Gpu, input: (u32, u32), output: (u32, u32), fps: u32, input_space: DXGI_COLOR_SPACE_TYPE) -> Result<Self> {
         let video_device: ID3D11VideoDevice = gpu.device.cast()?;
         let video_context: ID3D11VideoContext = gpu.context.cast()?;
         let rate = DXGI_RATIONAL { Numerator: fps, Denominator: 1 };
@@ -90,10 +95,10 @@ impl Converter {
             let target = RECT { left: 0, top: 0, right: output.0 as i32, bottom: output.1 as i32 };
             video_context.VideoProcessorSetStreamDestRect(&processor, 0, true, Some(&target));
             video_context.VideoProcessorSetOutputTargetRect(&processor, true, Some(&target));
-            // Screen pixels are full-range sRGB; the video is BT.709 limited range, which
+            // The input as given (screen or decoded video); the output is BT.709 limited range, which
             // every player expects for H.264.
             if let Ok(context1) = video_context.cast::<ID3D11VideoContext1>() {
-                context1.VideoProcessorSetStreamColorSpace1(&processor, 0, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
+                context1.VideoProcessorSetStreamColorSpace1(&processor, 0, input_space);
                 context1.VideoProcessorSetOutputColorSpace1(&processor, DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709);
             }
         }

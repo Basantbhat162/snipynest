@@ -324,7 +324,7 @@ fn record(options: Options, control: Arc<Control>, ready: mpsc::Sender<Result<()
     // A hardware encoder first; the software one if there is none or it refuses.
     let attempt = |software: bool| -> Result<(Encoder, Converter, (u32, u32)), String> {
         let size = plan::output_size(region_size.0, region_size.1, software);
-        let settings = VideoSettings { width: size.0, height: size.1, fps, bitrate: plan::bitrate(size.0, size.1, fps, options.high_quality) };
+        let settings = VideoSettings { width: size.0, height: size.1, fps, bitrate: plan::bitrate(size.0, size.1, fps, options.high_quality), fragmented: true };
         let encoder = Encoder::create(&working, &gpu, &settings, audio_track, !software).map_err(|error| error.to_string())?;
         let converter = Converter::new(&gpu, (display_w, display_h), size, fps).map_err(|error| error.to_string())?;
         Ok((encoder, converter, size))
@@ -767,32 +767,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(folder);
     }
 
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn QueryProcessCycleTime(process: windows::Win32::Foundation::HANDLE, cycles: *mut u64) -> i32;
-        fn QueryThreadCycleTime(thread: windows::Win32::Foundation::HANDLE, cycles: *mut u64) -> i32;
-    }
-
-    /// CPU cycles used by this process so far. Counted cycles, unlike the process times
-    /// Task Manager samples on clock ticks, include threads that wake briefly and sleep.
-    fn process_cycles() -> u64 {
-        let mut cycles = 0;
-        unsafe { QueryProcessCycleTime(windows::Win32::System::Threading::GetCurrentProcess(), &mut cycles) };
-        cycles
-    }
-
-    /// Cycles one busy core runs in a second, measured by spinning for 300 ms.
-    fn cycles_per_second() -> f64 {
-        let thread = unsafe { windows::Win32::System::Threading::GetCurrentThread() };
-        let (mut before, mut after) = (0u64, 0u64);
-        let started = std::time::Instant::now();
-        unsafe { QueryThreadCycleTime(thread, &mut before) };
-        while started.elapsed() < Duration::from_millis(300) {
-            std::hint::spin_loop();
-        }
-        unsafe { QueryThreadCycleTime(thread, &mut after) };
-        (after - before) as f64 / started.elapsed().as_secs_f64()
-    }
+    use crate::recording::measure::{cycles_per_second, process_cycles};
 
     /// Records the whole main display for 10 s and prints the recorder's share of the CPU.
     /// Run with --release; the numbers go in docs/VERIFICATION.md.

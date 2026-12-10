@@ -47,6 +47,8 @@ pub struct VideoSettings {
     pub height: u32,
     pub fps: u32,
     pub bitrate: u32,
+    /// Fragmented MP4 (a recording, readable after a crash) or a normal MP4 (an export).
+    pub fragmented: bool,
 }
 
 pub struct Encoder {
@@ -68,7 +70,7 @@ impl Encoder {
         let attrs = attributes(4)?;
         let mut manager = None;
         unsafe {
-            attrs.SetGUID(&MF_TRANSCODE_CONTAINERTYPE, &MFTranscodeContainerType_FMPEG4)?;
+            attrs.SetGUID(&MF_TRANSCODE_CONTAINERTYPE, if video.fragmented { &MFTranscodeContainerType_FMPEG4 } else { &MFTranscodeContainerType_MPEG4 })?;
             attrs.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, u32::from(gpu_frames))?;
             if gpu_frames {
                 let mut token = 0u32;
@@ -198,6 +200,12 @@ impl Encoder {
     /// Writes `frame` (an NV12 texture of the output size) as frame number `index`.
     /// Returns false when the encoder is still busy with earlier frames (the frame is dropped).
     pub fn write_frame(&mut self, gpu: &Gpu, frame: &ID3D11Texture2D, index: u64) -> Result<bool> {
+        let units = self.frame_units;
+        self.write_frame_at(gpu, frame, index as i64 * units, units)
+    }
+
+    /// Writes `frame` at `time` for `duration` (100 ns units). False while the encoder is busy.
+    pub fn write_frame_at(&mut self, gpu: &Gpu, frame: &ID3D11Texture2D, time: i64, duration: i64) -> Result<bool> {
         let sample = if let Some(allocator) = &self.allocator {
             let sample = match unsafe { allocator.AllocateSample() } {
                 Ok(sample) => sample,
@@ -221,8 +229,8 @@ impl Encoder {
             memory_sample(&self.bytes)?
         };
         unsafe {
-            sample.SetSampleTime(index as i64 * self.frame_units)?;
-            sample.SetSampleDuration(self.frame_units)?;
+            sample.SetSampleTime(time)?;
+            sample.SetSampleDuration(duration)?;
             self.writer.WriteSample(self.video, &sample)?;
         }
         Ok(true)
@@ -337,8 +345,8 @@ pub fn video_format(path: &Path) -> Result<(u32, u32, u32)> {
     Err(windows::core::Error::empty())
 }
 
-/// The video frame at `at` (100 ns units) as BGRA bytes, decoded by Media Foundation. For checks.
-#[cfg(test)]
+/// The video frame at `at` (100 ns units) as BGRA bytes, top row first, decoded by Media
+/// Foundation: for a poster, a saved frame and checks.
 pub fn frame_at(path: &Path, at: i64) -> Result<(u32, u32, Vec<u8>)> {
     unsafe {
         let mut attributes = None;
@@ -402,7 +410,7 @@ mod tests {
         let source = gpu.texture(width, height, DXGI_FORMAT_B8G8R8A8_UNORM, false).unwrap();
         let frame = gpu.texture(width, height, DXGI_FORMAT_NV12, false).unwrap();
         let converter = Converter::new(&gpu, (width, height), (width, height), 30).unwrap();
-        let settings = VideoSettings { width, height, fps: 30, bitrate: 1_000_000 };
+        let settings = VideoSettings { width, height, fps: 30, bitrate: 1_000_000, fragmented: true };
         let mut encoder = Encoder::create(&working, &gpu, &settings, true, gpu_frames).expect("encoder");
         let hardware = encoder.uses_hardware();
         let mut pixels = vec![0u8; (width * height * 4) as usize];

@@ -104,6 +104,7 @@ Settings opens inside the Library, with pages for General, Clipboard, Privacy, C
 | Open Quick Clipboard | Ctrl+Alt+V by default; configurable in Settings |
 | Copy the monitor under the pointer | Ctrl+Alt+S, then Ctrl+V in your destination; taskbar excluded by default |
 | Record the screen | Record on the snip screen, the tray's **Record screen**, or a shortcut you choose in Settings → Capture |
+| Edit a recording | **Edit** on the recording's notice, or select it in the Library and press Ctrl+E |
 | Copy the visible browser area as PNG | Alt+Shift+S; captures the current viewport without scrolling |
 | Copy a full scrolling webpage as PNG | Alt+Shift+L |
 | Capture a full scrolling webpage as PDF and copy its PNG | Alt+Shift+P |
@@ -157,11 +158,25 @@ Open Screen snip and choose **Record** at the top (or the tray's **Record screen
 
 After a 3, 2, 1 countdown (you can turn it off in Settings), recording starts. A thin red frame marks the area, and the **recording bar** sits beside it with the time, **Pause**, **Stop**, the sound switches and **Discard**, which asks before deleting. Neither the frame nor the bar appears in the video. Press the shortcut again, or choose **Stop recording** in the tray, to stop.
 
-The video is saved as an MP4 in **Videos\SnipyNest**, and the Capture toast shows it with **Play**, **Show in folder** and **Save a copy**. The Library lists recordings under **Videos**, with a player in the preview. Copy puts the video file on the clipboard, ready to paste into a folder, chat or email; dragging it does the same. Moving a recording to Trash keeps the file; deleting it for good moves the file to the Windows Recycle Bin. If SnipyNest or the PC stops during a recording, what was recorded is saved the next time SnipyNest starts, as "Recovered recording".
+The video is saved as an MP4 in **Videos\SnipyNest**, and the Capture toast shows it with **Play**, **Edit**, **Show in folder** and **Save a copy**. The Library lists recordings under **Videos**, with a player in the preview. Copy puts the video file on the clipboard, ready to paste into a folder, chat or email; dragging it does the same. Moving a recording to Trash keeps the file; deleting it for good moves the file to the Windows Recycle Bin. If SnipyNest or the PC stops during a recording, what was recorded is saved the next time SnipyNest starts, as "Recovered recording".
 
 Turn on **Clicks and keys** (the pointer button beside the sound switches, or **Settings → Capture → Screen recording**) to show them in the video: a ring where you click (amber for the left button, blue for the right) and a label at the bottom for shortcuts such as **Ctrl + C** and keys such as Enter, Esc, Tab, the arrows and F-keys. Typed letters, numbers and symbols are never shown, so a password you type while recording stays out of the video. They are drawn into the video only, never on your screen. You can turn the switch on or off from the recording bar while recording.
 
 An area is recorded from one display: one that crosses two displays is cut to the display holding its centre. Pop-up notifications that appear in the area are recorded too, so turn on Do Not Disturb first if that matters. Protected video, such as streaming services, records as black. **Settings → Capture → Screen recording** also sets the frame rate (30 or 60), quality and folder.
+
+### Edit a recording
+
+Choose **Edit** on a recording (in the Library, or on its notice right after recording). The editor opens over the Library and never changes the original until you choose to replace it.
+
+- **Play** with Space or the Play button. The arrow keys step one frame (Shift for 5 seconds), and clicking the timeline jumps there.
+- **Trim** by dragging the handles at either end of the timeline.
+- **Cut out the middle:** move the playhead to where the unwanted part starts and press **Split** (S), do the same where it ends, then put the playhead inside it and press **Delete part** (Delete). Deleted parts are striped; press Delete again on one to bring it back.
+- **Crop** (C): drag the frame or its edges, or pick 16:9, 9:16, 1:1 or 4:3. **Whole picture** undoes the crop.
+- **Remove sound** (M) leaves the sound out.
+- **Undo** and **Redo** with Ctrl+Z and Ctrl+Y.
+- **Save frame** adds the picture at the playhead to the Library as an image.
+
+Playing skips what you cut, so you hear and see the result. The length of the result is shown beside the timeline. Choose **Save as new** (Ctrl+S) to save "… (edited).mp4" next to the original, or **Replace original**, which moves the original to the Windows Recycle Bin. For a large video you can also pick a smaller size (1080p or 720p). Saving shows its progress and can be cancelled. To skip the notice and go straight to the editor after each recording, turn on **Open the editor after recording** in Settings → Capture → Screen recording.
 
 ### Use spare keys
 

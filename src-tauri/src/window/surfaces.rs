@@ -415,8 +415,19 @@ pub fn hide_pad_native(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 #[tauri::command]
-pub fn open_from_pad(app: AppHandle, quick_crop_id: Option<String>) -> Result<(), String> {
+pub fn open_from_pad(app: AppHandle, quick_crop_id: Option<String>, video_id: Option<String>) -> Result<(), String> {
     crate::quick_clipboard::dismiss(&app, None)?;
+    if let Some(id) = video_id.as_ref() {
+        let clip = app
+            .state::<crate::AppState>()
+            .db
+            .get_clip(id)
+            .map_err(|e| e.to_string())?
+            .filter(|clip| !clip.is_deleted && clip.clip_type == crate::storage::ClipType::Video)
+            .ok_or("The recording is no longer in the Library")?;
+        app.emit_to("main", "video-edit-request", clip)
+            .map_err(|e| e.to_string())?;
+    }
     if let Some(id) = quick_crop_id.as_ref() {
         let clip = app
             .state::<crate::AppState>()
