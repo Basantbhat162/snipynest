@@ -25,7 +25,7 @@ export function createTabRecorder({ getUserMedia, MediaRecorder, AudioContext, n
       const video = { mandatory: { chromeMediaSource: 'tab', chromeMediaSourceId: streamId, maxWidth: width, maxHeight: height, maxFrameRate: 30 } };
       let stream;
       try { stream = await getUserMedia({ video, audio: sound ? { mandatory: { chromeMediaSource: 'tab', chromeMediaSourceId: streamId } } : false }); }
-      catch (error) { throw new Error(`The browser didn't let SnipyNest record this tab (${error?.message || error}). Click SnipyNest on the tab and try again.`); }
+      catch (error) { throw new Error(`The browser didn't let SnipyNest record this tab (${error?.message || error}). Try again. If it keeps happening, stop other apps or extensions that record or share this tab.`); }
       const withSound = sound && stream.getAudioTracks().length > 0;
       const type = pickType(value => MediaRecorder.isTypeSupported(value), withSound);
       if (!type) {

@@ -5,7 +5,17 @@
 import { fileName, captureSize, SPEEDS } from './recording-plan.mjs';
 import { recordingPage, autoScroll, stopAutoScroll } from './page-record.mjs';
 
-export const PERMISSIONS = ['tabCapture', 'downloads'];
+/**
+ * A failed start in plain words. Chromium refuses tab capture until the toolbar button (or a
+ * SnipyNest shortcut) was used on the tab, and refuses a tab another app already captures.
+ */
+export function startError(message) {
+  const text = String(message || '');
+  if (/not been invoked|activeTab|Chrome pages cannot be captured/i.test(text)) return 'The browser lets SnipyNest record a tab only after a click on the SnipyNest button on it. Click the button on this tab, then choose Record tab.';
+  if (/active stream/i.test(text)) return 'This tab is already being recorded or shared, by another extension or a video call. Stop that, then try again.';
+  if (/No tab with id|tab was closed/i.test(text)) return 'The tab closed or changed. Open the page and try again.';
+  return text;
+}
 const STORE_PAGE = /^https:\/\/(chromewebstore\.google\.com|chrome\.google\.com\/webstore|microsoftedge\.microsoft\.com\/addons)(\/|$)/i;
 const pageAddress = url => String(url || '').replace(/#.*$/, '');
 
@@ -62,9 +72,8 @@ export function createRecordingControl({ chrome, inject, offscreen, ensureOffscr
     if (active || phase !== 'idle') return { success: false, error: 'A recording is already running. Stop it first.' };
     if (isCapturing()) return { success: false, error: 'A capture is running. Wait for it to finish.' };
     if (!tab?.id || !/^(https?:|file:)/i.test(tab.url || '') || STORE_PAGE.test(tab.url || '')) return { success: false, error: 'The browser does not let extensions record this page (extension stores, PDF viewers and browser pages). Open a normal webpage, or use SnipyNest screen recording.' };
-    let allowed = false;
-    try { allowed = await chrome.permissions.contains({ permissions: PERMISSIONS }); } catch {}
-    if (!allowed || !chrome.tabCapture) return { success: false, error: 'Recording needs your permission. Click SnipyNest, choose Record tab and allow it.', needsPermission: true };
+    // tabCapture comes with the extension (manifest.json); without the API this browser can't record tabs.
+    if (!chrome.tabCapture?.getMediaStreamId) return { success: false, error: 'This browser doesn\'t let extensions record tabs. Use SnipyNest screen recording instead.' };
     watchDownloads();
     phase = 'starting'; report();
     const token = crypto.randomUUID();
@@ -85,8 +94,10 @@ export function createRecordingControl({ chrome, inject, offscreen, ensureOffscr
       if (active) { try { await offscreen('record-discard'); } catch {} try { await inject(tab, stopAutoScroll, [token]); } catch {} }
       active = null; phase = 'idle'; remember(); badge();
       await closeOffscreenIfIdle();
-      report({ error: /invoked|activeTab/i.test(message) ? 'Click SnipyNest on this tab, then choose Record tab.' : message });
-      return { success: false, error: /invoked|activeTab/i.test(message) ? 'Click SnipyNest on this tab, then choose Record tab.' : message };
+      // The browser's own words go to Diagnostics; the person gets the plain version.
+      const plain = startError(message);
+      report({ error: plain, detail: plain === message ? undefined : message });
+      return { success: false, error: plain };
     }
   }
 

@@ -1,3 +1,25 @@
+# Verification: Companion recording starts (2.2 fixes, PR 1), December 10, 2026
+
+The owner's report: in Brave, **Record tab** and **Record full page** always failed with "Click SnipyNest on this tab, then choose Record tab", also after doing that. Fix on `fix/companion-record-start`, stacked on PR 5 (ADR 0039, amended).
+
+**Cause, confirmed in Chromium's source** (`extensions/browser/permissions/active_tab_permission_granter.cc`): a toolbar click adds tab capture to the tab's grant only if the extension already holds `tabCapture`; the grant is not rebuilt by later clicks and survives same-site navigation and reloads. `tabCapture` was optional and granted from the popup after the click. Chromium's `chrome_permission_message_rules.cc` has no warning for `tabCapture`, so it is now a normal permission; `downloads` stays optional.
+
+**Ran:**
+- Regression first: the new `pnpm test:companion-record` (real toolbar click through `Extensions.triggerAction`, no `--allowlisted-extension-id`, shipped `tabCapture` setting) failed on the unfixed extension, 2 passed and 6 failed ("Recording needs your permission").
+- After the fix, `pnpm test:companion-record`, 22 of 22, in headless **Edge 158** and headless **Brave 1.100 (Chromium 158)**:
+  - The manifest holds `tabCapture`; without a click, Record is refused with "Click the SnipyNest button on this page first" and nothing keeps running.
+  - After a click: Record tab started in 273–302 ms; pause left out; an image capture refused during the recording; saved as MP4 in the throwaway download folder.
+  - Record full page scrolled 3200 px and ended by itself; a wheel turn stopped a slow one.
+  - The popup the click opened names the build ("Companion · 2.2.0 preview"); its own **Record tab** button started a recording and **Stop** saved it.
+  - Five recordings in one tab, then closing the tab saved the last; the offscreen document closed afterwards.
+- A separate probe made three recordings in a row after clicks, with and without tab sound: all saved.
+- Extension unit tests (94): `tabCapture` required and only `downloads` optional; the popup asks only for `downloads`, starts the recording when that is refused or the prompt throws, says to use Save video, and still closes for Record full page; a refused tab capture gets a plain message (no click on this tab, tab already shared, other) with the browser's words kept for Diagnostics; a browser without the API is told to use screen recording.
+- `pnpm check`; `pnpm test` (303 tests); `pnpm build`; `cargo test --locked` (204 passed, 23 ignored; no Rust change); `pnpm test:companion`, the image capture suite, 16 of 16.
+
+**Not checked:**
+- Brave, Chrome and Edge with a person: the `downloads` prompt in a real popup (whether it closes the popup), Alt+Shift+R, tab sound heard while recording, a real video page, CPU and memory of a visible browser.
+- Branded Chrome: it ignores `--load-extension`, so the headless suite can't load the extension there.
+
 # Verification: browser tab recording (2.2 plan, PR 5), December 10, 2026
 
 Companion tab recording and the Downloads\SnipyNest hand-off (ADR 0039), on `feat/recording-companion`, stacked on PR 4. Development PC as in PR 1; Microsoft Edge (headless) for the browser checks.

@@ -4,10 +4,13 @@
 //
 // Usage: node extension/tests/e2e/record.mjs [--browser <msedge.exe>] [--keep <folder>]
 //
-// A headless run can't click the toolbar button or answer the permission prompt, so the copy
-// lists tabCapture and downloads as granted, and the browser is told to trust the extension's
-// ID for tab capture (--allowlisted-extension-id), which a click on the button grants a person.
-// Passing here does not certify Brave, Chrome or Edge with a person at the keyboard.
+// Each recording starts the way a person starts one: a click on the toolbar button
+// (Extensions.triggerAction, which needs --enable-unsafe-extension-debugging), then Record. The
+// copy keeps the shipped permissions and is not trusted for tab capture by flag, so a missing
+// click or a missing tabCapture grant fails here as it does for a person. The one change: a
+// headless run can't answer the browser's prompt, so the copy lists the optional downloads
+// permission as granted. Passing here does not certify Brave, Chrome or Edge with a person at
+// the keyboard.
 import { createServer } from 'node:http';
 import { cpSync, readFileSync, writeFileSync, mkdtempSync, rmSync, readdirSync, statSync, mkdirSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -36,9 +39,9 @@ const origin = `http://127.0.0.1:${server.address().port}`;
 const copy = mkdtempSync(join(tmpdir(), 'snipynest-proto-ext-copy-'));
 cpSync(extensionRoot, copy, { recursive: true, filter: source => !source.includes(`${join(extensionRoot, 'tests')}`) });
 const manifest = JSON.parse(readFileSync(join(copy, 'manifest.json'), 'utf8'));
-manifest.host_permissions = ['<all_urls>'];
-manifest.permissions = [...manifest.permissions, ...manifest.optional_permissions];
-delete manifest.optional_permissions;
+const shippedPermissions = [...manifest.permissions];
+manifest.permissions = [...manifest.permissions, 'downloads'];
+manifest.optional_permissions = manifest.optional_permissions.filter(permission => permission !== 'downloads');
 writeFileSync(join(copy, 'manifest.json'), JSON.stringify(manifest, null, 2));
 const downloads = mkdtempSync(join(tmpdir(), 'snipynest-proto-downloads-'));
 
@@ -60,7 +63,7 @@ function mp4Boxes(path) {
 const results = [];
 const check = (name, ok, detail = '') => { results.push({ name, ok }); console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail ? `  ${detail}` : ''}`); };
 // Downloads go to a throwaway folder, never the Downloads folder of the person running the check.
-const session = await launch(browser, [`--load-extension=${copy}`, `--disable-extensions-except=${copy}`, `--allowlisted-extension-id=${ID}`, '--autoplay-policy=no-user-gesture-required'],
+const session = await launch(browser, [`--load-extension=${copy}`, `--disable-extensions-except=${copy}`, '--enable-unsafe-extension-debugging', '--autoplay-policy=no-user-gesture-required'],
   { download: { default_directory: downloads, prompt_for_download: false }, savefile: { default_directory: downloads } });
 try {
   await sleep(1500);
@@ -89,10 +92,31 @@ try {
     return chrome.runtime.sendMessage({ ...${JSON.stringify(message)}, tab });
   })()`);
   const waitFor = async (test, ms = 30_000) => { const end = Date.now() + ms; let last; while (Date.now() < end) { last = await ask({ action: 'record-status' }); if (test(last)) return last; await sleep(250); } throw new Error(`timed out; last status ${JSON.stringify(last)}`); };
+  /** A click on the SnipyNest toolbar button for the test tab. The popup it opens is closed again,
+   *  as it would close for a person who clicks the page; the tab keeps the browser's grant. */
+  const clickButton = async () => {
+    const targets = async filter => (await session.send('Target.getTargets', filter ? { filter } : {})).targetInfos;
+    const popups = async () => (await targets()).filter(target => target.url === `chrome-extension://${ID}/popup.html`);
+    for (const popup of await popups()) await session.send('Target.closeTarget', { targetId: popup.targetId }).catch(() => {});
+    const tab = (await targets([{ type: 'tab' }])).find(target => target.url.startsWith(origin));
+    await session.send('Extensions.triggerAction', { id: ID, targetId: tab.targetId });
+    for (let attempt = 0; attempt < 20 && !(await popups()).length; attempt++) await sleep(100);
+    const opened = (await popups()).length > 0;
+    for (const popup of await popups()) await session.send('Target.closeTarget', { targetId: popup.targetId }).catch(() => {});
+    await page('Page.bringToFront'); await sleep(300);
+    return opened;
+  };
   const savedFiles = () => { try { return readdirSync(join(downloads, 'SnipyNest')).filter(name => !name.endsWith('.crdownload')); } catch { return []; } };
 
-  // 1. Record tab with sound: pause, resume, scroll a little, stop. The file lands in Downloads\SnipyNest.
+  // 0. The shipped manifest holds tabCapture from install; without a click the browser refuses.
+  check('the shipped manifest holds tabCapture (a grant made later never reaches an open tab)', shippedPermissions.includes('tabCapture'));
   await open('long.html');
+  const unclicked = await ask({ action: 'record-start', mode: 'tab', sound: false });
+  check('without a click on the button, Record is refused with a clear message', unclicked?.success === false && /SnipyNest button/.test(unclicked.error || ''), unclicked?.error);
+  check('a refused start leaves nothing running', (await ask({ action: 'record-status' })).phase === 'idle');
+
+  // 1. Record tab with sound: pause, resume, scroll a little, stop. The file lands in Downloads\SnipyNest.
+  check('a click on the toolbar button opens the popup', await clickButton());
   let started = Date.now();
   const tabStart = await ask({ action: 'record-start', mode: 'tab', sound: true });
   check('Record tab starts', tabStart?.success === true && tabStart.phase === 'recording', tabStart?.error || `${Date.now() - started} ms`);
@@ -121,6 +145,7 @@ try {
   // 2. Record scrolling page: it starts at the top, ends by itself and puts the page back.
   await open('long.html');
   await evaluate('scrollTo(0, 450)');
+  await clickButton();
   started = Date.now();
   const scrollStart = await ask({ action: 'record-start', mode: 'scroll', sound: false, speed: 'fast' });
   check('Record scrolling page starts', scrollStart?.success === true, scrollStart?.error);
@@ -138,21 +163,49 @@ try {
 
   // 3. A wheel turn takes over from the auto-scroll: what was recorded is saved.
   await open('long.html');
+  await clickButton();
   await ask({ action: 'record-start', mode: 'scroll', sound: false, speed: 'slow' });
   await sleep(1800);
   await page('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 300, y: 300, deltaX: 0, deltaY: 120 });
   const tookOver = await waitFor(status => status.phase === 'idle', 15_000);
   check('the person scrolling stops the auto-scroll and saves', tookOver.last?.reason === 'scrolled' && tookOver.last.durationMs < 5000, `${tookOver.last?.durationMs} ms`);
 
-  // 4. Closing the recorded tab saves the recording.
+  // 4. The popup's own Record tab and Stop buttons, in the popup the toolbar click opened.
   await waitFor(status => status.last?.saved || status.last?.error);
   await open('long.html');
-  await ask({ action: 'record-start', mode: 'tab', sound: false });
+  const popupTargets = async () => (await session.send('Target.getTargets')).targetInfos.filter(target => target.url === `chrome-extension://${ID}/popup.html`);
+  const tabTarget = (await session.send('Target.getTargets', { filter: [{ type: 'tab' }] })).targetInfos.find(target => target.url.startsWith(origin));
+  await session.send('Extensions.triggerAction', { id: ID, targetId: tabTarget.targetId });
+  for (let attempt = 0; attempt < 20 && !(await popupTargets()).length; attempt++) await sleep(100);
+  const [popupTarget] = await popupTargets();
+  const { sessionId: popupSession } = await session.send('Target.attachToTarget', { targetId: popupTarget.targetId, flatten: true });
+  const inPopup = async (expression, userGesture = false) => (await session.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture }, popupSession)).result.value;
+  for (let attempt = 0; attempt < 20 && !(await inPopup('!document.getElementById("recordTab").disabled && document.getElementById("app").dataset.view === "readyView"')); attempt++) await sleep(150);
+  check('the popup names the build', /^Companion · \d+\.\d+\.\d+/.test(await inPopup('document.getElementById("extensionVersion").textContent')), await inPopup('document.getElementById("extensionVersion").textContent'));
+  await inPopup('document.getElementById("recordTab").click()', true);
+  for (let attempt = 0; attempt < 30 && (await ask({ action: 'record-status' })).phase !== 'recording'; attempt++) await sleep(150);
+  const popupStatus = await ask({ action: 'record-status' });
+  check('Record tab in the popup starts a recording', popupStatus.phase === 'recording' && await inPopup('document.getElementById("app").dataset.view') === 'recordView', `${popupStatus.phase} ${await inPopup('document.getElementById("status").textContent')}`);
+  await sleep(1500);
+  await inPopup('document.getElementById("recordStop").click()', true);
+  const popupSaved = await waitFor(status => status.phase === 'idle' && (status.last?.saved || status.last?.error), 20_000);
+  check('Stop in the popup saves it', popupSaved.last?.saved === true, popupSaved.last?.error);
+  await session.send('Target.closeTarget', { targetId: popupTarget.targetId }).catch(() => {});
+
+  // 5. Closing the recorded tab saves the recording.
+  await waitFor(status => status.last?.saved || status.last?.error);
+  await open('long.html');
+  await clickButton();
+  const fourth = await ask({ action: 'record-start', mode: 'tab', sound: false });
+  check('a fourth recording in the same tab starts', fourth?.success === true, fourth?.error);
   await sleep(1500);
   await session.send('Target.closeTarget', { targetId });
   const closed = await waitFor(status => status.phase === 'idle' && status.last?.saved, 20_000);
   check('closing the tab saves what was recorded', ['closed', 'ended'].includes(closed.last?.reason), closed.last?.reason);
-  check('the offscreen document is closed once the file is saved', await run(`(async () => (await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] })).length === 0)()`));
+  // The file is reported saved a moment before the document holding it is released.
+  const offscreenOpen = () => run(`(async () => (await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] })).length > 0)()`);
+  for (let attempt = 0; attempt < 30 && await offscreenOpen(); attempt++) await sleep(100);
+  check('the offscreen document is closed once the file is saved', !(await offscreenOpen()));
   console.log(`files: ${savedFiles().map(name => `${name} (${statSync(join(downloads, 'SnipyNest', name)).size} bytes)`).join(', ')}`);
 } catch (error) {
   check('the run finished', false, String(error?.message || error));

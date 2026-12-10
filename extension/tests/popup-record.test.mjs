@@ -16,7 +16,7 @@ async function popup({ grant = true, recording = { phase: 'idle', last: null }, 
   let status = recording;
   const chrome = {
     runtime: {
-      getManifest: () => ({ version: '2.2.0' }), onMessage: { addListener() {} }, openOptionsPage() {},
+      getManifest: () => ({ version: '2.1.0', version_name: '2.2.0 preview' }), onMessage: { addListener() {} }, openOptionsPage() {},
       sendMessage: async message => {
         sent.push(message);
         if (message.action === 'capture-status') return { phase: 'idle' };
@@ -31,7 +31,7 @@ async function popup({ grant = true, recording = { phase: 'idle', last: null }, 
     commands: { getAll: async () => [] },
     tabs: { query: async () => [{ id: 7, url }], create: async () => {} },
     storage: { local: { set: async () => {} } },
-    permissions: { request: async request => { requests.push(JSON.parse(JSON.stringify(request))); return grant; } },
+    permissions: { request: async request => { requests.push(JSON.parse(JSON.stringify(request))); if (grant === 'throw') throw new Error('Prompt closed'); return grant; } },
   };
   let closed = false;
   vm.runInNewContext(source, {
@@ -47,12 +47,15 @@ async function popup({ grant = true, recording = { phase: 'idle', last: null }, 
   return { node, sent, requests, flush, timers, get focused() { return focused; }, get closed() { return closed; }, key: key => keydown({ key, target: { tagName: 'BODY' }, preventDefault() {} }), view: () => node('app').dataset.view, actions: () => sent.map(message => message.action).filter(action => action.startsWith('record-')) };
 }
 
-test('Record tab asks for permission, starts with the chosen settings, and shows the running recording', async () => {
+test('Record tab asks only to save, starts with the chosen settings, and shows the running recording', async () => {
   const view = await popup();
   assert.equal(view.node('recordSound').checked, false, 'the last choices are restored');
   assert.equal(view.node('scrollSpeed').value, 'fast');
   await view.node('recordTab').click(); await view.flush();
-  assert.deepEqual(view.requests, [{ permissions: ['tabCapture', 'downloads'] }]);
+  // Tab capture comes with the extension; only saving to Downloads is asked for.
+  assert.deepEqual(view.requests, [{ permissions: ['downloads'] }]);
+  assert.doesNotMatch(view.node('status').textContent, /Save video/, 'no warning when saving is allowed');
+  assert.equal(view.node('extensionVersion').textContent, 'Companion · 2.2.0 preview', 'the build is named');
   const start = view.sent.find(message => message.action === 'record-start');
   assert.deepEqual([start.tab.id, start.mode, start.sound, start.speed], [7, 'tab', false, 'fast']);
   assert.equal(view.view(), 'recordView');
@@ -71,12 +74,17 @@ test('Record tab asks for permission, starts with the chosen settings, and shows
   assert.equal(view.node('recordShow').hidden, true);
 });
 
-test('a refused permission explains itself and records nothing; R starts a tab recording', async () => {
+test('refusing to save still records and says how to keep the video; R starts a tab recording', async () => {
   const refused = await popup({ grant: false });
   await refused.node('recordTab').click(); await refused.flush();
-  assert.ok(!refused.actions().includes('record-start'));
-  assert.match(refused.node('status').textContent, /needs permission/);
-  assert.equal(refused.node('status').dataset.state, 'error');
+  assert.ok(refused.actions().includes('record-start'), 'the recording starts anyway');
+  assert.equal(refused.view(), 'recordView');
+  assert.match(refused.node('status').textContent, /choose Save video/);
+  assert.notEqual(refused.node('status').dataset.state, 'error');
+  // The browser's question can close the popup or throw: the recording still starts.
+  const thrown = await popup({ grant: 'throw' });
+  await thrown.node('recordTab').click(); await thrown.flush();
+  assert.ok(thrown.actions().includes('record-start'));
   const keyed = await popup();
   keyed.key('r'); await keyed.flush();
   assert.equal(keyed.sent.find(message => message.action === 'record-start')?.mode, 'tab');
@@ -87,6 +95,10 @@ test('Record scrolling page closes the popup so the page can be seen, and a refu
   await view.node('recordScroll').click(); await view.flush();
   assert.equal(view.sent.find(message => message.action === 'record-start').mode, 'scroll');
   assert.equal(view.closed, true);
+  // Without saving allowed it still closes: a click on the page would end the auto-scroll.
+  const unsaved = await popup({ grant: false, start: { success: true, phase: 'recording', mode: 'scroll' } });
+  await unsaved.node('recordScroll').click(); await unsaved.flush();
+  assert.equal(unsaved.closed, true);
   const flat = await popup({ start: { success: false, error: 'This page doesn\'t scroll. Use Record tab instead.' } });
   await flat.node('recordScroll').click(); await flat.flush();
   assert.equal(flat.view(), 'readyView');

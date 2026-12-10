@@ -1,6 +1,6 @@
 # ADR 0039: Browser tab recording and the Downloads hand-off
 
-Date: 2026-12-10. Status: implemented on `feat/recording-companion` (2.2 plan, PR 5). Builds on ADR 0036 (video Clips) and ADR 0038 (editor). Companion structure as in ADRs 0005, 0009 and 0032.
+Date: 2026-12-10. Status: implemented on `feat/recording-companion` (2.2 plan, PR 5); permissions amended the same day on `fix/companion-record-start` (see "Amendment" below). Builds on ADR 0036 (video Clips) and ADR 0038 (editor). Companion structure as in ADRs 0005, 0009 and 0032.
 
 ## Context
 
@@ -13,10 +13,10 @@ The owner asked for recording in the browser Companion too, in two ways: "record
 
 ## Decision
 
-- **Permissions** (`manifest.json`): `tabCapture` and `downloads` are `optional_permissions`.
-  - The popup asks for both together the first time **Record tab** or **Record full page** is chosen, inside the click.
-  - If they are refused, nothing is recorded, and the popup says why.
-  - The shortcut can't ask, so before that first allow it shows "!" with the reason in the toolbar tooltip.
+- **Permissions** (`manifest.json`, as amended): `tabCapture` is a normal permission and `downloads` is optional.
+  - The popup asks for `downloads` the first time **Record tab** or **Record full page** is chosen, inside the click. The recording starts without waiting for the answer; without it, **Save video** keeps the file.
+  - A start the browser refuses says what to do in plain words; the browser's own message goes to Diagnostics.
+  - The shortcut can't ask; a failed start shows "!" with the reason in the toolbar tooltip.
   - `debugger` and `nativeMessaging` stay out (`identity.test.mjs`).
 - **Recording** (`tab-recorder.mjs`, in the offscreen document, which now also has the `USER_MEDIA` reason):
   1. The worker gets a stream ID with `tabCapture.getMediaStreamId` for the tab the popup or shortcut was used on.
@@ -48,10 +48,27 @@ The owner asked for recording in the browser Companion too, in two ways: "record
   - **The switch:** Settings → Capture → Screen recording → **Add browser recordings to the Library** (on) starts and stops the thread.
 - **Not in this version:** the microphone in the browser. The offscreen document can't show the browser's microphone prompt, and the desktop recorder covers it.
 
+## Amendment: `tabCapture` is no longer optional
+
+The owner's first hands-on try in Brave failed every time with "Click SnipyNest on this tab, then choose Record tab", also after doing exactly that. Cause, from Chromium's `ActiveTabPermissionGranter::GrantIfRequested` (extensions/browser/permissions):
+
+- A click on the toolbar button grants the extension the tab. Tab capture is part of that grant only if the extension **already holds** `tabCapture` at the moment of the click.
+- With `tabCapture` optional, it was granted from the popup, after the click that opened the popup. The open tab's grant had no tab capture.
+- Later clicks don't rebuild the grant: Chromium keeps it while the tab stays on the same site (also across reloads). So every retry failed the same way until the tab went to another site or closed.
+- The message mapped the browser's "not been invoked" error to "Click SnipyNest on this tab", the step the person had just done.
+- The headless check hid it: it made both permissions required and trusted the extension for tab capture by flag.
+
+Decision:
+
+- `tabCapture` moves to `permissions`. Chromium shows no install or update warning for it (no rule in `chrome_permission_message_rules.cc`), so updating disables nothing. `downloads` has a warning ("Manage your downloads") and stays optional.
+- Errors from `getMediaStreamId` are put in plain words (`startError` in `record-control.mjs`): no click on this tab, a tab already captured by another app, a closed tab. The raw message is kept in Diagnostics.
+- The popup shows `version_name` ("2.2.0 preview") so a preview build can be told apart.
+- `pnpm test:companion-record` now clicks the toolbar button as a person does (`Extensions.triggerAction` with `--enable-unsafe-extension-debugging`), keeps the shipped `tabCapture` setting and drops `--allowlisted-extension-id`. It checks that Record is refused without a click, then records five times in one tab, once through the popup's own Record tab and Stop buttons. Only `downloads` is listed as granted in the test copy, because a headless browser can't answer the prompt.
+
 ## Consequences
 
-- **Updating.** People who never record see no new permission prompt. The first recording shows the browser's prompt for both permissions.
-- **Headless check.** It runs with the permissions granted and the extension trusted for tab capture (`--allowlisted-extension-id`), because a headless browser can't click the toolbar button. Whether a click on the popup counts as invoking the extension for `tabCapture` in Brave, Chrome and Edge is checked only by hand.
+- **Updating.** `tabCapture` comes with the update without a prompt. The first recording shows the browser's prompt for `downloads` only.
+- **Headless check.** It uses a real toolbar click (above). The browser's `downloads` prompt and Alt+Shift+R are still checked only by hand.
 - **Other download folders.** A browser set to ask where to save, or to save somewhere else, puts the file outside `Downloads\SnipyNest`, and the desktop doesn't see it.
 - **WebM.** Files from a browser that can't make MP4 lack a length in their header, and seeking in them is limited. Exporting them in the editor depends on Windows reading WebM. Brave, Chrome and Edge make MP4 today.
 - **Memory.** A long recording's parts are Blobs, which the browser moves to disk. An hour at 1080p is about 2.8 GB.

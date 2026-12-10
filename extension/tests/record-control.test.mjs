@@ -4,13 +4,13 @@ import { createRecordingControl } from '../record-control.mjs';
 import { recordingPage, autoScroll, stopAutoScroll } from '../page-record.mjs';
 
 /** The worker's view of the browser: permissions, tab capture, downloads and the offscreen recorder. */
-function worker({ granted = true, downloads = true, page = { width: 1280, height: 720, scale: 1.5, scrollable: true }, failDownload = false, session = {} } = {}) {
+function worker({ capture = true, streamError = null, downloads = true, page = { width: 1280, height: 720, scale: 1.5, scrollable: true }, failDownload = false, session = {} } = {}) {
   const calls = [], published = [], badges = [];
   let downloadListener, nextDownload = 41, offscreenOpen = false;
   const recorder = { recording: false, paused: false, elapsedMs: 0 };
   const chrome = {
-    permissions: { contains: async ({ permissions }) => granted && (downloads || !permissions.includes('downloads')) },
-    tabCapture: { getMediaStreamId: async ({ targetTabId }) => { calls.push(['streamId', targetTabId]); return `stream-for-${targetTabId}`; } },
+    permissions: { contains: async ({ permissions }) => downloads || !permissions.includes('downloads') },
+    tabCapture: capture ? { getMediaStreamId: async ({ targetTabId }) => { calls.push(['streamId', targetTabId]); if (streamError) throw new Error(streamError); return `stream-for-${targetTabId}`; } } : undefined,
     downloads: downloads ? {
       onChanged: { addListener: fn => { downloadListener = fn; } },
       download: async options => { calls.push(['download', options.filename, options.url, options.conflictAction, options.saveAs]); if (failDownload) throw new Error('Invalid filename'); return nextDownload++; },
@@ -88,15 +88,30 @@ test('Record scrolling page: the page scrolls while recording, and is put back a
   assert.match(fake.calls.find(call => call[0] === 'download')[1], /^SnipyNest\/SnipyNest page /);
 });
 
-test('a page that does not scroll, a browser page and a missing permission are refused before recording', async () => {
+test('a page that does not scroll, a browser page and a browser without tab capture are refused before recording', async () => {
   const flat = worker({ page: { width: 800, height: 600, scale: 1, scrollable: false } });
   assert.match((await flat.control.start(tab, { mode: 'scroll' })).error, /doesn't scroll/);
   assert.ok(!flat.calls.some(call => call[1] === 'record-start'));
   assert.equal((await flat.control.status()).phase, 'idle');
   assert.match((await worker().control.start({ id: 3, url: 'chrome://settings' })).error, /does not let extensions record this page/);
-  const refused = await worker({ granted: false }).control.start(tab);
-  assert.equal(refused.needsPermission, true);
-  assert.match(refused.error, /needs your permission/);
+  // tabCapture is a manifest permission now: no permission check, only whether the API exists.
+  const unsupported = await worker({ capture: false }).control.start(tab);
+  assert.match(unsupported.error, /doesn't let extensions record tabs/);
+});
+
+test('a refused tab capture says what to do, never the step just done, and keeps the browser\'s words for Diagnostics', async () => {
+  const notClicked = worker({ streamError: 'Extension has not been invoked for the current page (see activeTab permission). Chrome pages cannot be captured.' });
+  const refused = await notClicked.control.start(tab);
+  assert.equal(refused.success, false);
+  assert.match(refused.error, /only after a click on the SnipyNest button/);
+  assert.match(notClicked.published.at(-1).detail, /has not been invoked/);
+  assert.equal((await notClicked.control.status()).phase, 'idle');
+  assert.ok(!notClicked.calls.some(call => call[1] === 'record-start'), 'the recorder never started');
+  const shared = await worker({ streamError: 'Cannot capture a tab with an active stream.' }).control.start(tab);
+  assert.match(shared.error, /already being recorded or shared/);
+  const other = worker({ streamError: 'Something new' });
+  assert.equal((await other.control.start(tab)).error, 'Something new');
+  assert.equal(other.published.at(-1).detail, undefined, 'no duplicate when the words are already plain');
 });
 
 test('pause, resume, discard, a closed tab and a failed download all leave a clear state', async () => {
