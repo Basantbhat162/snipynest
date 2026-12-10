@@ -1,3 +1,52 @@
+# Verification: browser tab recording (2.2 plan, PR 5), December 10, 2026
+
+Companion tab recording and the Downloads\SnipyNest hand-off (ADR 0039), on `feat/recording-companion`, stacked on PR 4. Development PC as in PR 1; Microsoft Edge (headless) for the browser checks.
+
+**Ran, all passing:**
+- `cargo test --locked --manifest-path src-tauri/Cargo.toml`: 204 passed, 23 ignored. New tests cover:
+  - **Which files count:** finished `.mp4` and `.webm` count; `.crdownload` and hidden working files don't.
+  - **Fragmented MP4s:** told apart from normal ones; cut-off files are handled.
+  - **Change lists:** Windows' change lists are read without running past a short buffer.
+  - **Folder watch:** the real `ReadDirectoryChangesW` wait sees a browser-style download (temporary name, then rename). With nothing changing it only times out, and the stop event ends it at once from another thread.
+  - **Already known files:** a file named by a Clip in Trash counts as known.
+  - **Setting:** the new setting defaults to on.
+- Ignored live test `a_browser_recording_is_prepared_for_the_library`, run with both recordings made by headless Edge below. The fragmented MP4 became a normal MP4 in place, with no working file left. Media Foundation read 1256 × 808, 2965 ms and 7983 ms, and a PNG poster.
+- `pnpm check`; `pnpm test` (302 tests); `pnpm build`. New Companion tests, through production modules with simulated browser APIs:
+  - **File type and limits:** MP4 or WebM by what the browser supports, the size cap, the bit rate, file names and the clock.
+  - **Recorder:** tab constraints, sound played back, 1-second parts, pause left out of the length, the one-hour limit counting recorded time only, the tab ending the recording, and refusals explained.
+  - **Worker:** Record tab and Record full page from start to download; the page put back before the file is made; tokens and tabs checked; a page that doesn't scroll, a browser page and a missing permission refused; pause, discard, a closed tab and a failed or forbidden download; navigation ending only an auto-scroll; a restarted worker.
+  - **In-page auto-scroll:** top first, steady speed, a growing page, the hold at the bottom, the person taking over, a page that won't move, app-shell panels, restore.
+  - **Popup:** the permission asked inside the click, settings restored, the running, paused and saving states, Discard asking first, Last recording with Show in folder or Save video.
+  - **Manifest:** only `tabCapture` and `downloads` optional, `debugger` and `nativeMessaging` absent, at most four suggested shortcuts, and the offscreen `USER_MEDIA` reason.
+  - **Toast:** the Capture toast's wording for browser recordings.
+- `pnpm test:companion-record` (new, headless Edge, permissions granted and the extension trusted for tab capture as described in the Companion guide), 14 of 14:
+  - Record tab started 205–225 ms after the request. A 1.5 s pause was left out (3.0 s recorded).
+  - A visible-area capture during the recording was refused with its message.
+  - The file `SnipyNest tab <date> <time>.mp4` landed in the throwaway download folder's `SnipyNest` folder (MP4: ftyp, moov, moof, mdat).
+  - Record full page started at the top, scrolled 3200 px at Fast and ended by itself after 8.5 s. The page was back at its scroll position with the temporary style gone, saved as `SnipyNest page …mp4`.
+  - A wheel turn stopped a Slow auto-scroll and saved 1.8 s.
+  - Closing a recorded tab saved its recording, and the offscreen document closed once the file was saved.
+- `pnpm test:companion`, the image capture suite, still passes (16 of 16) with the offscreen document's new reason.
+- Popup check in headless Edge at 344 px, 100% and 150%, light and dark, with states drawn by the popup's own code: 34 of 34.
+  - Record buttons named, on screen and enabled; nothing wider than the popup.
+  - Tab sound and Scroll speed have names; the focus ring shows.
+  - Recording, paused (the clock at 1:00:05 fits), the Discard prompt, saved, and failed with Save video.
+  - Reduced motion stops the red dot's pulse.
+  - Screenshots viewed: "Record scrolling page" wrapped onto two lines, so it became **Record full page**; a Discard message outlived its view and is now cleared.
+- **Debug app, separate data folder, a test folder in place of Downloads\SnipyNest, Capture toast off so no window appeared:**
+  - **Watching:** the watcher started with no folder, then saw the folder made. A file saved like a browser saves it (temporary name, then rename) was added 1.9 s after the rename, which includes the 1.5 s wait for quiet. The file was a normal MP4 afterwards, at 7983 ms and 1256 × 808. A second file took 1.9 s.
+  - **The switch:** with it off, a new file was not added. Switched on again, the file was found.
+  - **Editing:** a browser recording was edited and exported ("(edited)", 4.0 s), and the export was not added a second time by the watcher.
+  - **Trash:** a recording moved to Trash was not added back after the watcher restarted.
+  - The test data was deleted afterwards.
+
+**Measured:** only the times above. The browser's CPU and memory while recording were not measured: headless Edge doesn't stand for a visible browser.
+
+**Not checked:**
+- Brave, Chrome and Edge with a person: the permission prompt, a popup click and Alt+Shift+R counting as invoking the extension for `tabCapture`, tab sound played back, recording a real video page, and a visible browser's CPU and memory.
+- WebM from a browser that can't make MP4; the hour limit with a real hour; a browser that asks where to save each file.
+- The installed app picking up a real browser recording in `Downloads\SnipyNest` (the debug app used a test folder so nothing was written to this PC's Downloads).
+
 # Verification: video editor and export (2.2 plan, PR 4), December 10, 2026
 
 The video editor and its export (ADR 0038), on `feat/recording-editor`, stacked on PR 3. Development PC as in PR 1 (hardware H.264 encoder).

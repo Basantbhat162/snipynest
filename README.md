@@ -105,6 +105,7 @@ Settings opens inside the Library, with pages for General, Clipboard, Privacy, C
 | Copy the monitor under the pointer | Ctrl+Alt+S, then Ctrl+V in your destination; taskbar excluded by default |
 | Record the screen | Record on the snip screen, the tray's **Record screen**, or a shortcut you choose in Settings → Capture |
 | Edit a recording | **Edit** on the recording's notice, or select it in the Library and press Ctrl+E |
+| Record a browser tab | **Record tab** or **Record full page** in the Companion popup, or Alt+Shift+R |
 | Copy the visible browser area as PNG | Alt+Shift+S; captures the current viewport without scrolling |
 | Copy a full scrolling webpage as PNG | Alt+Shift+L |
 | Capture a full scrolling webpage as PDF and copy its PNG | Alt+Shift+P |
@@ -177,6 +178,18 @@ Choose **Edit** on a recording (in the Library, or on its notice right after rec
 - **Save frame** adds the picture at the playhead to the Library as an image.
 
 Playing skips what you cut, so you hear and see the result. The length of the result is shown beside the timeline. Choose **Save as new** (Ctrl+S) to save "… (edited).mp4" next to the original, or **Replace original**, which moves the original to the Windows Recycle Bin. For a large video you can also pick a smaller size (1080p or 720p). Saving shows its progress and can be cancelled. To skip the notice and go straight to the editor after each recording, turn on **Open the editor after recording** in Settings → Capture → Screen recording.
+
+### Record a browser tab
+
+The Companion records the tab you're on, without the browser's own toolbar or other windows:
+
+- **Record tab** (or R in the popup, or Alt+Shift+R) records the tab as you use it, also when you open other pages in it.
+- **Record full page** scrolls the page from top to bottom while it records, at the **Scroll speed** you choose, then stops by itself. Scroll, click or press a key on the page to stop it early. Afterwards the page goes back to where you were.
+- **Tab sound** records what the page plays. You still hear it while recording.
+
+The first time, the browser asks to allow SnipyNest to record tabs and save files. While recording, the toolbar button shows **REC**. Open the popup to see the time, and to **Pause**, **Stop and save** or **Discard**. Press Alt+Shift+R again to stop. Recordings stop by themselves after an hour, or when you close the tab.
+
+The video is saved as an MP4 in **Downloads\SnipyNest**, and SnipyNest adds it to the Library under **Videos** with a "Browser recording added" notice. It can be played, copied and edited like a screen recording. To keep browser recordings out of the Library, turn off **Add browser recordings to the Library** in **Settings → Capture → Screen recording**. The browser can't record its own pages, extension stores or PDF viewers, and records protected video as black. If your browser asks where to save each download, or saves to another folder, SnipyNest won't see the file.
 
 ### Use spare keys
 

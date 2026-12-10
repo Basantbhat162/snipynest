@@ -522,6 +522,15 @@ impl Database {
         self.get_clip(&id)?.ok_or(rusqlite::Error::QueryReturnedNoRows)
     }
 
+    /// Whether any video Clip (in Trash too) names this file.
+    pub fn knows_video_file(&self, path: &std::path::Path) -> Result<bool> {
+        self.reader
+            .lock()
+            .query_row("SELECT 1 FROM clips WHERE clip_type = 'video' AND media_path = ?1 LIMIT 1", params![path.to_string_lossy()], |_| Ok(()))
+            .optional()
+            .map(|found| found.is_some())
+    }
+
     /// The file of a video Clip (in Trash too), for playback; `None` for other Clips.
     pub fn video_file(&self, id: &str) -> Result<Option<std::path::PathBuf>> {
         self.reader
@@ -1480,8 +1489,12 @@ mod tests {
         let db = Database::new(dir.join("clips.db"), dir.join("blobs")).unwrap();
         let (kept, gone) = (dir.join("kept.mp4"), dir.join("gone.mp4"));
         let add = |path: &Path| db.insert_video(&NewVideo { path, width: 64, height: 64, duration_ms: 100, bytes: 1, poster_png: None, source_app: None, source_title: None }).unwrap();
+        assert!(!db.knows_video_file(&kept).unwrap());
         let first = add(&kept);
         db.move_to_trash(&first.id).unwrap();
+        // A browser recording in Trash is not added again by the Downloads watcher (ADR 0039).
+        assert!(db.knows_video_file(&kept).unwrap());
+        assert!(!db.knows_video_file(&gone).unwrap());
         let _second = add(&kept); // the same file added again while the first is in Trash
         let third = add(&gone);
         db.move_to_trash(&third.id).unwrap();

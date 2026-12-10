@@ -8,7 +8,7 @@ PDF output also carries the capture through a bounded custom clipboard format un
 
 Requires Chromium extension APIs equivalent to Chrome 116 or later. Chrome, Edge and Brave require live acceptance testing for this build. Load this directory with Load unpacked in extension management, or reload the existing unpacked extension after updating its files. The desktop installer does not update the extension.
 
-The manifest keeps a stable public key, so the ID stays `boihglcaihdnnnpfkojeaaoicdnjdcbh`. The manifest contains only a public key, not a private signing key. 2.1 asks for no optional permissions: Brave reported "Permission 'debugger' cannot be listed as optional" for 2.0, because Chromium never allows that one as optional.
+The manifest keeps a stable public key, so the ID stays `boihglcaihdnnnpfkojeaaoicdnjdcbh`. The manifest contains only a public key, not a private signing key. Its only optional permissions are `tabCapture` and `downloads`, for recording (below), asked for the first time Record is chosen. Chromium allows both as optional; it never allows `debugger` (Brave reported "Permission 'debugger' cannot be listed as optional" for 2.0).
 
 The popup has three big actions: **Visible area** (V), **Full page** (F) and **Full page as PDF** (P). **More ways to capture** holds **Area**, **Element**, **In 3 seconds**, **Scrolling panel**, **Loaded feed** and **Shortcuts**, and the **Pause animations** and **Extra rendering time** switches. Protected pages show why they can't be captured instead of the buttons. **Shortcuts** lists the current browser keys ("Not set" when the browser or another extension already uses a combination) and opens the browser's shortcut page; if the browser refuses to open it, the address is shown with a Copy button. **Settings** contains the theme and the same shortcut list. The extension cannot assign browser keys itself.
 
@@ -39,6 +39,18 @@ Before it captures, the extension gets the page ready:
 With scroll and stitch, keep the captured tab selected, the browser restored, and size/zoom unchanged. The popup may close while capture continues. Focus and `#hash` changes don't fail a capture. Changing tabs (scroll and stitch only), replacing the document, or a client-side route change to another address (a Next.js navigation, say) stops it: "The page changed while capturing". Cancel restores scroll and temporary styles. Dynamic content can still cause seams; use Visible area or Windows snipping when coverage is unreliable.
 
 Enable **Extra rendering time** for slower pages. Turn **Pause animations** off to capture moving parts as they are. Large pinned scenes are kept. No extension can guarantee every custom scroll engine or JavaScript-driven animation (requestAnimationFrame motion is not paused); Visible area is the reliable fallback for a particular frame. Full page measures the actual scrolling element to avoid false end-of-page failures.
+
+## Record a tab
+
+The popup's **Record** row has **Record tab** (R) and **Record full page**, with **Tab sound** (on) and **Scroll speed** (Slow, Normal, Fast). **Alt+Shift+R** starts and stops a tab recording. See ADR 0039 in the project for the design.
+
+- **Permission:** the first Record asks the browser for `tabCapture` and `downloads` together. If you refuse, nothing is recorded. The shortcut can't ask: until Record has been allowed once from the popup, it shows **!** on the button and explains in its tooltip.
+- **Record tab** records the tab as you use it, also across pages you open in it. **Record full page** goes to the top, waits a second, scrolls to the bottom (following content that loads as it goes), waits 0.8 s and stops. A wheel turn, click, touch or key on the page stops the scroll early, and the recording is saved. So does going to another page. The page's scroll position and styles are put back after the video is made.
+- **While recording:** the button shows **REC** (**II** when paused). The popup shows the time with **Pause**/**Resume**, **Stop and save** and **Discard**, which asks for a second click. Image captures wait until the recording ends.
+- **Saving:** MP4 (H.264 and AAC) when the browser can make it, otherwise WebM. Files go to `Downloads/SnipyNest/SnipyNest tab <date> <time>.mp4` (or `page`) without a Save As prompt. **Last recording** shows its length, size and picture size, and **Show in folder**. If the browser refuses the download, **Save video** saves it by hand for 10 minutes.
+- **Stops by itself** after an hour of recorded time (the popup warns from 55 minutes), when the tab closes, or when the browser stops sharing the tab. What was recorded is saved.
+- **Limits:** the picture is the tab at its device pixels, at most 2560 × 1440 (or 1440 × 2560), 30 frames a second. Browser pages, extension stores and PDF viewers can't be recorded, and protected video records black. The microphone is not recorded; use SnipyNest screen recording for that. Parts are kept as Blobs, which the browser moves to disk; an hour at 1080p is about 2.8 GB.
+- **SnipyNest desktop 2.2** adds each new video in `Downloads\SnipyNest` to the Library, unless **Add browser recordings to the Library** is off. A browser set to ask where to save, or to save somewhere else, puts the file out of its sight.
 
 ## Results and limits
 
@@ -73,6 +85,8 @@ During a scrolling capture, scrollbars are hidden. Before the frames, the page i
 Run node --test extension/tests/*.test.mjs. Tests execute production adapters through simulated Chrome/DOM APIs, including focus/hash handling, active-tab/document protection, capture modes, both full-page methods and the fallback, cleanup, stitching and clipboard failure recovery.
 
 `pnpm test:companion` (`extension/tests/e2e/run.mjs`) loads an unpacked copy into headless Microsoft Edge and captures synthetic fixture pages at 100% and 150%: a long page with a fixed header, a 100vh hero, reveal-on-scroll sections and a JavaScript lazy image; an app shell with an inner scroller; a WebGL canvas; a Locomotive-style transform scroller; a client-side route change; Element, Area and In 3 seconds. It checks the PNG row by row. Branded Chrome ignores `--load-extension`, so Edge is the default. Neither suite certifies Brave, Chrome or Edge with a person at the keyboard.
+
+`pnpm test:companion-record` (`extension/tests/e2e/record.mjs`) records the synthetic long page in headless Edge with Record tab (pause, resume, scroll, stop) and Record full page (to the end, and stopped by a wheel turn), closes a recorded tab, and checks the files saved in a throwaway download folder. A headless browser can't click the toolbar button or answer the permission prompt, so that copy lists both permissions as granted and starts Edge with `--allowlisted-extension-id`.
 
 The headless Edge check (`node extension/tests/e2e/run.mjs`) loads the real manifest, adding only site access because a headless run can't click the toolbar button. Live acceptance still requires Chrome/Edge/Brave popup and shortcut captures, nested panels, feeds, zoom/DPI, cancellation, clipboard denial, PNG download and installed desktop ingestion. See docs/VERIFICATION.md in the project.
 

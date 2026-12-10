@@ -13,10 +13,14 @@ const Icon = ({ name }: { name: IconName }) => <i className="ic" aria-hidden="tr
 type Arrival = { copied?: boolean; again?: boolean } | null;
 
 /** The words at the top of the toast, from the capture and how it arrived. */
-export function toastText(clip: Pick<Clip, "clip_type" | "dimensions" | "char_count" | "byte_size" | "duration_ms"> | null, arrival: Arrival, unread: number, paused: boolean, snipShortcut = "Ctrl+Shift+S") {
+export function toastText(clip: (Pick<Clip, "clip_type" | "dimensions" | "char_count" | "byte_size" | "duration_ms"> & Partial<Pick<Clip, "source_app">>) | null, arrival: Arrival, unread: number, paused: boolean, snipShortcut = "Ctrl+Shift+S") {
   if (!clip) return { icon: "image" as IconName, title: "Your captures appear here", sub: paused ? "Saving is paused" : `Snip with ${snipShortcut}` };
   // A recording is saved as a file in Videos whether or not clips are being saved.
-  if (clip.clip_type === "video") return { icon: "video" as IconName, title: arrival?.again ? "Latest recording" : "Recording saved", sub: `${detail(clip)} · in Videos` };
+  if (clip.clip_type === "video") {
+    // A tab recording from the Companion stays where the browser saved it (ADR 0039).
+    const browser = clip.source_app === "SnipyNest Companion";
+    return { icon: "video" as IconName, title: arrival?.again ? "Latest recording" : browser ? "Browser recording added" : "Recording saved", sub: `${detail(clip)} · in ${browser ? "Downloads" : "Videos"}` };
+  }
   const pdf = clip.clip_type === "file";
   // Shown again later: the clipboard may hold something else by now, so don't claim it.
   if (arrival?.again) return { icon: (pdf ? "doc" : "image") as IconName, title: pdf ? "Latest PDF" : "Latest capture", sub: [detail(clip), paused ? "saving paused" : "in Library"].join(" · ") };

@@ -88,4 +88,5 @@ export interface Preferences {
   /** Clicks and keys in recordings: shortcuts and special keys only, never typed text. */
   recordInput?: boolean;
   recordOpenEditor?: boolean;
+  recordWatchDownloads?: boolean;
 }

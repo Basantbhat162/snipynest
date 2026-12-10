@@ -45,6 +45,7 @@ windows-sys = { version = "0.59", features = [
     "Win32_UI_Controls_Dialogs",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell",
+    "Win32_System_IO",
 ] }
 # Screen recording only: Windows.Graphics.Capture, Direct3D 11, Media Foundation and WASAPI.
 # The same version Tauri already uses, so no second copy is compiled.

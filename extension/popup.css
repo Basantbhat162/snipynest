@@ -118,6 +118,28 @@ html:has(.popup-page), .popup-page { width: 344px; }
 .xact.primary .xt { background: var(--accent); color: var(--on-accent); box-shadow: none; }
 .xl b { display: block; font-weight: 600; line-height: 18px; }
 .xl small { display: block; color: var(--muted); font-size: 12px; font-weight: 400; line-height: 16px; }
+/* Record: two actions and their two settings, between the captures and "More ways". */
+.xrec { margin: 2px 6px 0; padding: 6px 4px 8px; border-top: 1px solid var(--border); }
+.xrec-title { margin: 0 6px 6px; color: var(--muted); font-size: 12px; font-weight: 600; line-height: 16px; }
+.xrec-btns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.xrec-btns button { justify-content: flex-start; min-height: 36px; padding: 6px 10px; border-radius: var(--radius-m); font-size: 12px; line-height: 16px; text-align: left; }
+.xrec-btns button svg { flex: none; color: var(--danger); }
+.xrec-btns kbd { margin-left: auto; }
+.xrec-opts { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 8px 6px 0; color: var(--muted); font-size: 12px; line-height: 16px; }
+.xrec-opt { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+.xrec-opt select { min-height: 28px; padding: 2px 6px; border: 1px solid var(--border); border-bottom-color: var(--border-strong); border-radius: var(--radius-s); background: var(--panel); color: var(--text); font: inherit; }
+.xrec-opt input { appearance: none; position: relative; flex-shrink: 0; width: 32px; height: 18px; margin: 0; border: 1px solid var(--muted); border-radius: 9px; background: transparent; cursor: pointer; }
+.xrec-opt input::before { content: ""; position: absolute; top: 3px; left: 3px; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); transition: transform var(--dur-fast) var(--ease-out); }
+.xrec-opt input:checked { border-color: var(--accent); background: var(--accent); }
+.xrec-opt input:checked::before { background: var(--on-accent); transform: translateX(14px); }
+.rec-head { display: flex; align-items: center; gap: 8px; margin: 4px 0 6px; }
+.rec-head h2 { flex: 1; min-width: 0; margin: 0 !important; }
+.rec-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--danger); animation: rec-pulse 1.6s ease-in-out infinite; }
+#recordView:not([data-state="recording"]) .rec-dot { animation: none; opacity: .5; }
+@keyframes rec-pulse { 50% { opacity: .35; } }
+.rec-clock { color: var(--text); font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+#recordView .text-button { margin-top: 6px; color: var(--danger); }
+#recordWhere { color: var(--text); }
 .xmore { margin: 2px 6px 0; border-top: 1px solid var(--border); }
 .xmore summary { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 10px; list-style: none; border-radius: var(--radius-m); color: var(--muted); cursor: pointer; }
 .xmore summary::-webkit-details-marker { display: none; }
@@ -204,13 +226,15 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 2px
   .image-stage { min-height: 80px; padding: 8px; }
 }
 @media (max-width: 320px) { .row3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (prefers-reduced-motion: reduce) { *, *::before { transition: none !important; } button:active:not(:disabled) { transform: none; } }
+@media (prefers-reduced-motion: reduce) { *, *::before { transition: none !important; } button:active:not(:disabled) { transform: none; } .rec-dot { animation: none !important; } }
 @media (forced-colors: active) {
   button, .save-action, select, .preview-stage, .image-stage, .settings-panel, .note { border: 1px solid ButtonText; }
   .xact:focus-visible, .xact:hover { outline: 2px solid Highlight; }
   .brand-mark, .xt { border: 1px solid CanvasText; }
   .opt input { appearance: auto; width: 18px; height: 18px; }
-  .opt input::before { display: none; }
+  .opt input, .xrec-opt input { appearance: auto; width: 18px; height: 18px; }
+  .opt input::before, .xrec-opt input::before { display: none; }
+  .rec-dot { forced-color-adjust: none; background: Mark; }
   progress { forced-color-adjust: auto; }
   #status[data-state="error"] { border-color: CanvasText; }
 }

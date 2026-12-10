@@ -1,6 +1,7 @@
 import { createCaptureController } from './capture-core.mjs';
 import { stageChunk, copyStaged } from './clipboard-delivery.mjs';
 import { preparePage, scrollPage, checkPage, restorePage, cancelSelection } from './page-capture.mjs';
+import { createRecordingControl } from './record-control.mjs';
 
 let creatingOffscreen;
 let sessionId;
@@ -47,7 +48,7 @@ chrome.runtime.onInstalled?.addListener?.(() => {
 async function ensureOffscreen() {
   const existing = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'], documentUrls: [chrome.runtime.getURL('offscreen.html')] });
   if (existing.length) return;
-  if (!creatingOffscreen) creatingOffscreen = chrome.offscreen.createDocument({ url: 'offscreen.html', reasons: ['CLIPBOARD', 'BLOBS'], justification: 'Compose a full-page PNG and write it to the system clipboard.' }).finally(() => { creatingOffscreen = null; });
+  if (!creatingOffscreen) creatingOffscreen = chrome.offscreen.createDocument({ url: 'offscreen.html', reasons: ['CLIPBOARD', 'BLOBS', 'USER_MEDIA'], justification: 'Compose a full-page PNG and write it to the system clipboard, and record a tab the person chose to record.' }).finally(() => { creatingOffscreen = null; });
   await creatingOffscreen;
 }
 
@@ -181,8 +182,10 @@ const controller = createCaptureController({
   release: async () => {
     const contexts = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'], documentUrls: [chrome.runtime.getURL('offscreen.html')] });
     if (contexts.length) {
-      try { keepResult=Boolean((await offscreen('abort')).resultAvailable) || keepResult; } catch {}
-      if (!keepResult) await chrome.offscreen.closeDocument();
+      let recordingHeld = false;
+      try { const reply = await offscreen('abort'); keepResult = Boolean(reply.resultAvailable) || keepResult; recordingHeld = reply.recording === true; } catch {}
+      // A tab recording lives in the same document: it is never closed under one.
+      if (!keepResult && !recordingHeld && !recording.isActive()) await chrome.offscreen.closeDocument();
     }
   },
   publish: status => publishStatus({...status,tabId:requestTab?.id,sourceUrl:requestTab?.url,sessionId,copied:deliveryCopied || status.copied}),
@@ -205,6 +208,7 @@ const MODES = ['visible','full','feed','region','area','element'];
 
 async function beginCapture(tab, mode = 'full', slow = false, format = 'png', saveSettings = true, options = {}) {
   if (starting || controller.getStatus().busy) return Promise.resolve({ success: false, error: 'A capture is already running.' });
+  if (recording.isActive()) return Promise.resolve({ success: false, error: 'A tab is being recorded. Stop the recording first.' });
   starting = true;
   pendingCopy = null;
   requestTab = tab; captureMode = MODES.includes(mode) ? mode : 'full'; outputFormat = format; settleMs = slow ? 1400 : 0; deliveryCopied=false;
@@ -231,10 +235,46 @@ async function beginCapture(tab, mode = 'full', slow = false, format = 'png', sa
   } finally { starting = false; }
   return result;
 }
+// Tab recording (ADR 0039): the offscreen document records, the file goes to Downloads\SnipyNest.
+async function closeOffscreenIfIdle() {
+  try {
+    const contexts = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'], documentUrls: [chrome.runtime.getURL('offscreen.html')] });
+    if (!contexts.length || starting || controller.getStatus().busy) return;
+    if ((await offscreen('idle')).idle) await chrome.offscreen.closeDocument();
+  } catch {}
+}
+const recording = createRecordingControl({
+  chrome, inject, offscreen, ensureOffscreen, closeOffscreenIfIdle,
+  isCapturing: () => starting || controller.getStatus().busy,
+  publish: status => {
+    trace({ stage: `record-${status.phase}`, message: status.error });
+    chrome.runtime.sendMessage({ target: 'popup', action: 'recording-status', status }).catch(() => {});
+  },
+});
+async function recordSettings() {
+  try { return (await chrome.storage?.local?.get('recordSettings'))?.recordSettings || {}; } catch { return {}; }
+}
+chrome.tabs.onRemoved?.addListener?.(tabId => void recording.tabRemoved(tabId));
+chrome.tabs.onUpdated?.addListener?.((tabId, change) => void recording.tabUpdated(tabId, change));
+
 const captureOptions = request => ({ freeze: request.freeze !== false, delay: request.delay === 3 ? 3 : 0 });
 chrome.commands.onCommand.addListener((command, tab) => {
   // Preserve the old command ID so an installed Alt+Shift+S binding becomes a
   // visible snapshot on update; scrolling capture has its own new command.
+  if (command === 'record-tab') {
+    // The same key starts and stops; a paused recording is stopped too.
+    void (async () => {
+      if (recording.isActive()) { await recording.stop(); return; }
+      const settings = await recordSettings();
+      const started = await recording.start(tab, { mode: 'tab', sound: settings.sound !== false });
+      if (!started.success) {
+        chrome.action.setBadgeText({ text: '!' }).catch(() => {});
+        chrome.action.setBadgeBackgroundColor({ color: '#b84040' }).catch(() => {});
+        chrome.action.setTitle({ title: started.error }).catch(() => {});
+      }
+    })();
+    return;
+  }
   if (!['capture-full-page','capture-long-page','capture-full-page-pdf'].includes(command)) return;
   void (async()=>{
     let settings;
@@ -279,6 +319,20 @@ chrome.runtime.onMessage.addListener((request, sender, respond) => {
     if (allowed) pendingCopy = null;
     respond({success:Boolean(allowed)}); return;
   }
+  if (request.action === 'auto-scroll-done') { void recording.scrollDone(sender.tab?.id, request.token); respond({ success: true }); return; }
+  if (request.action === 'recording-ended') { void recording.ended(request.reason); respond({ success: true }); return; }
+  if (request.action === 'record-start') {
+    const options = { mode: request.mode === 'scroll' ? 'scroll' : 'tab', sound: request.sound !== false, speed: ['slow', 'normal', 'fast'].includes(request.speed) ? request.speed : 'normal' };
+    void chrome.storage?.local?.set({ recordSettings: { sound: options.sound, speed: options.speed } })?.catch?.(() => {});
+    recording.start(request.tab, options).then(respond); return true;
+  }
+  if (request.action === 'record-stop') { recording.stop().then(respond); return true; }
+  if (request.action === 'record-pause') { recording.pause().then(respond); return true; }
+  if (request.action === 'record-resume') { recording.resume().then(respond); return true; }
+  if (request.action === 'record-discard') { recording.discard().then(respond); return true; }
+  if (request.action === 'record-status') { recording.status().then(respond); return true; }
+  if (request.action === 'record-settings') { recordSettings().then(respond); return true; }
+  if (request.action === 'record-show') { recording.show().then(shown => respond({ success: shown })); return true; }
   if (request.action === 'cancel-capture') { countdown?.cancel(); controller.cancel(); if(requestTab)void inject(requestTab,cancelSelection).catch(()=>{}); respond({ success: true }); return; }
   if (request.action === 'capture-full-page') { beginCapture(request.tab, MODES.includes(request.mode) ? request.mode : 'full', request.slow === true, request.format === 'pdf' ? 'pdf' : 'png', true, captureOptions(request)).then(respond); return true; }
   if (request.action === 'start-capture') {

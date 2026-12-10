@@ -88,6 +88,11 @@ test('the toast says what happened to the capture',()=>{
  assert.deepEqual(toastText(image,{copied:true},1,false),{icon:'check',title:'Copied to clipboard',sub:'800 × 600 · in Library'});
  assert.deepEqual(toastText(image,{copied:false},3,false),{icon:'save',title:'Saved to Library',sub:'800 × 600 · 3 new'});
  assert.equal(toastText(image,null,0,false).title,'Copied to clipboard','an image arriving from the clipboard is on it');
+ // Recordings say where their file is: Videos for screen recordings, Downloads for the browser's.
+ const video={clip_type:'video',dimensions:'1920x1080',char_count:0,byte_size:3*1024*1024,duration_ms:42000};
+ assert.match(toastText({...video,source_app:'SnipyNest'},null,1,false).sub,/in Videos$/);
+ assert.equal(toastText({...video,source_app:'SnipyNest Companion'},null,1,false).title,'Browser recording added');
+ assert.match(toastText({...video,source_app:'SnipyNest Companion'},null,1,false).sub,/in Downloads$/);
  assert.equal(toastText({clip_type:'file'},{copied:true},1,false).title,'PDF saved to Library');
  assert.equal(toastText(image,{copied:true},4,true).sub,'800 × 600 · saving paused');
  assert.equal(toastText(null,null,0,false).title,'Your captures appear here');

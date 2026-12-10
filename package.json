@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "test": "node --test tests/*.test.mjs extension/tests/*.test.mjs",
     "test:companion": "node extension/tests/e2e/run.mjs",
+    "test:companion-record": "node extension/tests/e2e/record.mjs",
     "check": "tsc --noEmit",
     "tauri": "tauri"
   },
