@@ -11,6 +11,7 @@ import { ICONS, ago, appName, oneLine, detail, duration, size, highlight, leadIc
 import { clipThumbUrl, clipVideoUrl } from "../lib/media";
 import { ClipThumb } from "../components/ClipThumb";
 import { AnnotatorModal } from "../components/AnnotatorModal";
+import { VideoEditorModal } from "../components/VideoEditorModal";
 import { Dialog } from "../components/Dialog";
 import { readDraft } from "../annotation/drafts";
 import { useNativeDrag } from "../lib/useNativeDrag";
@@ -117,7 +118,7 @@ const Row = memo(function Row({ clip, index, active, checked, query, trash, tool
       <span className="when">{ago(trash && clip.deleted_at ? clip.deleted_at : clip.created_at)}</span>
       {tools && !trash && (
         <span className="racts">
-          {clip.clip_type === "image" && <button className="ib rb" type="button" tabIndex={-1} aria-label="Edit" title="Edit (Ctrl+E)" onClick={() => actions.edit(index)}><Ic name="edit" /></button>}
+          {(clip.clip_type === "image" || clip.clip_type === "video") && <button className="ib rb" type="button" tabIndex={-1} aria-label="Edit" title="Edit (Ctrl+E)" onClick={() => actions.edit(index)}><Ic name="edit" /></button>}
           <button className="ib rb" type="button" tabIndex={-1} aria-label="Copy" title="Copy (Enter)" onClick={() => actions.copy(index)}><Ic name="copy" /></button>
           <button className="ib rb" type="button" tabIndex={-1} aria-label={clip.is_pinned ? "Unpin" : "Pin"} title={`${clip.is_pinned ? "Unpin" : "Pin"} (Ctrl+P)`} onClick={() => actions.pin(index)}><Ic name={clip.is_pinned ? "unpin" : "pin"} /></button>
           <button className="ib rb" type="button" tabIndex={-1} aria-label="More actions" title="More (Shift+F10)" aria-haspopup="menu" aria-expanded={menuOpen}
@@ -343,6 +344,7 @@ export function Library() {
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<Clip | null>(null);
+  const [videoEditing, setVideoEditing] = useState<Clip | null>(null);
   const [quickCrop, setQuickCrop] = useState(false);
   const [draft, setDraft] = useState<Clip | null>(null);
   const dragPending = useRef(false);
@@ -436,11 +438,11 @@ export function Library() {
   // The panel shows clips; Trash and Settings open the Library as a window.
   useEffect(() => { if (panel && (section === "settings" || section === "trash")) setSection("recent"); }, [panel]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Only the image editor blocks closing the window (it asks to keep or discard changes).
+  // Only the editors block closing the window (they ask before edits are lost).
   useEffect(() => {
-    void invoke("set_interaction_active", { active: !!editing }).catch(report);
+    void invoke("set_interaction_active", { active: !!editing || !!videoEditing }).catch(report);
     return () => { void invoke("set_interaction_active", { active: false }).catch(() => {}); };
-  }, [editing, report]);
+  }, [editing, videoEditing, report]);
   useEffect(() => {
     const subscription = listen<Clip>("quick-crop-request", event => {
       if (editingRef.current) { report("Close the current editor before opening Quick crop."); return; }
@@ -450,7 +452,15 @@ export function Library() {
     return () => { void subscription.then(unlisten => unlisten()); };
   }, [report]);
   const editingRef = useRef<Clip | null>(null);
-  editingRef.current = editing;
+  editingRef.current = editing ?? videoEditing;
+  // Edit from the recording toast, or a recording saved with "Open the editor after recording".
+  useEffect(() => {
+    const subscription = listen<Clip>("video-edit-request", event => {
+      if (editingRef.current) { report("Close the current editor before editing a recording."); return; }
+      setVideoEditing(event.payload);
+    });
+    return () => { void subscription.then(unlisten => unlisten()); };
+  }, [report]);
 
   // A clip chosen in the clipboard popup ("Show in Library"): load down to it, then select it.
   const reveal = useRef<{ id: string; position: number; tried: boolean } | null>(null);
@@ -636,8 +646,9 @@ export function Library() {
     if (exported !== null) say(`Exported ${clipsN(exported)}.`);
   });
   const edit = (clip: Clip) => {
-    if (clip.clip_type !== "image") return;
-    if (editing) { report("Close the current editor first."); return; }
+    if (clip.clip_type !== "image" && clip.clip_type !== "video") return;
+    if (editing || videoEditing) { report("Close the current editor first."); return; }
+    if (clip.clip_type === "video") { setVideoEditing(clip); return; }
     setQuickCrop(false);
     setEditing(clip);
   };
@@ -721,7 +732,7 @@ export function Library() {
     if (clip.clip_type === "image") items.push({ icon: "edit", label: "Edit", keys: "Ctrl+E", run: () => edit(clip) });
     if (clip.clip_type === "link") items.push({ icon: "open", label: "Open link", run: () => void openLink(clip) });
     if (clip.clip_type === "file") items.push({ icon: "open", label: "Open", run: () => void openFile(clip) });
-    if (clip.clip_type === "video") items.push({ icon: "play", label: "Play", run: () => void openFile(clip) }, { icon: "folder", label: "Show in folder", run: () => void showFile(clip) });
+    if (clip.clip_type === "video") items.push({ icon: "edit", label: "Edit", keys: "Ctrl+E", run: () => edit(clip) }, { icon: "play", label: "Play", run: () => void openFile(clip) }, { icon: "folder", label: "Show in folder", run: () => void showFile(clip) });
     items.push({ icon: clip.is_pinned ? "unpin" : "pin", label: clip.is_pinned ? "Unpin" : "Pin", keys: "Ctrl+P", run: () => void togglePin(clip) });
     if (panel) items.push({ icon: "library", label: "Show in the Library window", run: () => asWindow() });
     items.push("-", { icon: "del", label: "Move to Trash", keys: "Del", danger: true, run: () => { setPreviewOpen(false); void moveToTrash([clip.id]); } });
@@ -1050,6 +1061,15 @@ export function Library() {
         </Dialog>
       )}
 
+      {videoEditing && (
+        <VideoEditorModal
+          clip={videoEditing}
+          docked={panel}
+          onMoveWindow={() => invoke("move_utility_window")}
+          onClose={() => setVideoEditing(null)}
+          onSaved={message => { say(message); void refreshAll().catch(report); }}
+        />
+      )}
       {editing && (
         <AnnotatorModal
           clip={editing}
@@ -1141,6 +1161,7 @@ const Preview = memo(function Preview({ clip, trash, busy, narrow, actions }: {
             <button className="btn primary" type="button" disabled={busy} onClick={onCopy}><Ic name="copy" />Copy</button>
             {clip.clip_type === "image" && <button className="btn" type="button" disabled={busy} onClick={onEdit} title="Crop and mark up (Ctrl+E)"><Ic name="edit" />Edit</button>}
             {(clip.clip_type === "link" || clip.clip_type === "file") && <button className="btn" type="button" disabled={busy} onClick={onOpen}><Ic name="open" />Open</button>}
+            {clip.clip_type === "video" && <button className="btn" type="button" disabled={busy} onClick={onEdit} title="Trim, cut and crop (Ctrl+E)"><Ic name="edit" />Edit</button>}
             {clip.clip_type === "video" && <button className="btn" type="button" disabled={busy} onClick={() => actions.show(clip)} title="Show the file in File Explorer"><Ic name="folder" />Show in folder</button>}
             <button className="btn" type="button" disabled={busy} onClick={onPin} aria-pressed={clip.is_pinned}><Ic name={clip.is_pinned ? "unpin" : "pin"} />{clip.is_pinned ? "Unpin" : "Pin"}</button>
             <button className="btn danger" type="button" disabled={busy} onClick={onDelete}><Ic name="del" />Delete</button>

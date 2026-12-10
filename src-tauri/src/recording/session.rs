@@ -381,14 +381,22 @@ fn save(app: &AppHandle, finished: super::Finished) {
     }
     let Some(clip) = save_clip(app, &finished, "Screen recording") else { return };
     let handle = app.clone();
+    let open_editor = app.state::<crate::AppState>().preferences.read().record_open_editor;
     let _ = app.run_on_main_thread(move || {
-        crate::window::image_arrived(&handle, &clip, crate::window::active_monitor_work_area(), false);
+        if open_editor {
+            if let Err(error) = super::editor::open_editor(&handle, &clip) {
+                report(&handle, error);
+            }
+        } else {
+            crate::window::image_arrived(&handle, &clip, crate::window::active_monitor_work_area(), false);
+        }
     });
 }
 
 /// Recordings left by a crash, found when SnipyNest starts: finished into MP4s and added.
 pub fn recover_leftovers(app: &AppHandle) {
     let Some(folder) = app.state::<crate::AppState>().preferences.read().recordings_folder() else { return };
+    super::editor::remove_leftovers(&folder);
     for path in super::recover(&folder) {
         let _com = super::ComGuard::new();
         let (width, height, _) = super::encode::video_format(&path).unwrap_or((0, 0, 0));

@@ -63,6 +63,8 @@ pub struct Preferences {
     pub record_mic: bool,
     /// Clicks and keys drawn into recordings (shortcuts and special keys only, ADR 0037).
     pub record_input: bool,
+    /// Open the video editor when a recording is saved, instead of the toast.
+    pub record_open_editor: bool,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -105,6 +107,7 @@ impl Default for Preferences {
             record_system_audio: false,
             record_mic: false,
             record_input: false,
+            record_open_editor: false,
         }
     }
 }

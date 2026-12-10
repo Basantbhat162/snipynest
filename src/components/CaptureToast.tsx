@@ -87,6 +87,7 @@ export function CaptureToast() {
       .finally(() => { busyRef.current = false; setBusy(false); });
   };
   const edit = () => act(() => clip?.clip_type === "file" || clip?.clip_type === "video" ? invoke("open_clip_file", { id: clip.id }) : invoke("open_from_pad", clip ? { quickCropId: clip.id } : {}));
+  const editVideo = () => act(() => clip ? invoke("open_from_pad", { videoId: clip.id }) : Promise.resolve());
   const showFile = () => act(() => clip ? invoke("show_clip_file", { id: clip.id }) : Promise.resolve());
   const saveAs = () => {
     if (!clip || busyRef.current) return;
@@ -181,7 +182,8 @@ export function CaptureToast() {
       </div> : <div className="ta">
         {video ? <>
           <button className="btn" type="button" disabled={busy} onClick={edit}><Icon name="play" />Play</button>
-          <button className="btn" type="button" disabled={busy} onClick={showFile}><Icon name="folder" />Show in folder</button>
+          <button className="btn" type="button" disabled={busy} onClick={editVideo} title="Trim, cut and crop in the Library"><Icon name="edit" />Edit</button>
+          <button className="btn sq" type="button" disabled={busy} onClick={showFile} aria-label="Show in folder" title="Show in folder"><Icon name="folder" /></button>
           <button className="btn sq" type="button" disabled={busy} onClick={saveAs} aria-label="Save a copy as" title="Save a copy as…"><Icon name="save" /></button>
         </> : <>
           <button className="btn" type="button" disabled={busy || !clip} onClick={edit}><Icon name={pdf ? "open" : "edit"} />{pdf ? "Open" : "Edit"}</button>

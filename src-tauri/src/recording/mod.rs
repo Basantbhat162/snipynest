@@ -5,7 +5,10 @@ pub mod border;
 mod capture;
 pub mod clock;
 mod d3d;
+pub mod edit;
+pub mod editor;
 pub mod encode;
+pub mod export;
 pub mod highlight;
 pub mod input;
 pub mod mixer;
@@ -62,6 +65,39 @@ impl Drop for ComGuard {
                 windows::Win32::System::Com::CoUninitialize();
             }
         }
+    }
+}
+
+/// CPU measurements for the ignored measurement tests.
+#[cfg(test)]
+pub(crate) mod measure {
+    use std::time::Duration;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn QueryProcessCycleTime(process: windows::Win32::Foundation::HANDLE, cycles: *mut u64) -> i32;
+        fn QueryThreadCycleTime(thread: windows::Win32::Foundation::HANDLE, cycles: *mut u64) -> i32;
+    }
+
+    /// CPU cycles used by this process so far. Counted cycles, unlike the process times
+    /// Task Manager samples on clock ticks, include threads that wake briefly and sleep.
+    pub fn process_cycles() -> u64 {
+        let mut cycles = 0;
+        unsafe { QueryProcessCycleTime(windows::Win32::System::Threading::GetCurrentProcess(), &mut cycles) };
+        cycles
+    }
+
+    /// Cycles one busy core runs in a second, measured by spinning for 300 ms.
+    pub fn cycles_per_second() -> f64 {
+        let thread = unsafe { windows::Win32::System::Threading::GetCurrentThread() };
+        let (mut before, mut after) = (0u64, 0u64);
+        let started = std::time::Instant::now();
+        unsafe { QueryThreadCycleTime(thread, &mut before) };
+        while started.elapsed() < Duration::from_millis(300) {
+            std::hint::spin_loop();
+        }
+        unsafe { QueryThreadCycleTime(thread, &mut after) };
+        (after - before) as f64 / started.elapsed().as_secs_f64()
     }
 }
 

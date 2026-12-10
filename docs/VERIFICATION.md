@@ -1,3 +1,29 @@
+# Verification: video editor and export (2.2 plan, PR 4), December 10, 2026
+
+The video editor and its export (ADR 0038), on `feat/recording-editor`, stacked on PR 3. Development PC as in PR 1 (hardware H.264 encoder).
+
+**Ran, all passing:**
+- `cargo test --locked --manifest-path src-tauri/Cargo.toml`: 200 passed, 22 ignored. New tests cover:
+  - **Edit list to export plan:** kept parts sorted, joined and clamped to the video; nothing left, or only slivers, refused; the crop kept inside the picture and made even; smaller sizes scale the short side and never enlarge; the software encoder's 1080p limit still applies.
+  - **Names:** "(edited)", then "(edited 2)", never overwriting and never stacking; a name that only looks similar is left alone.
+  - **Leftovers:** only unfinished `.export-*.mp4` files are removed; a second export waits and Cancel reaches the running one.
+- Ignored live tests on the development PC (graphics card and Media Foundation), each run three times or more:
+  - `an_export_cuts_crops_and_keeps_the_sound_with_gpu_decoding` and `an_export_also_works_with_frames_decoded_in_memory`: a 2 s source cut to two parts and cropped to a quarter. The result is 160 × 120 at 30 fps, 1002 ms long, has sound, and the frames decoded from it show the right picture before and after the cut.
+  - `cancel_stops_an_export_and_mute_drops_the_sound`: Remove sound leaves no sound track; Cancel returns "Export cancelled."; the poster is a PNG.
+  - The encoder, software encoder and Clicks and keys drawing tests still pass after the encoder change (normal MP4 for exports, frames at a given time).
+- `pnpm check`; `pnpm test` (279 tests). New tests cover the edit list (split, delete and restore, trim limits, slivers, crop, sizes, times, undo and redo) and the production editor component: reading the video, keyboard editing, Save as new and Replace original (which asks first) sending the edit list, progress and Cancel, closing with and without edits, crop shapes, a video without sound, Save frame, and names for every control. `pnpm build`.
+- Headless Edge UI check of the editor (synthetic 1280 × 720 video, CPU slowed 4x): 52 of 52 at 390, 1366, 1440 (150%) and 1920 px, light and dark. No sideways overflow, every control named and on screen, timeline pictures drawn. Clicking the timeline, S, Delete, dragging the trim handle, Ctrl+Z and Ctrl+Y, crop 1:1, playing (stops at the end of the result), saving with progress, Cancel, the close prompt (focus on its first button) and the Replace prompt; reduced motion has no transitions. Screenshots viewed.
+- The PR 2 UI check again with **Edit** on the recording toast: 61 of 61; the toast's buttons fit.
+- **Debug app, separate data folder, no windows shown:** a one-minute synthetic 1080p recording was recovered into the Library, then through the editor's commands: export with two parts, crop and 480p (852 × 480, 16 s, poster, "(edited)" then "(edited 2)") in 1.4 s; a second export during an export refused; Cancel returned nothing and left no file; Save frame added a 1920 × 1080 image in 0.65 s; an edit with nothing kept was refused with its message. The test data was deleted afterwards.
+
+**Measured** (`measure_an_export`, release build, two runs): a one-minute 1080p30 video with sound, cut to 40 s and cropped to 1280 × 720. Decoded on the graphics card: 3.1 s (13× real time), 83–85% of one core while it ran. Decoded in memory (the fallback): 23–24 s, 140–156% of one core.
+
+**Not checked:**
+- Editing in the app by hand (the editor in the real Library window, real recordings with a microphone, long recordings). The live check called the commands without showing windows, because the PC was in use.
+- **Replace original** in the app: it moves a file to the Recycle Bin, which was not done with test files on this PC. The Recycle Bin step has its own live test from PR 2, and the editor's prompt and command are covered by tests.
+- The recording-to-editor path with **Open the editor after recording** on, and the recorder tests that capture the screen (not rerun: the PC was in use; the encoder they use passed its own tests).
+- WebM sources (browser recordings come in PR 5) and PCs without a hardware encoder (the software encoder path passed its encoder test only).
+
 # Verification: clicks and keys in recordings (2.2 plan, PR 3), December 10, 2026
 
 Clicks and keys drawn into the video (ADR 0037), on `feat/recording-input`, stacked on PR 2. Development PC as in PR 1.
