@@ -68,6 +68,10 @@ _Avoid_: Scrolling video, page video
 The small window beside the recorded area while a Recording runs: timer, Pause, Stop, sound switches and Discard. It is never in the video (ADR 0036).
 _Avoid_: Recording toolbar, control strip
 
+**Display menu**:
+The **Display** button of the snip screen's prompt (Snip and Record mode) when more than one display is connected: it lists every display by its Windows number (as Settings › Display numbers them), with a name (Main, Left, Right…) and its size, and selects one whole display to snip or record.
+_Avoid_: Monitor picker, screen chooser
+
 **Clicks and keys**:
 Rings where the mouse was pressed and labels for shortcuts and special keys, drawn into a Recording's frames only. Typed text is never shown (ADR 0037).
 _Avoid_: Keystroke overlay, key logger, input display

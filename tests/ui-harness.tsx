@@ -261,12 +261,32 @@ const { AnnotatorModal } = await import("../src/components/AnnotatorModal");
 const { ClipboardPopup } = await import("../src/clipboard/Popup");
 const { RecordingBar } = await import("../src/components/RecordingBar");
 const { VideoEditorModal } = await import("../src/components/VideoEditorModal");
+// The owner's three displays in frame pixels: 1080 × 1920 portrait on the left, the 1920 × 1080
+// main display, 1366 × 768 on the right. The gaps between them are black, as in a real snip.
+const desktopScreens = [{ x: 0, y: 0, width: 1080, height: 1920 }, { x: 1080, y: 420, width: 1920, height: 1080 }, { x: 3000, y: 420, width: 1366, height: 768 }];
+let desktop = "";
+function desktopImage() {
+  if (desktop) return desktop;
+  const frame = document.createElement("canvas"); frame.width = 4366; frame.height = 1920;
+  const paint = frame.getContext("2d")!;
+  paint.fillStyle = "#000"; paint.fillRect(0, 0, 4366, 1920);
+  desktopScreens.forEach((screen, index) => {
+    paint.fillStyle = ["#dfe7ec", "#e6edf2", "#eef1f4"][index]; paint.fillRect(screen.x, screen.y, screen.width, screen.height);
+    paint.fillStyle = "#223749"; paint.fillRect(screen.x + 60, screen.y + 60, screen.width - 120, 120);
+    paint.fillStyle = "#fff"; paint.font = "56px Segoe UI"; paint.fillText(["Notes", "Project plan", "Chat"][index], screen.x + 100, screen.y + 140);
+    paint.fillStyle = "#a9c2cf"; paint.fillRect(screen.x + 60, screen.y + 240, (screen.width - 120) * 0.6, 260);
+  });
+  return (desktop = frame.toDataURL("image/png"));
+}
 function RecordFixture() {
   const [active, setActive] = React.useState(true);
   const [sound, setSound] = React.useState({ systemAudio: false, mic: true, input: true });
-  const screens = [{ x: 0, y: 0, width: 960, height: 600 }];
-  return <AnnotatorModal regionCapture={{ id: "fixture-record", image, screens }} quickCrop clip={clips[0]} onClose={() => { document.body.dataset.closed = "true"; }} onSave={async () => {}} onCopyResult={async () => {}}
-    record={{ active, onMode: setActive, recording: false, ...sound, onSound: setSound, onStart: async area => { document.body.dataset.recording = JSON.stringify(area); } }} />;
+  // ?displays=3: the owner's layout in frame pixels, scaled to the synthetic image (portrait on
+  // the left, the main display, a small one on the right).
+  const three = new URLSearchParams(location.search).get("displays") === "3";
+  const screens = three ? desktopScreens : [{ x: 0, y: 0, width: 960, height: 600 }];
+  return <AnnotatorModal regionCapture={{ id: "fixture-record", image: three ? desktopImage() : image, screens, main: three ? { x: 1080, y: 420 } : undefined, numbers: three ? [3, 2, 1] : undefined }} quickCrop clip={clips[0]} onClose={() => { document.body.dataset.closed = "true"; }} onSave={async () => {}} onCopyResult={async () => {}}
+    record={{ active, onMode: setActive, recording: false, ...sound, onSound: setSound, allDisplays: three, onStart: async area => { document.body.dataset.recording = JSON.stringify(area); } }} />;
 }
 const { PopupModel } = await import("../src/clipboard/model");
 if (isQuick) { await import("../src/clipboard/popup.css"); document.documentElement.dataset.frame = ""; }

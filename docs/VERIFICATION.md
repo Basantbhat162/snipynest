@@ -1,3 +1,62 @@
+# Verification: the snip screen no longer scrolls from a focused edge handle, and the owner's Display 3 report (2.2 fixes, PR 2 follow-up), December 11, 2026
+
+**The owner's report:** a snip started on DISPLAY2 (main), then Record and Display › 3. The Record bar appeared on DISPLAY3, but nothing there responded (bar buttons, right-click).
+
+**Tried on the installed preview 3, on the owner's three displays, with real Windows mouse input** (cursor moves and clicks sent through `mouse_event`; each click only after `WindowFromPoint` confirmed the point belonged to the snip screen; only small crops of the bar were saved):
+- Started three ways: Ctrl+Shift+S on DISPLAY2, Ctrl+Shift+S with hand-like movement and pauses, and the Library's New snip button.
+- Each time: Record, Display › 3. On DISPLAY3 the Mic switch toggled, the right-click menu opened, and "Switch to Snip" worked.
+- `WindowFromPoint` on DISPLAY3 and DISPLAY1 returned the snip screen's `Chrome_RenderWidgetHostHWND` before and after the choice. No other window covered them.
+- Not reproduced. Start was not pressed, because it would record the owner's screen. **Start after choosing another display remains unverified on these displays.**
+- In headless Edge, all six start-display and chosen-display pairs (the real order: the pointer's display first, then DISPLAY2, DISPLAY3, DISPLAY1) gave a working bar and right-click menu.
+
+**Found and fixed:** a whole display on the desktop's bottom or right edge (DISPLAY3's bottom, DISPLAY1's right side) puts three crop handles 11 px outside the window. With `overflow: hidden`, Tab to one of them scrolled the stage by 11 px. The frozen picture then no longer matched the real screen, the same kind of shift as the December 10 report. The fixed stage now uses `overflow: clip`, so it can't scroll at all.
+- Failing first: a new test in tests/record-toolbar.test.mjs failed before the change. In headless Edge on the owner's layout, Tab to the bottom handles set `scrollTop` to 11.
+- After: the test passes, and the same Tab sequence keeps `scrollTop` and `scrollLeft` at 0 on every handle.
+
+# Verification: Display menu fixes, the prompt on every display, the right-click menu (2.2 fixes, PR 2 follow-up), December 10, 2026
+
+The owner's report on the first Display menu, tried on three real displays: choosing a display made the main display's picture jump a little to the left, "3" was not the display they meant, Snip mode showed its prompt on one display only, and the prompt bar and the right-click menu looked unfinished. On `feat/record-bar-displays` (ADR 0036, amended again).
+
+**Reproduced first, on the real displays** (debug app with its own data folder, driven through WebView2's DevTools port; DOM numbers and timings only, no screenshots of the desktop):
+- Before: after choosing the left display, the frozen desktop measured 4356 × 1916 at (0, 2) instead of 4366 × 1920 at (0, 0); after the right display, 4343 × 1910 at (12, 5). A scroll bar had appeared on the stage and the picture was rescaled. Snip mode had 1 prompt; Record mode 3. The menu read "1 Left, 2 Main, 3 Right", while Windows numbers them 3, 2, 1.
+- The menu itself was not slow: it opened in 5–69 ms and a choice took 8–148 ms (the first one, while the page warmed up). From Start, recording began 3.8–4.1 s later, of which 3 s is the countdown (Settings › Recording › Countdown turns it off).
+
+**After the fix, the same live run, four rounds in a row, each recording and saving:**
+- The frozen desktop stays 4366 × 1920 at (0, 0) after choosing any display.
+- Snip and Record mode both show 3 prompts. The menu reads "1 Right 1366 × 768, 2 Main 1920 × 1080, 3 Left · this display 1080 × 1920", as Windows numbers them.
+- All four recordings (right, main, left, right) started and saved; none failed on a second or later try. The test videos were deleted afterwards.
+
+**Also ran:**
+- Headless Edge through the UI harness, CPU slowed 4x, 87 of 87 checks, screenshots viewed. New: choosing a display doesn't move the frozen desktop; key 3 picks Windows display 3; in Snip mode a prompt on every display with 30 px controls and named buttons; the right-click menu's rows, 32 px tall with aligned labels, focus on the first row, arrows, Escape closing only the menu, and **Snip this display** selecting the display; the prompt inside the window at 390, 1366, 1440 and 1920 px in both modes with no label cut.
+- New unit tests: Windows numbers (and the fallbacks for missing, zero or repeated numbers), Snip mode's prompt on every display, the right-click menu, and Rust `display_number` parsing.
+- `pnpm check`; `pnpm test` (310 tests); `pnpm build`; `cargo test --locked` (205 passed, 23 ignored).
+
+**Not checked:**
+- Windows' device number usually matches the number in Settings › Display, but Windows doesn't promise it; on a PC where they differ the menu shows the device number.
+- The installed build on the owner's displays with a real mouse, and mixed display scaling on real hardware (this PC runs all three displays at 100%).
+- All displays recording is still not built.
+
+# Verification: Record bar and Display menu (2.2 fixes, PR 2), December 10, 2026
+
+The owner's report: the Record bar's Start button "looks very weird", and a request to pick any display (or all of them) from the snip screen. On `feat/record-bar-displays`, stacked on PR 1 (ADR 0036, amended).
+
+**Cause of the Start button:** `.annotator .region-record-bar > button { padding: 0 }` outranked `.region-record-start`'s padding, so "Start" touched the edge and was cut (seen in the PR 2 screenshot `record-bar-1366.png`).
+
+**Ran:**
+- Headless Edge through the UI harness, CPU slowed 4x, 47 of 47 checks, screenshots viewed:
+  - One display at 1366 × 768, 1920 × 1080 and 1440 × 900 at 150%, light and dark: the bar inside the window, no label cut, Start 70 × 30 px, every control named, no Display button. The switches flip one at a time; the focus ring shows on Start; a 10 × 10 area disables Start, which reads as muted text in a frame.
+  - The owner's three displays drawn at real size (4366 × 1920 at 100%, and 2911 × 1280 CSS pixels at 150% dark): three prompts, each with Display.
+  - The menu lists "1 Left 1080 × 1920", "2 Main · this display 1920 × 1080", "3 Right 1366 × 768", and "A All displays 4366 × 1920" (harness only). This display has focus, and the menu stays inside the window.
+  - The pointed-at display is outlined; the arrows reach All displays, which outlines the whole desktop.
+  - Escape closes only the menu and returns focus to Display; a press on the frozen screen outside the menu closes it without starting an area; key 3 selects the right display, and the bar shows 1366 × 768 on it.
+- New unit tests: display numbering and names (Main, Left, Right, "Right 2", Above, the leftmost when the main display is unknown), the all-displays rectangle, Display only with more than one display, menu rows, choosing a row, All displays only when available, the switches' labels and states, Start's label, and no fixed bar width.
+- `pnpm check`; `pnpm test` (306 tests); `pnpm build`; `cargo test --locked` (204 passed, 23 ignored) with the snapshot's new `main` field; a Windows installer built from this branch (below).
+
+**Not checked:**
+- The installed app on the owner's three real displays (mixed scale), and the Display menu with a real mouse.
+- All displays recording: not built yet (the recorder captures one display), so the row is hidden in the app.
+- A display unplugged during a recording: the recorder already stops and saves on a resolution change, but an unplugged display only stops sending pictures, so the video holds its last picture until Stop (next step, with All displays).
+
 # Verification: Companion recording starts (2.2 fixes, PR 1), December 10, 2026
 
 The owner's report: in Brave, **Record tab** and **Record full page** always failed with "Click SnipyNest on this tab, then choose Record tab", also after doing that. Fix on `fix/companion-record-start`, stacked on PR 5 (ADR 0039, amended).
