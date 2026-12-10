@@ -23,6 +23,17 @@
         <button id="quickFull" class="xact primary" type="button" aria-keyshortcuts="F"><span class="xt" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 7v9m-3-3 3 3 3-3"/></svg></span><span class="xl"><b>Full page</b><small>Top to bottom, in one image</small></span><kbd id="fullShortcut">F</kbd></button>
         <button id="quickPdf" class="xact" type="button" aria-keyshortcuts="P"><span class="xt" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg></span><span class="xl"><b>Full page as PDF</b><small>Also copies a PNG</small></span><kbd id="pdfShortcut">P</kbd></button>
       </div>
+      <div class="xrec" role="group" aria-labelledby="recordGroup">
+        <h2 id="recordGroup" class="xrec-title">Record</h2>
+        <div class="xrec-btns">
+          <button id="recordTab" type="button" aria-keyshortcuts="R"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/></svg>Record tab<kbd>R</kbd></button>
+          <button id="recordScroll" type="button" title="Scrolls the page from top to bottom while it records"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 7v8m-3-3 3 3 3-3"/></svg>Record full page</button>
+        </div>
+        <div class="xrec-opts">
+          <label class="xrec-opt"><input id="recordSound" type="checkbox" role="switch" checked><span>Tab sound</span></label>
+          <label class="xrec-opt"><span>Scroll speed</span><select id="scrollSpeed"><option value="slow">Slow</option><option value="normal" selected>Normal</option><option value="fast">Fast</option></select></label>
+        </div>
+      </div>
       <details id="moreWays" class="xmore">
         <summary>More ways to capture<svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></summary>
         <div class="row3">
@@ -51,6 +62,13 @@
       <progress id="progress" max="1" value="0" aria-label="Capture progress"></progress>
     </section>
 
+    <section id="recordView" class="view xbody" aria-labelledby="record-title" hidden>
+      <div class="rec-head"><span class="rec-dot" aria-hidden="true"></span><h2 id="record-title">Recording this tab</h2><span id="recordClock" class="rec-clock" role="timer" aria-label="Recorded time">0:00</span></div>
+      <p id="recordNote">Use the page as usual. Recording continues when this closes.</p>
+      <div class="btns"><button id="recordPause" type="button">Pause</button><button id="recordStop" class="primary" type="button">Stop and save</button></div>
+      <button id="recordDiscard" class="text-button" type="button">Discard</button>
+    </section>
+
     <section id="blockedView" class="view xbody" aria-labelledby="blocked-title" hidden>
       <h2 id="blocked-title">Browsers protect this page</h2>
       <p>Settings pages, the extension store, new tabs and PDF viewers can’t be captured by any extension.</p>
@@ -67,6 +85,13 @@
       <p id="resultMeta" class="meta"></p>
       <div class="btns"><button id="copyResult" class="primary" type="button">Copy image</button><a id="saveResult" class="save-action" download="SnipyNest-page.png">Save PNG</a><a id="savePdf" class="save-action" download="SnipyNest-page.pdf" hidden>Save PDF</a></div>
       <button id="againBtn" class="text-button" type="button">Capture again</button>
+    </section>
+
+    <section id="recordResult" class="xdone" aria-labelledby="recordResultTitle" hidden>
+      <div class="section-heading"><h2 id="recordResultTitle">Last recording</h2><span id="recordFormat">MP4</span></div>
+      <p id="recordMeta" class="meta"></p>
+      <p id="recordWhere" class="meta"></p>
+      <div class="btns"><button id="recordShow" type="button">Show in folder</button><a id="recordSave" class="save-action" download="SnipyNest tab.mp4" hidden>Save video</a></div>
     </section>
 
     <footer class="xfoot">

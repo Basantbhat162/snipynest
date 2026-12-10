@@ -5,6 +5,7 @@ pub mod border;
 mod capture;
 pub mod clock;
 mod d3d;
+pub mod downloads;
 pub mod edit;
 pub mod editor;
 pub mod encode;

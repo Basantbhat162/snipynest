@@ -12,7 +12,7 @@ let activeTab;
 let copiedResult;
 let captureGeneration = 0;
 let blocked = false;
-const VIEWS = ['readyView', 'keysView', 'busyView', 'blockedView'];
+const VIEWS = ['readyView', 'keysView', 'busyView', 'blockedView', 'recordView'];
 const MARKER = 'web application/x-snipynest-capture';
 const PDF_TYPE = 'web application/x-snipynest-capture-pdf';
 const pageAddress = url => String(url || '').replace(/#.*$/, '');
@@ -29,8 +29,9 @@ function render(status) {
   if (activeTab && status.tabId && (status.tabId !== activeTab.id || pageAddress(status.sourceUrl) !== pageAddress(activeTab.url))) {
     status = status.busy ? {...status,message:'Capturing another tab. Return there to finish.'} : {phase:'idle',message:'Ready to capture this page.'};
   }
-  for (const id of ['quickVisible','quickFull','quickPdf','captureArea','captureElement','captureDelay','capturePanel','captureFeed']) $(id).disabled = Boolean(status.busy) || blocked;
+  for (const id of ['quickVisible','quickFull','quickPdf','captureArea','captureElement','captureDelay','capturePanel','captureFeed','recordTab','recordScroll']) $(id).disabled = Boolean(status.busy) || blocked;
   if (status.busy) show('busyView');
+  else if (current() === 'recordView') return;
   else if (blocked) show('blockedView');
   else if (current() !== 'keysView') show('readyView');
   $('busy-title').textContent = status.phase === 'waiting' ? 'Get the page ready' : 'Capturing this page';
@@ -143,6 +144,7 @@ cancelButton.addEventListener('click', async () => {
 });
 chrome.runtime.onMessage.addListener((message, _sender, respond) => {
   if (message.target === 'popup' && message.action === 'capture-status') render(message.status);
+  if (message.target === 'popup' && message.action === 'recording-status') renderRecording(message.status);
   if (message.target !== 'popup' || message.action !== 'deliver-capture') return;
   // One owner per capture: the popup takes it only while it has focus, and copies it once.
   if (!document.hasFocus() || copiedResult === message.resultId) { respond({accepted:false}); return; }
@@ -155,8 +157,8 @@ chrome.runtime.onMessage.addListener((message, _sender, respond) => {
 });
 // V, F and P start the three main captures while the main view is showing.
 document.addEventListener?.('keydown', event => {
-  if (event.ctrlKey || event.altKey || event.metaKey || current() !== 'readyView' || /^(INPUT|SUMMARY|A)$/.test(event.target?.tagName || '')) return;
-  const id = {v:'quickVisible', f:'quickFull', p:'quickPdf'}[String(event.key).toLowerCase()];
+  if (event.ctrlKey || event.altKey || event.metaKey || current() !== 'readyView' || /^(INPUT|SUMMARY|A|SELECT)$/.test(event.target?.tagName || '')) return;
+  const id = {v:'quickVisible', f:'quickFull', p:'quickPdf', r:'recordTab'}[String(event.key).toLowerCase()];
   if (id && !$(id).disabled) { event.preventDefault(); $(id).click(); return; }
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     const order = ['quickVisible','quickFull','quickPdf'].map($);
@@ -181,7 +183,14 @@ void (async()=>{
       const claim = await chrome.runtime.sendMessage({action:'claim-copy',resultId:status.copyPending}).catch(() => null);
       if (claim?.success) { const loaded = await showResult(); if (loaded?.resultId === status.copyPending) await copyResult(loaded); }
     }
-    if (!blocked && !status?.busy) $('quickFull').focus?.();
+    // After the pending copy: that one must happen while the popup still counts as just opened.
+    const recordSettings = await chrome.runtime.sendMessage({action:'record-settings'}).catch(() => null);
+    $('recordSound').checked = recordSettings?.sound !== false;
+    if (['slow','normal','fast'].includes(recordSettings?.speed)) $('scrollSpeed').value = recordSettings.speed;
+    const recordingNow = await chrome.runtime.sendMessage({action:'record-status'}).catch(() => null);
+    if (recordingNow && generation === captureGeneration) renderRecording(recordingNow);
+    if (current() === 'recordView') $('recordStop').focus?.();
+    else if (!blocked && !status?.busy) $('quickFull').focus?.();
   } catch {if (generation === captureGeneration) render({phase:'error',message:'Reload the extension to start the capture service.'});}
 })();
 const COMMANDS = [['capture-full-page','quickVisible','Visible area'],['capture-long-page','quickFull','Full page'],['capture-full-page-pdf','quickPdf','Full page as PDF']];
@@ -214,3 +223,96 @@ $('saveDiagnostics').addEventListener('click',async()=>{
     setTimeout(()=>URL.revokeObjectURL(url),1000);
   } catch {say('Could not save diagnostics. Reopen the extension and try again.', 'error');}
 });
+
+// ---------- Tab recording (ADR 0039) ----------
+const RECORDING = ['starting', 'recording', 'paused', 'saving'];
+const clockText = ms => { const t = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, sec = String(t % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`; };
+const sizeText = size => size >= 1024 * 1024 * 1024 ? `${(size / 1024 ** 3).toFixed(1)} GB` : size >= 1024 * 1024 ? `${(size / 1024 ** 2).toFixed(1)} MB` : `${Math.max(1, Math.round(size / 1024))} KB`;
+const ENDED = { ended: 'The tab stopped sharing, so the recording was saved.', closed: 'The tab closed, so the recording was saved.', navigated: 'The page changed, so the recording was saved.', limit: 'Recordings stop after an hour, so it was saved.', error: 'The browser stopped the recording, so what was recorded was saved.', person: '', scrolled: '' };
+let recordingClock = null;
+let recordingPoll = null;
+let discardArmed = null;
+function renderRecording(status) {
+  if (!status) return;
+  const running = RECORDING.includes(status.phase);
+  clearInterval(recordingClock); recordingClock = null;
+  clearInterval(recordingPoll); recordingPoll = null;
+  if (running) {
+    show('recordView');
+    const paused = status.phase === 'paused';
+    $('record-title').textContent = status.phase === 'starting' ? 'Starting the recording…' : status.phase === 'saving' ? 'Saving the recording…' : paused ? 'Recording paused' : status.mode === 'scroll' ? 'Recording the page as it scrolls' : 'Recording this tab';
+    $('recordView').dataset.state = status.phase;
+    $('recordNote').textContent = status.mode === 'scroll' ? 'Scroll, click or press a key on the page to stop scrolling early. The recording is saved then.' : 'Use the page as usual. Recording continues when this closes.';
+    $('recordPause').textContent = paused ? 'Resume' : 'Pause';
+    for (const id of ['recordPause', 'recordStop', 'recordDiscard']) $(id).disabled = status.phase === 'starting' || status.phase === 'saving';
+    const base = status.elapsedMs || 0, at = Date.now();
+    const tick = () => {
+      const elapsed = paused || status.phase !== 'recording' ? base : base + Date.now() - at;
+      $('recordClock').textContent = clockText(elapsed);
+      // Five minutes before the one-hour limit.
+      if (elapsed >= 55 * 60_000) say(`Recording stops by itself at 1:00:00.`, 'idle');
+    };
+    tick();
+    if (status.phase === 'recording') recordingClock = setInterval(tick, 250);
+    // The worker's answer is the truth: it can stop on its own (tab closed, page finished scrolling).
+    recordingPoll = setInterval(() => void chrome.runtime.sendMessage({ action: 'record-status' }).then(renderRecording).catch(() => {}), 1000);
+  } else if (current() === 'recordView') {
+    show(blocked ? 'blockedView' : 'readyView');
+    // The recording's own messages ("Discard deletes…") end with it.
+    statusText.hidden = true;
+    $('recordTab').focus?.();
+  }
+  if (status.error) say(status.error, 'error');
+  renderLastRecording(status.last);
+}
+function renderLastRecording(last) {
+  $('recordResult').hidden = !last;
+  if (!last) return;
+  const kind = /\.webm$/i.test(last.name || '') ? 'WebM' : 'MP4';
+  $('recordFormat').textContent = kind;
+  $('recordMeta').textContent = [clockText(last.durationMs || 0), last.bytes ? sizeText(last.bytes) : '', last.width ? `${last.width} × ${last.height}` : ''].filter(Boolean).join(' · ');
+  const why = ENDED[last.reason] || '';
+  $('recordWhere').textContent = last.error ? last.error
+    : last.saved ? `${why} Saved in Downloads\\SnipyNest. SnipyNest adds it to your Library.`.trim()
+    : `${why} Saving to Downloads\\SnipyNest…`.trim();
+  $('recordShow').hidden = !last.saved;
+  const save = $('recordSave');
+  save.hidden = !(last.url && !last.saved);
+  if (last.url) { save.href = last.url; save.download = last.name || 'SnipyNest tab.mp4'; }
+}
+async function startRecording(mode) {
+  if (blocked || $('recordTab').disabled) return;
+  // Asked the first time only; the browser answers at once afterwards.
+  let granted = false;
+  try { granted = await chrome.permissions.request({ permissions: ['tabCapture', 'downloads'] }); } catch {}
+  if (!granted) { say('Recording needs permission to record this tab and save the video. Choose Record tab again and select Allow.', 'error'); return; }
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    activeTab = tab;
+    renderRecording({ phase: 'starting', mode });
+    const result = await chrome.runtime.sendMessage({ action: 'record-start', tab, mode, sound: $('recordSound').checked !== false, speed: $('scrollSpeed').value || 'normal' });
+    if (!result?.success) { renderRecording({ phase: 'idle', error: result?.error || 'Recording did not start.' }); return; }
+    renderRecording(result);
+    $('recordStop').focus?.();
+    // The page should be in view while it scrolls.
+    if (mode === 'scroll' && typeof close === 'function') close();
+  } catch (error) { renderRecording({ phase: 'idle', error: String(error?.message || error) }); }
+}
+$('recordTab').addEventListener('click', () => void startRecording('tab'));
+$('recordScroll').addEventListener('click', () => void startRecording('scroll'));
+$('recordStop').addEventListener('click', () => { $('recordStop').disabled = true; void chrome.runtime.sendMessage({ action: 'record-stop' }).then(renderRecording).catch(() => {}); });
+$('recordPause').addEventListener('click', () => void chrome.runtime.sendMessage({ action: $('recordPause').textContent === 'Resume' ? 'record-resume' : 'record-pause' }).then(renderRecording).catch(() => {}));
+$('recordDiscard').addEventListener('click', () => {
+  // Asks once: a second click within four seconds deletes the recording.
+  if (!discardArmed) {
+    $('recordDiscard').textContent = 'Click again to delete the recording';
+    say('Discard deletes this recording.', 'idle');
+    discardArmed = setTimeout(() => { discardArmed = null; $('recordDiscard').textContent = 'Discard'; }, 4000);
+    return;
+  }
+  clearTimeout(discardArmed); discardArmed = null; $('recordDiscard').textContent = 'Discard';
+  void chrome.runtime.sendMessage({ action: 'record-discard' }).then(status => { renderRecording(status); say('Recording discarded.', 'idle'); }).catch(() => {});
+});
+$('recordShow').addEventListener('click', () => void chrome.runtime.sendMessage({ action: 'record-show' }).then(reply => { if (!reply?.success) say('The video was moved or deleted.', 'error'); }).catch(() => {}));
+$('recordSound').addEventListener('change', () => void chrome.storage?.local?.set({ recordSettings: { sound: $('recordSound').checked, speed: $('scrollSpeed').value } })?.catch?.(() => {}));
+$('scrollSpeed').addEventListener('change', () => void chrome.storage?.local?.set({ recordSettings: { sound: $('recordSound').checked, speed: $('scrollSpeed').value } })?.catch?.(() => {}));

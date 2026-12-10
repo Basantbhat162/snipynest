@@ -3,7 +3,7 @@
   "name": "SnipyNest Companion — HD Full-Page Web Snip",
   "version": "2.1.0",
   "minimum_chrome_version": "116",
-  "description": "Copy a visible snapshot or a full scrolling page as PNG, or as PNG and PDF, straight to SnipyNest.",
+  "description": "Copy a visible snapshot or a full scrolling page as PNG, or as PNG and PDF, straight to SnipyNest, and record a tab.",
   "options_ui": {
     "page": "options.html",
     "open_in_tab": true
@@ -15,6 +15,10 @@
     "clipboardWrite",
     "offscreen",
     "storage"
+  ],
+  "optional_permissions": [
+    "tabCapture",
+    "downloads"
   ],
   "action": {
     "default_popup": "popup.html",
@@ -45,6 +49,13 @@
         "windows": "Alt+Shift+P"
       },
       "description": "Capture the full page, copy PNG and PDF"
+    },
+    "record-tab": {
+      "suggested_key": {
+        "default": "Alt+Shift+R",
+        "windows": "Alt+Shift+R"
+      },
+      "description": "Start or stop recording this tab"
     }
   },
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1Rxb0s+RSUVTzQPbIu3iIMFOMW6cqjyciSjnnh2O3m2gH/pZ85RzxYGakeDEKzLQcOFBNidxGNiU+isVdlgIAaxP+HmoEUKR8ysGdwIdRr6oMD2vhT/hhcCiFTG1jzgJRANiYaI55XUENMAC9RkoXbhSDST9b4GkEJp1Oh2efNjQ0abBaC6CwDrn4IJ1z6WUtqeLz2Gxwft0Bd96jHayvnRLxb+gYMlPcwInbBUsz3KXpByYV/17kZyFsg97hShgzIPtp6H8vNRoL8MGCxPbYC5JYRwWjT2ftxmcspNAq5u91z+yoVCzatAQ2SchdWfiLfQaCIlzVgBvvkrrybqVNwIDAQAB"

@@ -264,6 +264,7 @@ export function Settings({
                   <label className="preference-toggle"><span>Countdown<small>3, 2, 1 before recording starts.</small></span><input type="checkbox" role="switch" checked={draft.recordCountdown ?? true} onChange={e => edit({ ...draft, recordCountdown: e.target.checked })} /></label>
                   <label className="preference-toggle"><span>Show clicks and keys<small>Rings where you click, and shortcuts such as Ctrl+C, drawn into the video only. Typed text is never shown.</small></span><input type="checkbox" role="switch" checked={draft.recordInput ?? false} onChange={e => edit({ ...draft, recordInput: e.target.checked })} /></label>
                   <label className="preference-toggle"><span>Open the editor after recording<small>Go straight to trimming in the Library instead of the Recording saved notice.</small></span><input type="checkbox" role="switch" checked={draft.recordOpenEditor ?? false} onChange={e => edit({ ...draft, recordOpenEditor: e.target.checked })} /></label>
+                  <label className="preference-toggle"><span>Add browser recordings to the Library<small>Tab recordings the SnipyNest Companion saves in Downloads\SnipyNest.</small></span><input type="checkbox" role="switch" checked={draft.recordWatchDownloads ?? true} onChange={e => edit({ ...draft, recordWatchDownloads: e.target.checked })} /></label>
                 </fieldset>
                 <fieldset className="settings-section">
                   <legend>Capture toast</legend>

@@ -1,7 +1,7 @@
 // A small Chrome DevTools Protocol client for the real-browser suite. It starts a headless
 // Chromium browser with a throwaway profile, and always removes that profile afterwards.
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, readdirSync, statSync } from 'node:fs';
+import { mkdtempSync, rmSync, readdirSync, statSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -16,9 +16,11 @@ export function sweepProfiles() {
   }
 }
 
-export async function launch(browser, extraArgs = []) {
+/** preferences: written to the new profile before the browser starts (the download folder, say). */
+export async function launch(browser, extraArgs = [], preferences = null) {
   sweepProfiles();
   const profile = mkdtempSync(join(tmpdir(), PREFIX));
+  if (preferences) { mkdirSync(join(profile, 'Default'), { recursive: true }); writeFileSync(join(profile, 'Default', 'Preferences'), JSON.stringify(preferences)); }
   const port = 9300 + Math.floor(Math.random() * 500);
   const proc = spawn(browser, ['--headless=new', '--hide-scrollbars', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
     '--no-first-run', '--no-default-browser-check', '--disable-renderer-backgrounding', '--disable-background-timer-throttling',

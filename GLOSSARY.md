@@ -56,6 +56,14 @@ _Avoid_: Video mode, recording overlay
 What the video editor keeps while you edit a Recording: where it is split, which parts are deleted, the trim, the crop and whether the sound stays. The Recording itself doesn't change; saving makes a new video from the list (ADR 0038).
 _Avoid_: Project, timeline file
 
+**Browser recording**:
+A Recording of one browser tab made by the Companion with **Record tab** or **Record full page**, saved by the browser in `Downloads\SnipyNest` and added to the Library from there (ADR 0039).
+_Avoid_: Tab capture, web recording
+
+**Auto-scroll recording**:
+A Browser recording made with **Record full page**: the page scrolls from top to bottom at a steady speed while it records, and goes back to where it was afterwards (ADR 0039).
+_Avoid_: Scrolling video, page video
+
 **Recording bar**:
 The small window beside the recorded area while a Recording runs: timer, Pause, Stop, sound switches and Discard. It is never in the video (ADR 0036).
 _Avoid_: Recording toolbar, control strip

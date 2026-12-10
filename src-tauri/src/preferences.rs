@@ -65,6 +65,8 @@ pub struct Preferences {
     pub record_input: bool,
     /// Open the video editor when a recording is saved, instead of the toast.
     pub record_open_editor: bool,
+    /// Add videos the Companion saves to Downloads\SnipyNest to the Library (ADR 0039).
+    pub record_watch_downloads: bool,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -108,6 +110,7 @@ impl Default for Preferences {
             record_mic: false,
             record_input: false,
             record_open_editor: false,
+            record_watch_downloads: true,
         }
     }
 }
@@ -540,6 +543,8 @@ mod tests {
         let p = &loaded.preferences;
         assert_eq!((p.record_shortcut.as_str(), p.record_fps, p.record_quality.as_str(), p.record_folder.as_str()), ("", 30, "standard", ""));
         assert!(!p.record_countdown && p.record_mic, "the usable ones are kept");
+        assert!(p.record_watch_downloads, "browser recordings are added unless switched off");
+        assert!(!Preferences::load_stored(r#"{"recordWatchDownloads":false}"#).preferences.record_watch_downloads);
         assert!(loaded.repaired.iter().any(|name| name == "Record screen shortcut"), "{:?}", loaded.repaired);
         assert!(loaded.repaired.iter().any(|name| name == "Recording"), "{:?}", loaded.repaired);
         assert!(p.validate().is_ok());

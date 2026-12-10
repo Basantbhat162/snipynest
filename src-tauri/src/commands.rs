@@ -688,6 +688,8 @@ fn update_preferences_core(
     }) {
         let _ = app.emit("capture-error", serde_json::json!({"message":format!("Settings saved, but Capture Pad could not update: {error}")}));
     }
+    // The browser-recordings watcher follows its switch.
+    crate::recording::downloads::sync(&app);
     let _ = app.emit("preferences-changed", &preferences);
     Ok(preferences)
 }

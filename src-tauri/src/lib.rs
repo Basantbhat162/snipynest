@@ -576,11 +576,13 @@ pub fn run() {
                 let _ = window::show_capture_pad(app.handle().clone());
             }
             // Recordings cut off by a crash or power loss are finished and added, once the
-            // app is up (like the rest of start-up housekeeping).
+            // app is up (like the rest of start-up housekeeping). Then browser recordings are
+            // watched for (ADR 0039).
             let recover = app.handle().clone();
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_secs(8));
                 recording::session::recover_leftovers(&recover);
+                recording::downloads::sync(&recover);
             });
             Ok(())
         })

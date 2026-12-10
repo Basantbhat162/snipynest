@@ -1,6 +1,7 @@
 import { imageGeometry, frameRegion, scaledBand } from './stitch-plan.mjs';
 import { screenshotPdf } from './screenshot-pdf.mjs';
 import { clipboardData as representations, CHUNK } from './clipboard-delivery.mjs';
+import { createTabRecorder } from './tab-recorder.mjs';
 
 const clipboardData = result => representations(result.id, result.blob, result.pdf);
 const revokeResult = result => { URL.revokeObjectURL(result.url); if (result.pdfUrl) URL.revokeObjectURL(result.pdfUrl); };
@@ -47,7 +48,7 @@ async function process(action, data) {
     if (action === 'abort') {
       if (session?.canvas) session.canvas.width=session.canvas.height=0;
       session=null;
-      return {resultAvailable:Boolean(completed)};
+      return {resultAvailable:Boolean(completed), recording:recordingHeld()};
     }
     if (!session) throw new Error('The capture session expired. Try again.');
     if (action === 'append') {
@@ -119,8 +120,40 @@ async function process(action, data) {
   } finally { processing = false; }
 }
 
+// Tab recording (ADR 0039). It runs beside image work, so it is not behind the processing lock.
+const recorder = createTabRecorder({
+  getUserMedia: constraints => navigator.mediaDevices.getUserMedia(constraints),
+  MediaRecorder: globalThis.MediaRecorder,
+  AudioContext: globalThis.AudioContext,
+  onEnded: reason => { void chrome.runtime.sendMessage({ action: 'recording-ended', reason }).catch(() => {}); },
+});
+// The finished file, until the download has it (or ten minutes for Save video).
+let recorded = null;
+const recordingHeld = () => recorder.status().recording || Boolean(recorded);
+function dropRecorded() { if (!recorded) return; clearTimeout(recorded.expiry); URL.revokeObjectURL(recorded.url); recorded = null; }
+async function record(action, data) {
+  if (action === 'record-start') { dropRecorded(); return recorder.start(data); }
+  if (action === 'record-pause') return recorder.pause();
+  if (action === 'record-resume') return recorder.resume();
+  if (action === 'record-status') return recorder.status();
+  if (action === 'record-discard') { recorder.discard(); return {}; }
+  if (action === 'record-stop') {
+    const result = await recorder.stop();
+    dropRecorded();
+    recorded = { url: URL.createObjectURL(result.blob), expiry: setTimeout(dropRecorded, 10 * 60_000) };
+    return { url: recorded.url, bytes: result.blob.size, extension: result.extension, durationMs: result.durationMs, width: result.width, height: result.height };
+  }
+  if (action === 'record-release') { dropRecorded(); return {}; }
+  if (action === 'idle') return { idle: !completed && !session && !recordingHeld() };
+  throw new Error('Unknown recording request.');
+}
+
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (sender.id !== chrome.runtime.id || message.target !== 'offscreen') return;
+  if (message.action === 'idle' || String(message.action).startsWith('record-')) {
+    record(message.action, message.data).then(result => respond({ success: true, ...result })).catch(error => respond({ success: false, error: error.message || String(error) }));
+    return true;
+  }
   process(message.action, message.data).then(result => respond({ success: true, ...result })).catch(error => respond({ success: false, error: error.message || String(error) }));
   return true;
 });
