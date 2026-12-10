@@ -1,3 +1,18 @@
+# Verification: the snip screen no longer scrolls from a focused edge handle, and the owner's Display 3 report (2.2 fixes, PR 2 follow-up), December 11, 2026
+
+**The owner's report:** a snip started on DISPLAY2 (main), then Record and Display › 3. The Record bar appeared on DISPLAY3, but nothing there responded (bar buttons, right-click).
+
+**Tried on the installed preview 3, on the owner's three displays, with real Windows mouse input** (cursor moves and clicks sent through `mouse_event`; each click only after `WindowFromPoint` confirmed the point belonged to the snip screen; only small crops of the bar were saved):
+- Started three ways: Ctrl+Shift+S on DISPLAY2, Ctrl+Shift+S with hand-like movement and pauses, and the Library's New snip button.
+- Each time: Record, Display › 3. On DISPLAY3 the Mic switch toggled, the right-click menu opened, and "Switch to Snip" worked.
+- `WindowFromPoint` on DISPLAY3 and DISPLAY1 returned the snip screen's `Chrome_RenderWidgetHostHWND` before and after the choice. No other window covered them.
+- Not reproduced. Start was not pressed, because it would record the owner's screen. **Start after choosing another display remains unverified on these displays.**
+- In headless Edge, all six start-display and chosen-display pairs (the real order: the pointer's display first, then DISPLAY2, DISPLAY3, DISPLAY1) gave a working bar and right-click menu.
+
+**Found and fixed:** a whole display on the desktop's bottom or right edge (DISPLAY3's bottom, DISPLAY1's right side) puts three crop handles 11 px outside the window. With `overflow: hidden`, Tab to one of them scrolled the stage by 11 px. The frozen picture then no longer matched the real screen, the same kind of shift as the December 10 report. The fixed stage now uses `overflow: clip`, so it can't scroll at all.
+- Failing first: a new test in tests/record-toolbar.test.mjs failed before the change. In headless Edge on the owner's layout, Tab to the bottom handles set `scrollTop` to 11.
+- After: the test passes, and the same Tab sequence keeps `scrollTop` and `scrollLeft` at 0 on every handle.
+
 # Verification: Display menu fixes, the prompt on every display, the right-click menu (2.2 fixes, PR 2 follow-up), December 10, 2026
 
 The owner's report on the first Display menu, tried on three real displays: choosing a display made the main display's picture jump a little to the left, "3" was not the display they meant, Snip mode showed its prompt on one display only, and the prompt bar and the right-click menu looked unfinished. On `feat/record-bar-displays` (ADR 0036, amended again).

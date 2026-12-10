@@ -117,3 +117,14 @@ test("with an area, the Record bar names its size and sound switches and starts 
   const small = toolbar({selection, screens, record: record({area: null})});
   assert.equal(small.buttons.find(b => b.props.className === "region-record-start").props.disabled, true);
 });
+
+test("the snip screen's frozen picture cannot scroll when a handle at the desktop's edge takes focus", () => {
+  // A whole display on the bottom or right edge of the desktop puts crop handles 11 px past the
+  // window. With overflow: hidden, Tab to such a handle scrolled the stage and moved the frozen
+  // picture off the real screen; overflow: clip makes the stage unscrollable.
+  const css = readFileSync(new URL("../src/components/Annotator.css", import.meta.url), "utf8");
+  const rule = css.match(/\.is-region \.annotator-stage\.is-fixed\s*\{([^}]*)\}/);
+  assert.ok(rule, "the fixed snip stage has its own rule");
+  assert.match(rule[1], /overflow:\s*clip/);
+  assert.doesNotMatch(rule[1], /overflow:\s*(hidden|auto|scroll)/);
+});

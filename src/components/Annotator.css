@@ -204,7 +204,7 @@
 /* The frozen desktop at its real size never scrolls. A whole display selected at the desktop's
    edge puts its handles past the edge; a scroll bar would then shrink the stage, rescale the
    picture and shift every display by a few pixels. */
-.is-region .annotator-stage.is-fixed { overflow: hidden; }
+.is-region .annotator-stage.is-fixed { overflow: clip; }
 .is-region .annotator-canvas-container { margin: auto; }
 .is-region .annotator-stage canvas { box-shadow: none; }
 /* Area capture has only selection-attached icon strips. */
